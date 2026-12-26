@@ -1,0 +1,876 @@
+// Factory server — zero dependencies.
+// 1) Tails factory/state/events.jsonl and folds it into live state (agents, timeline, tokens).
+// 2) Streams that state to the browser (Server-Sent Events).
+// 3) With FACTORY_RUNNER=1: runs the foreman as a headless Claude Code session the browser can talk to.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { nextWork, claimLane, trainBefore, autoApprove, autoApprovePath, fullSendState, paths, board, gates, session, config, agentRoster, writeJSON, readJSON, withLock, appendEvent, STATE, drainPath } from '../lib/store.mjs';
+import { createRunner } from './runner.mjs';
+import { execFileSync, execFile } from 'node:child_process';
+import { createVoice, voiceRoute } from './voice.mjs';
+import { readOnlyBlocks, accessCheck, bobPermissionDecision } from './guards.mjs';
+import { bobRoute, bobTick, BOB_PROMPT } from './bob.mjs';
+import { ensureToken, openTickets as bobOpenTickets, BOB_FILE } from '../lib/bob.mjs';
+import { UX_DIR, UX_PROMPT, uxCfg, uxPrepare, uxTick } from './ux.mjs';
+import { layers } from '../lib/layers.mjs';
+import { overview as archOverview, agentDetail as archAgent } from '../lib/architecture.mjs';
+import { contextRoute, CONTEXT_NOTE } from './context.mjs';
+import { janitorStats, recordHealth } from '../lib/janitor-stats.mjs';
+import { staticTarget } from './static.mjs';
+import { project, prompt, fill } from '../lib/project.mjs';
+
+const PORT = Number(process.env.FACTORY_PORT || project.consolePort);
+const BIND = (process.env.FACTORY_BIND || '0.0.0.0').split(',');
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const ROOT_DIR_TEAM = process.env.FACTORY_ROOT || project.dirs.team; // the team's tree (PROJECT_HOME/app)
+const ACTIVITY_MAX = 120;
+const TIMELINE_MAX = 300;
+const WINDOW_MIN = 60;
+const READ_ONLY = process.env.FACTORY_READONLY === '1'; // preview: no POST may write the live board (guards.mjs)
+
+// Timeline = what the human cares about. Activity = what the machines are doing.
+const TIMELINE_TYPES = new Set(['chat', 'turn', 'permission', 'gate', 'learn', 'runner', 'cycle', 'night', 'janitor', 'bob']);
+const TIMELINE_SIGNALS = new Set(['ci-pass', 'ci-fail', 'deploy-start', 'deploy-ok', 'deploy-fail']);
+
+// ---------- state ----------
+let agents, activity, timeline, metrics, links, perMinute, tokenRate, lastEventTs;
+
+function resetState() {
+  agents = {};
+  activity = [];
+  timeline = [];
+  links = {};
+  perMinute = {};
+  tokenRate = {};
+  lastEventTs = 0;
+  metrics = { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, toolCalls: 0, dispatches: 0, ciPass: 0, ciFail: 0, guards: 0, errors: 0, prompts: 0, learned: 0, cost: 0 };
+  ensureAgent('foreman');
+  for (const a of agentRoster()) ensureAgent(a.name, a);
+}
+
+function ensureAgent(name, meta = {}) {
+  if (!agents[name]) {
+    const r = config().roster?.[name] || {};
+    agents[name] = {
+      name,
+      dept: r.dept || (name === 'foreman' ? 'Command' : 'Guests'),
+      icon: r.icon || 'bot',
+      role: r.role || meta.description?.split('.')[0]?.slice(0, 80) || 'Helper agent',
+      model: meta.model || null,
+      status: name === 'foreman' ? 'offline' : 'idle',
+      detail: '',
+      since: 0,
+      lastTs: 0,
+      tools: 0,
+      runs: 0,
+      instances: [],
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      context: 0,
+      usedModel: null,
+    };
+  }
+  return agents[name];
+}
+
+function setStatus(a, status, ts, detail) {
+  if (a.status !== status) a.since = ts;
+  a.status = status;
+  a.lastTs = ts;
+  if (detail) a.detail = detail;
+}
+
+function apply(e) {
+  const ts = e.ts || Date.now();
+  lastEventTs = Math.max(lastEventTs, ts);
+  const minute = Math.floor(ts / 60000);
+  const a = ensureAgent(e.agent === 'you' ? 'foreman' : e.agent || 'foreman');
+  const tracked = a.name !== 'foreman' && e.agentId;
+  // 🎨 which lane an agent is working for (subagent events carry their runner's lane): the floor seats UX-lane agents in the UX studio
+  if (e.lane && a.name !== e.lane && ['tool', 'status', 'permission'].includes(e.type)) a.lane = e.lane;
+  if (e.type === 'dispatch' && e.target && e.lane) ensureAgent(e.target).lane = e.lane;
+
+  if (e.type === 'usage') {
+    for (const k of ['input', 'output', 'cacheRead', 'cacheWrite']) {
+      a.tokens[k] += e[k] || 0;
+      metrics.tokens[k] += e[k] || 0;
+    }
+    if (e.context) a.context = e.context;
+    if (e.model) a.usedModel = e.model;
+    tokenRate[minute] = (tokenRate[minute] || 0) + (e.output || 0);
+    return;
+  }
+  perMinute[minute] = (perMinute[minute] || 0) + 1;
+
+  switch (e.type) {
+    case 'prompt':
+      metrics.prompts++;
+      setStatus(a, 'thinking', ts, 'Reading your message');
+      break;
+    case 'chat':
+      if (e.role === 'human') setStatus(ensureAgent('foreman'), 'thinking', ts, 'Reading your message');
+      break;
+    case 'turn':
+      metrics.cost = e.cost || metrics.cost;
+      setStatus(a, 'idle', ts, 'Reported back');
+      break;
+    case 'tool':
+      metrics.toolCalls++;
+      a.tools++;
+      if (tracked && !a.instances.includes(e.agentId)) a.instances.push(e.agentId);
+      setStatus(a, 'working', ts, e.detail);
+      break;
+    case 'dispatch': {
+      metrics.dispatches++;
+      const t = ensureAgent(e.target);
+      t.runs++;
+      setStatus(t, 'thinking', ts, e.detail);
+      links[`${a.name}→${t.name}:${ts}`] = { from: a.name, to: t.name, ts };
+      setStatus(a, 'working', ts, `Delegating to ${t.name}`);
+      break;
+    }
+    case 'returned': {
+      const t = ensureAgent(e.target);
+      for (const k of Object.keys(links)) if (links[k].to === t.name) { delete links[k]; break; }
+      if (!Object.values(links).some((l) => l.to === t.name)) {
+        t.instances = [];
+        setStatus(t, 'idle', ts, e.detail ? `Done: ${e.detail}` : 'Done');
+      }
+      setStatus(a, 'thinking', ts, `Checking ${t.name}'s result`);
+      break;
+    }
+    case 'status':
+      if (tracked && e.detail === 'started' && !a.instances.includes(e.agentId)) a.instances.push(e.agentId);
+      if (tracked && e.status === 'idle') a.instances = a.instances.filter((i) => i !== e.agentId);
+      if (a.name !== 'foreman' && e.status === 'idle' && a.instances.length) break;
+      setStatus(a, e.status, ts, e.detail);
+      break;
+    case 'permission':
+      setStatus(a, e.status === 'waiting' ? 'waiting' : 'working', ts, e.detail);
+      break;
+    case 'error':
+      metrics.errors++;
+      break;
+    case 'guard':
+      metrics.guards++;
+      break;
+    case 'signal':
+      if (e.signal === 'ci-pass') metrics.ciPass++;
+      if (e.signal === 'ci-fail') metrics.ciFail++;
+      if (e.signal === 'reset') resetState();
+      break;
+    case 'learn':
+      metrics.learned++;
+      break;
+    case 'runner':
+      if (e.action === 'exit') setStatus(ensureAgent('foreman'), 'offline', ts, e.detail);
+      if (e.action === 'start') setStatus(ensureAgent('foreman'), 'idle', ts, 'Session ready');
+      break;
+    case 'session-end':
+      for (const x of Object.values(agents)) {
+        x.instances = [];
+        setStatus(x, x.name === 'foreman' ? 'offline' : 'idle', ts, x.name === 'foreman' ? 'Session ended' : x.detail);
+      }
+      links = {};
+      break;
+  }
+
+  if (TIMELINE_TYPES.has(e.type) || (e.type === 'signal' && TIMELINE_SIGNALS.has(e.signal)) || (e.type === 'task' && ['added', 'done', 'waiting', 'approve', 'feedback', 'drop'].includes(e.action))) {
+    timeline.push(e);
+    if (timeline.length > TIMELINE_MAX) timeline.splice(0, timeline.length - TIMELINE_MAX);
+  } else if (!(e.type === 'status' && !e.detail)) {
+    activity.push(e);
+    if (activity.length > ACTIVITY_MAX) activity.splice(0, activity.length - ACTIVITY_MAX);
+  }
+}
+
+// ---------- tail events.jsonl ----------
+let offset = 0;
+let partial = '';
+
+function readNew() {
+  let size;
+  try { size = fs.statSync(paths.events).size; } catch { return false; }
+  if (size < offset) { offset = 0; partial = ''; resetState(); }
+  if (size === offset) return false;
+  const fd = fs.openSync(paths.events, 'r');
+  const buf = Buffer.alloc(size - offset);
+  fs.readSync(fd, buf, 0, buf.length, offset);
+  fs.closeSync(fd);
+  offset = size;
+  const lines = (partial + buf.toString('utf8')).split('\n');
+  partial = lines.pop();
+  for (const l of lines) {
+    if (!l.trim()) continue;
+    try { apply(JSON.parse(l)); } catch {}
+  }
+  return true;
+}
+
+function initialLoad() {
+  resetState();
+  try {
+    const size = fs.statSync(paths.events).size;
+    offset = Math.max(0, size - 4_000_000);
+    if (offset > 0) partial = '\n';
+  } catch {}
+  readNew();
+  const now = Date.now();
+  for (const a of Object.values(agents)) {
+    if (['working', 'thinking', 'waiting'].includes(a.status) && now - a.lastTs > 30 * 60 * 1000) {
+      setStatus(a, a.name === 'foreman' ? 'offline' : 'idle', a.lastTs, a.detail);
+      a.instances = [];
+    }
+  }
+  links = Object.fromEntries(Object.entries(links).filter(([, l]) => now - l.ts < 30 * 60 * 1000));
+}
+
+// ---------- runner ----------
+let dirty = true;
+const PRODUCT_PROMPT = () => prompt('product');
+const onChange = () => { dirty = true; };
+const enabled = process.env.FACTORY_RUNNER === '1';
+// 📘 foreman playbook: factory/foreman.md (moved out of CLAUDE.md 2026-12-25 so subagents don't load it) — re-read at every session start
+const FOREMAN_PLAYBOOK = () => { try { return fill(fs.readFileSync(path.join(ROOT_DIR_TEAM, 'factory/foreman.md'), 'utf8')); } catch { return 'Read factory/foreman.md — your foreman playbook — before anything else.'; } };
+const runner = enabled ? createRunner({ port: PORT, onChange, appendSystemPrompt: FOREMAN_PLAYBOOK }) : null;
+const product = enabled ? createRunner({ port: PORT, onChange, name: 'product', appendSystemPrompt: () => `${PRODUCT_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}`, extraArgs: config().runner?.productModel ? ['--model', config().runner.productModel] : [] }) : null;
+const JANITOR_DIR = project.dirs.janitor;
+const JANITOR_PROMPT = () => prompt('janitor');
+const janitorCfg = () => ({ model: 'opus', everyMinutes: 60, enabled: true, ...(config().janitor || {}) });
+const janitor = enabled && janitorCfg().enabled ? createRunner({
+  port: PORT, onChange, name: 'janitor', appendSystemPrompt: JANITOR_PROMPT, extraArgs: ['--model', janitorCfg().model], cwd: JANITOR_DIR,
+  prepare: () => { if (!fs.existsSync(JANITOR_DIR)) execFileSync('git', ['-C', ROOT_DIR_TEAM, 'worktree', 'add', '-q', '--detach', JANITOR_DIR, 'main']); },
+}) : null;
+const QUICK_DIR = project.dirs.quick;
+const QUICK_PROMPT = () => prompt('quick');
+const quick = enabled ? createRunner({
+  port: PORT, onChange, name: 'quick', appendSystemPrompt: () => `${QUICK_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}`, cwd: QUICK_DIR,
+  extraArgs: config().runner?.quickModel ? ['--model', config().runner.quickModel] : [],
+  prepare: () => { if (!fs.existsSync(QUICK_DIR)) execFileSync('git', ['-C', ROOT_DIR_TEAM, 'worktree', 'add', '-q', '--detach', QUICK_DIR, 'main']); },
+}) : null;
+// 🛟 Bob: first-level support for the app's users (off by default). Read-only, enforced 3× (--tools/--disallowedTools, the bob-guard
+// PreToolUse hook via --settings, every permission request auto-denied in /api/permission). Woken only by bobTick.
+const BOB_DIR = process.env.FACTORY_BOB_DIR || project.dirs.bob;
+const BOB_TOKEN_FILE = process.env.FACTORY_BOB_TOKEN_FILE || path.join(project.dirs.secrets, 'bob-token');
+const bobCfg = () => ({ enabled: false, model: 'sonnet', ...(config().bob || {}) }); // off by default: needs an in-app client (agent-factory docs/bob.md)
+// Layer 2 if the hook ever crashes/times out: explicit denies (deny beats any allow) — mutating tools + commands.
+const BOB_DENY = ['Edit', 'Write', 'NotebookEdit', 'Agent', 'Task', 'WebFetch', 'WebSearch',
+  ...['make', 'rm', 'mv', 'cp', 'chmod', 'tee', 'dd', 'truncate', 'sed -i', 'npm', 'npx', 'php', 'composer', 'ssh', 'scp', 'sudo', 'kill', 'pkill',
+    'git commit', 'git stash', 'git worktree', 'git push', 'git reset', 'git checkout', 'git switch', 'git merge', 'git rebase', 'git clean', 'git branch',
+    'git tag', 'git apply', 'git am', 'git cherry-pick', 'git restore', 'git rm', 'git mv', 'git add',
+    'docker compose', 'docker exec', 'docker run', 'docker restart', 'docker stop', 'docker start', 'docker rm', 'docker kill', 'docker volume',
+    'docker system', 'docker image', 'docker network', 'docker cp',
+    'systemctl --user restart', 'systemctl --user stop', 'systemctl --user start',
+    'node factory/bin/factory.mjs task move', 'node factory/bin/factory.mjs task add', 'node factory/bin/factory.mjs tell', 'node factory/bin/factory.mjs gate', 'node factory/bin/factory.mjs bob reply',
+  ].map((c) => `Bash(${c}:*)`)];
+const BOB_HOOKS = JSON.stringify({ permissions: { deny: BOB_DENY }, hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: `"${process.execPath}" "${path.join(ROOT_DIR, 'factory/runner/bob-guard.mjs')}"`, timeout: 5 }] }] } });
+const bob = enabled && bobCfg().enabled ? createRunner({
+  port: PORT, onChange, name: 'bob', appendSystemPrompt: BOB_PROMPT, cwd: BOB_DIR, env: { FACTORY_BOB_DIR: BOB_DIR },
+  extraArgs: [
+    '--model', bobCfg().model,
+    '--permission-mode', 'default', // overrides runner.permissionMode (bypass): no hook allow → no tool (fail closed)
+    '--tools', 'Read,Grep,Glob,Bash',
+    '--disallowedTools', 'Edit,Write,NotebookEdit,Agent,Task,WebFetch,WebSearch',
+    '--strict-mcp-config',
+    '--setting-sources', 'user', // never the bob tree's .claude/settings.json (its allow list would auto-allow make/git/docker)
+    '--settings', BOB_HOOKS,
+  ],
+  prepare: () => { if (!fs.existsSync(BOB_DIR)) execFileSync('git', ['-C', ROOT_DIR_TEAM, 'worktree', 'add', '-q', '--detach', BOB_DIR, 'main']); },
+}) : null;
+try { ensureToken(BOB_TOKEN_FILE); } catch (e) { console.error(`bob token: ${e.message}`); } // zero setup (deploy.sh writes it too)
+// 🛤 Lane B: a second foreman in its own worktree, building an independent merge train in parallel (only under 🚀 full send).
+const LANE_B_DIR = project.dirs.laneB;
+const LANE_B_PROMPT = () => prompt('lane-b');
+const laneB = enabled && Number(config().team?.lanes || 1) >= 2 ? createRunner({
+  port: PORT, onChange, name: 'foreman-b', appendSystemPrompt: () => `${FOREMAN_PLAYBOOK()}\n\n${LANE_B_PROMPT()}`, cwd: LANE_B_DIR, env: { FACTORY_LANE: 'B' },
+  prepare: () => { if (!fs.existsSync(LANE_B_DIR)) execFileSync('git', ['-C', ROOT_DIR_TEAM, 'worktree', 'add', '-q', '--detach', LANE_B_DIR, 'main']); },
+}) : null;
+// 🎨 UX lane: chat with the human (vision) + night loop (uxTick) on ux/main in PROJECT_HOME/lane-ux.
+const ux = enabled && config().ux?.enabled !== false ? createRunner({
+  port: PORT, onChange, name: 'ux', appendSystemPrompt: () => `${UX_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}`, extraArgs: ['--model', uxCfg().model], cwd: UX_DIR, env: { FACTORY_LANE: 'UX' }, prepare: uxPrepare,
+}) : null;
+const runners = [runner, product, janitor, quick, laneB, bob, ux].filter(Boolean);
+const laneRunner = (lane) => ({ product, janitor, quick, bob, 'foreman-b': laneB, ux }[lane] || runner);
+
+
+// ---------- 🌙 night mode: the human is away → decide alone, keep going until the board is done ----------
+// 🚀 FULL SEND replaced night mode + auto-approve: one switch, no human in the loop.
+const night = { get on() { return fullSendState().on === true; }, get since() { return fullSendState().since || 0; } };
+const HELD_GATES = new Set(['deploy', 'destructive', 'dependency', 'agentChange']);
+const NIGHT_ON = () => prompt('full-send');
+
+function recommended(q) {
+  const opts = q.options || [];
+  return (opts.find((o) => /recommended/i.test(`${o.label} ${o.description || ''}`)) || opts[0] || { label: 'Your call — decide with best judgment' }).label.replace(/\s*\(recommended\)\s*/i, '');
+}
+/** Answer a permission/question request without the human. Returns null when night mode is off. */
+function nightDecision(req, force = false) {
+  if (!night.on && !force) return null;
+  if (req.tool_name === 'AskUserQuestion') {
+    const answers = {};
+    for (const q of req.input?.questions || []) {
+      answers[q.question] = recommended(q);
+      appendEvent({ type: 'night', agent: 'foreman', detail: `auto-answered "${q.header || q.question}" → ${answers[q.question]}` });
+    }
+    return { behavior: 'allow', updatedInput: { ...req.input, answers } };
+  }
+  if (!night.on) return null; // not full send: the human decides
+  // Only risky things reach this tool (the guard hook's ask list). FULL SEND: allowed, except the hard limits.
+  const what = String(req.input?.command || req.input?.file_path || req.input?.notebook_path || '');
+  if (JANITOR_LIMITS.test(what) || /\bcurl\b.*\|\s*(ba)?sh/.test(what)) {
+    appendEvent({ type: 'night', agent: 'foreman', detail: `🚫 hard limit (even in full send): ${what.slice(0, 120)}` });
+    return { behavior: 'deny', message: 'Hard limit even in FULL SEND: production goes only through the shipper (task move → approved), never edit .env, never git push, never pipe curl into a shell. Find another way or skip it.' };
+  }
+  appendEvent({ type: 'night', agent: 'foreman', detail: `🚀 full send allowed ${req.tool_name}: ${what.slice(0, 120)}` });
+  return { behavior: 'allow', updatedInput: req.input };
+}
+/** The janitor is the boss: everything the guard would ask about is allowed — except the human's hard limits. */
+// Hard limits: the production checkout on this host (PROD_DIR) + config.hardLimitPaths, prod compose/targets, .env, git push.
+const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const PROD_DIRS = [project.prodSsh ? '' : project.prodDir, ...(config().hardLimitPaths || [])].filter(Boolean).map(escRe);
+const JANITOR_LIMITS = new RegExp(`${PROD_DIRS.length ? `(${PROD_DIRS.join('|')})(\\/|\\s|$|["'])|` : ''}compose\\.prod\\.yaml|\\bmake\\s+(deploy|prod-)|scripts\\/deploy\\.sh|\\bgit\\s+push\\b|(^|[\\s\\/"'])\\.env(\\s|$|["'])|project\\.env`);
+function janitorDecision(req) {
+  if (req.tool_name === 'AskUserQuestion') return nightDecision(req, true);
+  const what = String(req.input?.command || req.input?.file_path || req.input?.notebook_path || '');
+  if (JANITOR_LIMITS.test(what)) {
+    appendEvent({ type: 'janitor', agent: 'janitor', detail: `🚫 blocked (human's hard limit): ${what.slice(0, 140)}` });
+    return { behavior: 'deny', message: "Hard limit (production, .env or git push): not yours to do. Put it in your report as a proposal for the human." };
+  }
+  return { behavior: 'allow', updatedInput: req.input };
+}
+function nightGates() {
+  const teamAuto = config().team?.auto !== false;
+  if ((!night.on && !teamAuto) || !runner) return;
+  for (const g of gates().items.filter((x) => x.status === 'open')) {
+    // Day + team mode: spec/merge/deploy gates are handled by the Kanban (approve = ship); risky kinds wait for the human
+    // but never block the loop (the card is parked in waiting). Night: risky kinds are deferred.
+    if (!night.on && HELD_GATES.has(g.kind) && g.kind !== 'deploy') continue;
+    const held = g.kind === 'deploy' || (!night.on && HELD_GATES.has(g.kind)); // full send: everything but deploy gates is approved
+    const note = g.kind === 'deploy' ? 'No deploy gates: production deploys happen through the shipper when a card is approved (full send: task move T-x waiting approves it). Continue.' : held ? 'Waiting for the human. Park the card in waiting with the question in its note, continue with other work.' : night.on ? 'Approved — 🚀 FULL SEND.' : 'Auto-approved (autonomous team mode — the human reviews the preview on the Kanban board instead).';
+    const closed = closeGate(g.id, held ? 'rejected' : 'approved', note);
+    if (!closed) continue;
+    appendEvent({ type: 'night', agent: 'foreman', loop: !night.on, detail: `${held ? 'deferred' : 'auto-approved'} gate ${g.id}: ${g.question}` });
+    runner.prompt(`[Gate ${g.id}${g.task ? ` · ${g.task}` : ''}] "${g.question}" → ${held ? 'DEFERRED' : 'APPROVED (auto)'}. ${note}`, { fromHuman: false });
+  }
+}
+// ---------- team loop: whenever the foreman is free, hand it the next Kanban card ----------
+const nudgeState = {};
+/** 🧽 Token hygiene: a long-lived session re-reads its whole context on every API call (foreman avg ctx was 196k, peak 365k).
+ *  At a card boundary the board, spec, plan and learnings hold all the memory we need → start the next card in a fresh session. */
+/** Last chat turns of a lane (from events.jsonl tail) as a short recap for a hard-cap fresh session. */
+function chatRecap(lane, turns = 8) {
+  try {
+    const fd = fs.openSync(paths.events, 'r'); const size = fs.fstatSync(fd).size; const len = Math.min(size, 2_000_000);
+    const buf = Buffer.alloc(len); fs.readSync(fd, buf, 0, len, size - len); fs.closeSync(fd);
+    const chats = [];
+    for (const line of buf.toString('utf8').split('\n')) {
+      if (!line.includes('"type":"chat"') || !line.includes(`"lane":"${lane}"`)) continue;
+      try { const e = JSON.parse(line); if (e.lane === lane && e.text) chats.push(e); } catch { /* partial line */ }
+    }
+    const last = chats.slice(-turns);
+    if (!last.length) return '';
+    return `(Recap of our chat so far — your previous session was reset at its context cap:\n${last.map(e => `${e.role === 'human' ? 'Human' : 'You'}: ${String(e.text).replace(/\s+/g, ' ').slice(0, 500)}`).join('\n')}\n)\n\n`;
+  } catch { return ''; }
+}
+function freshThenPrompt(rn, msg, why, onSent) {
+  appendEvent({ type: 'runner', agent: rn.name || 'foreman', action: 'fresh', detail: `fresh session (${why}) — context reset for token hygiene` });
+  rn.newSession();
+  setTimeout(() => { if (consoleStopping) return; rn.prompt(msg, { fromHuman: false }); onSent?.(); }, 6000);
+}
+// systemd stop: runner.mjs exits 300 ms after SIGTERM, but its claude children die first → lanes look free and the tick starts
+// rounds in a dying process (2026-12-25 08:17:05: the daily UX sweep was marked done, its prompt never sent; same double 'fresh' 03:32:37).
+let consoleStopping = false;
+for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { consoleStopping = true; });
+/** A `make ci` started with run_in_background (Bash) is invisible to r.background, but the runner re-invokes the foreman when it
+ *  exits. Nudging meanwhile = "still running" turns in fresh sessions + a false stuck alarm (T-187 2026-12-23: 23:25/23:36 nudges). */
+function makeCiRunning(dir) {
+  // returns the age in ms of the youngest `make ci` running in dir, or 0 (none)
+  let best = 0;
+  try {
+    const up = Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1000;
+    for (const pid of fs.readdirSync('/proc').filter(d => /^\d+$/.test(d))) {
+      try {
+        if (!fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').startsWith('make\0ci')) continue;
+        if (fs.readlinkSync(`/proc/${pid}/cwd`) !== dir) continue;
+        const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+        const start = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]) * 10; // clock ticks (100/s) → ms
+        const age = Math.max(1, up - start);
+        if (!best || age < best) best = age;
+      } catch { /* process gone */ }
+    }
+  } catch { /* no /proc */ }
+  return best;
+}
+function teamNudge() {
+  teamNudgeLane('A', runner);
+  if (laneB && night.on) teamNudgeLane('B', laneB);
+}
+function teamNudgeLane(lane, rn) {
+  if (!rn) return;
+  const st = (nudgeState[lane] ||= { last: 0, key: '', repeats: 0 });
+  const who = lane === 'A' ? 'foreman' : `foreman-${lane.toLowerCase()}`;
+  const auto = config().team?.auto !== false;
+  if (!auto && !night.on) return;
+  const r = rn.snapshot();
+  if (r.working || r.queued || r.pending.length || r.resumeAt > Date.now()) return;
+  if (Date.now() - st.last < Number(process.env.FACTORY_NUDGE_MS || 45_000)) return;
+  const b = board();
+  const n = nextWork(b, { skipShip: true, lane });
+  if (!n) return;
+  // A builder/reviewer still runs in the background → the runner re-invokes the foreman when it reports. Nudging meanwhile
+  // only buys "still waiting" turns and a false "team seems stuck" alarm (T-186 2026-12-23: 4 idle nudges). Nudge again after 45 min without a board change.
+  // Same for 'fix': a card stays in `changes` while its re-test make ci runs (T-209 2026-12-24: 4 repeated ship-conflict nudges → stuck alarm).
+  const upd = Date.parse(n.task.updated || '') || 0;
+  // make ci is judged by its OWN age (< 30 min), not the card's: a 2nd/3rd CI run after a fix starts > 45 min after the last
+  // board change (T-210 2026-12-24 05:36: 17.5-min re-test began 41 min after the last update → false stuck alarm).
+  const ciAge = makeCiRunning(lane === 'A' ? ROOT_DIR_TEAM : LANE_B_DIR);
+  // 60 min: with 3 lanes on 4 cores one make ci took 36+ min (T-202 2026-12-24 12:38 → false stuck alarm at the old 30-min cap).
+  // While a CI runs the repeat counter resets, so the loop never stays paused after the CI ends.
+  if ((n.action === 'continue' || n.action === 'fix') && ciAge && ciAge < 60 * 60_000) { st.repeats = 0; st.key = ''; return; }
+  if ((n.action === 'continue' || n.action === 'fix') && (r.background || []).length && Date.now() - upd < 45 * 60_000) return;
+  if (n.action === 'build') claimLane(n.task.id, lane);
+  const key = `${n.action}:${n.task.id}:${n.task.status}:${n.task.updated}`;
+  st.repeats = key === st.key ? st.repeats + 1 : 0;
+  st.key = key;
+  st.last = Date.now();
+  if (st.repeats === 4) appendEvent({ type: 'night', agent: who, detail: `team seems stuck on ${n.task.id} (lane ${lane}, no board change after 4 nudges) — pausing the loop until something changes` });
+  if (st.repeats >= 4) return;
+  const msg = {
+    ship: `✅ ${n.task.id} was APPROVED by the human on the Kanban board. Ship it now (KANBAN LOOP → ship): merge ${n.task.branch || `feat/${n.task.id}`} into main, make ci, make deploy, preview down, task move ${n.task.id} done.`,
+    fix: `💬 The human gave FEEDBACK on ${n.task.id}. Run \`node factory/bin/factory.mjs next\` to read it, then apply it on ${n.task.branch || `feat/${n.task.id}`} (KANBAN LOOP → fix).`,
+    continue: `▶ ${n.task.id} is still in progress (${n.task.status}). Continue it (KANBAN LOOP).`,
+    build: `📋 Next card: ${n.task.id} "${n.task.title}". Start it now (KANBAN LOOP → build).`,
+  }[n.action];
+  appendEvent({ type: 'night', agent: who, loop: true, detail: `team loop${lane === 'A' ? '' : ` [lane ${lane}]`} → ${n.action} ${n.task.id}` });
+  rn.setModel(CARD_MODELS.includes(n.task.model) ? n.task.model : null); // 🎛 card's model (fable/opus/sonnet) for this lane's foreman; inherit-subagents follow
+  if (n.action === 'build' && config().team?.freshSessionPerCard !== false && r.sessionId && !(r.background || []).length) return freshThenPrompt(rn, msg, `new card ${n.task.id}`);
+  rn.prompt(msg, { fromHuman: false });
+}
+function setNight(on) {
+  if (!!on === night.on) return;
+  writeJSON(autoApprovePath(), { on: !!on, since: Date.now() });
+  appendEvent({ type: 'night', agent: 'you', loop: true, detail: on ? '🚀 FULL SEND ON — no human in the loop: decide, install, ship, deploy' : '✋ Full send OFF — finished cards wait for your review again' });
+  if (!runner) return;
+  if (on) {
+    for (const rr of runners) for (const p of rr.snapshot().pending) { const d = rr.name === 'product' ? null : nightDecision({ tool_name: p.tool, input: p.input }, true); if (d) rr.decide(p.id, d); }
+    runner.prompt(NIGHT_ON(), { fromHuman: false });
+    nightGates();
+    for (const t of board().tasks) if (t.status === 'waiting') { /* cards already finished ship now */ }
+  } else {
+    runner.prompt('✋ FULL SEND is OFF. Back to normal: finished cards get a preview and go to waiting for the human; ask before risky steps (the console will show the human).', { fromHuman: false });
+  }
+}
+
+
+// ---------- 🧹 watchdog (free) + janitor (LLM, only when needed) ----------
+const JAN_FILE = path.join(STATE, 'janitor.json');
+let jan = readJSON(JAN_FILE, { lastRun: 0, lastActivityCount: 0 });
+const saveJan = () => writeJSON(JAN_FILE, jan);
+function wakeJanitor(reason) {
+  if (!janitor) return;
+  const js = janitor.snapshot();
+  if (js.working || js.queued || js.resumeAt > Date.now()) return;
+  if (Date.now() - (jan.lastRun || 0) < 20 * 60_000 && !/^(human|deep)/.test(reason)) return; // max every 20 min (the hourly report always runs)
+  if (/^(team loop|foreman busy)/.test(reason) && reason === jan.lastReason && (jan.sameCount || 0) >= 2) return; // same problem twice → stop burning tokens, wait for change
+  jan.sameCount = reason === jan.lastReason ? (jan.sameCount || 0) + 1 : 1;
+  jan.lastRun = Date.now();
+  jan.lastReason = reason;
+  saveJan();
+  const r = runner?.snapshot();
+  const tasks = board().tasks.filter((t) => t.status !== 'done' && t.status !== 'dropped').map((t) => `${t.id} ${t.status} r${t.rank} "${t.title}"`);
+  const usage = Object.fromEntries(agents ? Object.values(agents).filter((a) => a.tokens).map((a) => [a.name, a.tokens]) : []);
+  const recent = timeline.slice(-25).map((e) => `${new Date(e.ts).toISOString().slice(11, 16)} ${e.lane || ''} ${e.type} ${String(e.detail || e.text || '').split('\n')[0].slice(0, 120)}`);
+  appendEvent({ type: 'janitor', agent: 'janitor', detail: `woke up: ${reason}` });
+  const since = jan.lastAnalysis ? new Date(jan.lastAnalysis).toISOString() : 'never';
+  if (/^deep analysis/.test(reason)) { jan.lastAnalysis = Date.now(); saveJan(); }
+  // 🩺 mechanical health check first (async: it calls back into /api/state) — findings go to the top of the wake message
+  execFile(process.execPath, [path.join(paths.agents, '../../factory/bin/janitor-health.mjs')], { timeout: 150_000, cwd: path.join(paths.agents, '../..') }, (err, out) => {
+    const health = String(out || '').trim() || `health check failed: ${err?.message || 'no output'}`;
+    try { recordHealth(STATE, health); } catch {}
+    sendJanitor(reason, since, r, tasks, usage, recent, health, js);
+  });
+}
+function sendJanitor(reason, since, r, tasks, usage, recent, health, js) {
+  const jmsg = (`${/^deep/.test(reason) ? 'DEEP ANALYSIS' : 'Check-up'}. Trigger: ${reason} · last deep analysis: ${since}
+🩺 Health (factory/bin/janitor-health.mjs — act on every ❌ first, explain every ⚠ in your report):
+${health}
+Foreman: ${JSON.stringify({ status: r?.status, working: r?.working, queued: r?.queued, pending: r?.pending?.length, resumeAt: r?.resumeAt, background: r?.background?.map((b) => b.who) })}
+Full send: ${night.on} · Team auto: ${config().team?.auto !== false}
+Open cards: ${tasks.join(' | ') || 'none'}
+Tokens per agent (session totals): ${JSON.stringify(usage)}
+Foreman-lane cost so far (lane A main session only; not UX/janitor/subagents — use janitor-report): $${(r?.cost || 0).toFixed(2)}
+Recent timeline:
+${recent.join('\n')}`);
+  // routine wake-ups start fresh (memory = factory/state/janitor-notes.md); a chat with the human keeps its session —
+  // unless it is already ≥ 150k (janitor session b97b0b8b: 337 calls, avg 186k / max 367k ctx, $40 in 6h, 2026-12-22)
+  if (!/^human/.test(reason) && config().janitor?.freshSession !== false && js.sessionId && !js.pending?.length && (Date.now() - (jan.lastHuman || 0) > 30 * 60_000 || (js.ctx || 0) >= 150_000)) return freshThenPrompt(janitor, jmsg, reason.slice(0, 40));
+  janitor.prompt(jmsg, { fromHuman: false });
+}
+/** UI truth: an agent only shows as working if the runner still sees it (stream activity) or it spoke within 3 min. */
+function reconcileAgents() {
+  if (!runner) return;
+  const live = new Set([...(runner.snapshot().background || []).map((b) => b.who), ...(runner.snapshot().steps || []).filter((x) => x.state === 'run').map((x) => x.who)]);
+  const now = Date.now();
+  for (const a of Object.values(agents)) {
+    if (['foreman', 'product', 'janitor'].includes(a.name)) continue;
+    if (['working', 'thinking', 'waiting'].includes(a.status) && !live.has(a.name) && now - a.lastTs > 3 * 60_000) {
+      setStatus(a, 'idle', now, 'finished (no activity)');
+      a.instances = [];
+      dirty = true;
+    }
+  }
+}
+function watchdog() {
+  if (!runner) return;
+  reconcileAgents();
+  const r = runner.snapshot();
+  const now = Date.now();
+  const hasWork = !!nextWork(undefined, { skipShip: true });
+  // 1) busy but silent for 20 min (and no background agent talking) → maybe hung
+  if (r.status === 'busy' && r.live && now - r.live.since > 20 * 60_000 && !(r.background || []).length && !r.pending.length) wakeJanitor('foreman busy but silent for 20+ min — hung tool?');
+  // 2) work exists, nobody works, the team loop gave up (stuck counter)
+  if (hasWork && !r.working && (nudgeState.A?.repeats || 0) >= 4) wakeJanitor(`team loop stuck: ${nudgeState.A?.key}`);
+  // 3) work exists but the loop is off and night mode off for 2h → remind via janitor
+  // 4) routine check-up every N hours if something happened since
+  const every = (janitorCfg().everyMinutes || janitorCfg().everyHours * 60 || 30) * 60_000;
+  const activity = timeline.length;
+  if (now - (jan.lastAnalysis || 0) > every) { jan.lastActivityCount = activity; wakeJanitor(`deep analysis (hourly report, every ${every / 60_000} min${activity === jan.lastActivityCount ? ', quiet hour' : ''}): keep it running + optimize`); }
+}
+
+// ---------- snapshot ----------
+const count = (file, re) => { try { return (fs.readFileSync(file, 'utf8').match(re) || []).length; } catch { return 0; } };
+
+function snapshot() {
+  const now = Date.now();
+  const nowMin = Math.floor(now / 60000);
+  const spark = [];
+  const tokenSpark = [];
+  for (let m = nowMin - WINDOW_MIN + 1; m <= nowMin; m++) {
+    spark.push(perMinute[m] || 0);
+    tokenSpark.push(tokenRate[m] || 0);
+  }
+  const cfg = config();
+  const s = session();
+  const run = runner?.snapshot() || null;
+  const b = board();
+  // A stage pointing at a finished card is stale (the shipper finishes cards, nobody resets the lane): show it idle.
+  const finished = new Set((b?.tasks || []).filter((t) => ['done', 'dropped'].includes(t.status)).map((t) => t.id));
+  const live = (st) => (st?.stageTask && finished.has(st.stageTask) ? { ...st, stage: 'idle', stageTask: null } : st);
+  const top = live({ stage: s.stage || 'idle', stageTask: s.stageTask || null });
+  const lanes = Object.fromEntries(Object.entries(s.lanes || {}).map(([k, l]) => [k, live(l)]));
+  const out = {
+    now,
+    lastEventTs,
+    stage: top.stage,
+    stageTask: top.stageTask,
+    lanes,
+    cycle: s.cycle || 0,
+    project: { slug: project.slug, title: project.title, hqUrl: project.hqUrl, appUrl: project.appUrl, prodUrl: project.prodUrl },
+    autonomy: cfg.autonomy,
+    contextWindow: cfg.contextWindow || 200000,
+    agents: Object.values(agents),
+    activity: activity.slice(-60),
+    timeline: timeline.slice(-150),
+    board: b,
+    gates: gates().items.filter((g) => g.status === 'open'),
+    metrics: { ...metrics, cost: run?.cost ?? metrics.cost, learnings: count(paths.learnings, /^- /gm) },
+    spark,
+    tokenSpark,
+    visionTodo: count(paths.vision, /_TBD/g),
+    runner: run,
+    shipping: { now: shipping, queue: shipQueue },
+    autoApprove: autoApprove(),
+    quick: quick?.snapshot() || null,
+    bob: bob ? { ...bob.snapshot(), openTickets: bobOpenTickets() } : null,
+    ux: ux ? { ...ux.snapshot(), run: !!uxCfg().run, card: board().tasks.find((t) => t.lane === 'UX' && !['done', 'dropped'].includes(t.status))?.id || null } : null,
+    laneB: laneB ? { ...laneB.snapshot(), cards: board().tasks.filter((t) => t.lane === 'B' && !['done', 'dropped'].includes(t.status)).map((t) => t.id) } : null,
+    product: product?.snapshot() || null,
+    janitor: janitor ? { ...janitor.snapshot(), lastRun: jan.lastRun || 0, reason: jan.lastReason || '', say: [...timeline].reverse().find((e) => e.type === 'janitor' && !e.change)?.detail || '', report: (({ ts, detail } = {}) => (ts ? { ts, detail } : null))([...timeline].reverse().find((e) => e.type === 'janitor' && e.change)) } : null,
+    team: { auto: config().team?.auto !== false },
+    night: { on: false, since: 0 },
+    fullSend: { on: night.on, since: night.since },
+    readOnly: READ_ONLY,
+  };
+  // 🏗 architecture model (two layers) for the Floor's big picture — derived from the fields above, no extra I/O
+  out.architecture = layers({ ...out, lanes, runner: run, layerCfg: cfg.layers, product: out.product, ux: out.ux && { ...ux.snapshot(), run: out.ux.run, card: out.ux.card } });
+  return out;
+}
+
+function broadcast() {
+  if (!dirty || !clients.size) return;
+  dirty = false;
+  const data = `event: state\ndata: ${JSON.stringify(snapshot())}\n\n`;
+  for (const res of clients) res.write(data);
+}
+
+// ---------- gates answered from the UI ----------
+function closeGate(id, verdict, note) {
+  return withLock('gates', () => {
+    const all = gates();
+    const g = all.items.find((x) => x.id === id && x.status === 'open');
+    if (!g) return null;
+    Object.assign(g, { status: verdict, closed: new Date().toISOString(), note: note || '', by: 'human' });
+    writeJSON(paths.gates, all);
+    appendEvent({ type: 'gate', agent: 'you', action: verdict, gate: g.id, task: g.task, detail: g.question + (note ? ` — ${note}` : '') });
+    return g;
+  });
+}
+
+// ---------- kanban actions from the UI ----------
+const CARD_MODELS = ['fable', 'opus', 'sonnet']; // 🎛 per-card foreman model (Kanban sheet → Model)
+function kanban({ id, action, text, before }) {
+  const res = withLock('board', () => {
+    const b = board();
+    const t = b.tasks.find((x) => x.id === id);
+    if (!t) return { error: 'no such task' };
+    const stamp = new Date().toISOString();
+    if (action === 'approve') {
+      if (t.status !== 'waiting') return { error: 'only cards in "Your review" can be approved' };
+      t.status = 'approved';
+    } else if (action === 'feedback') {
+      if (!String(text || '').trim()) return { error: 'feedback text is empty' };
+      t.feedback.push({ at: stamp, text: String(text).trim() });
+      t.status = 'changes';
+    } else if (action === 'drop') {
+      t.status = 'dropped';
+    } else if (action === 'restore') {
+      t.status = 'backlog';
+    } else if (action === 'model') {
+      const m = String(text || '');
+      if (m && !CARD_MODELS.includes(m)) return { error: `model must be one of: ${CARD_MODELS.join(', ')} (or empty = default)` };
+      t.model = m || null;
+    } else if (action === 'rank') {
+      // put t right before `before` (or at the end) among open backlog cards
+      const list = b.tasks.filter((x) => ['backlog', 'spec', 'ready', 'changes'].includes(x.status) && x.id !== t.id).sort((p, q) => p.rank - q.rank);
+      const i = before ? list.findIndex((x) => x.id === before) : list.length;
+      list.splice(i < 0 ? list.length : i, 0, t);
+      list.forEach((x, k) => { x.rank = (k + 1) * 10; });
+    } else return { error: 'unknown action' };
+    t.updated = stamp;
+    writeJSON(paths.board, b);
+    return { ok: true, task: { id: t.id, status: t.status } };
+  });
+  if (res.ok && action !== 'rank') {
+    appendEvent({ type: 'task', agent: 'you', action, task: id, detail: action === 'feedback' ? text : action === 'model' ? `model=${text || 'default'}` : res.task.status });
+    if (action === 'drop') spawnPreviewDown(id);
+    if (action === 'approve') queueShip(id);
+  }
+  return res;
+}
+// ---------- 🚀 shipper: approved cards are merged + tested + deployed by the console itself ----------
+const shipQueue = [];
+const autoTried = new Set();
+let shipping = null;
+function queueShip(id) {
+  if (shipping === id || shipQueue.includes(id)) return;
+  shipQueue.push(id);
+  runShip();
+}
+function runShip() {
+  if (shipping || !shipQueue.length || !runner) return;
+  shipping = shipQueue.shift();
+  const id = shipping;
+  appendEvent({ type: 'night', agent: 'foreman', loop: true, detail: `🚀 shipping ${id}: merge → tests → deploy` });
+  import('node:child_process').then(({ spawn }) => {
+    const p = spawn('bash', [path.join(ROOT_DIR, 'scripts/ship.sh'), id], { cwd: ROOT_DIR, env: { ...process.env, FACTORY_ROOT: process.env.FACTORY_ROOT || ROOT_DIR } });
+    let out = '';
+    const take = (c) => { out = (out + c).slice(-4000); for (const line of String(c).split('\n')) if (/^(▶|✅|✖|⚠)/.test(line)) appendEvent({ type: 'night', agent: 'foreman', loop: true, detail: `🚀 ${id}: ${line.slice(0, 200)}` }); };
+    p.stdout.on('data', take);
+    p.stderr.on('data', take);
+    p.on('exit', (code) => {
+      if (code === 5) wakeJanitor(`ship of ${id} failed at deploy — production may be degraded. Log: /tmp/ship-${id}.log`);
+      else if (code && code !== 3 && code !== 4) appendEvent({ type: 'night', agent: 'foreman', loop: true, detail: `🚀 ${id}: ship script exited ${code}: ${out.trim().split('\n').pop()}` });
+      shipping = null;
+      dirty = true;
+      // shipped + queue empty → the runtime tree follows main (no 20-min 'runtime behind' alarm after every ship)
+      if (code === 0 && !shipQueue.length) spawn('bash', [path.join(ROOT_DIR, 'scripts/runtime-sync.sh')], { cwd: ROOT_DIR, stdio: 'ignore', detached: true }).unref();
+      setTimeout(runShip, 1000);
+    });
+  });
+}
+setTimeout(() => { for (const t of board().tasks) if (t.status === 'approved') queueShip(t.id); }, 3000); // after a restart
+
+function spawnPreviewDown(id) {
+  import('node:child_process').then(({ spawn }) => spawn('bash', [path.join(paths.agents, '../../scripts/preview.sh'), 'down', id], { cwd: path.join(paths.agents, '../..'), stdio: 'ignore', detached: true }).unref());
+}
+
+// ---------- http ----------
+const voice = createVoice({ env: process.env, dir: process.env.FACTORY_VOICE_DIR || path.join(STATE, 'voice'), config: () => config().voice, findTurn: (lane, ts) => timeline.findLast((e) => e.type === 'turn' && (e.lane || 'foreman') === lane && e.ts === ts) });
+const clients = new Set();
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+
+function body(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (c) => { data += c; if (data.length > 200_000) req.destroy(); });
+    req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); } });
+    req.on('error', reject);
+  });
+}
+
+const jStatsCache = new Map();
+function janitorStatsCached(hours) {
+  const hit = jStatsCache.get(hours);
+  if (hit && Date.now() - hit.at < 60_000) return hit.data;
+  const data = janitorStats({ state: STATE, hours });
+  jStatsCache.clear(); jStatsCache.set(hours, { at: Date.now(), data });
+  return data;
+}
+const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+
+async function api(req, res, url) {
+  // Permission requests come from the local MCP helper (shared secret), not from browsers.
+  if (url.pathname === '/api/permission-withdraw' && req.method === 'POST') {
+    const rr = runners.find((x) => req.headers['x-factory-token'] === x.TOKEN);
+    if (!rr) return json(res, 403, { error: 'forbidden' });
+    return json(res, 200, { ok: rr.withdraw(await body(req)) });
+  }
+  if (url.pathname === '/api/permission' && req.method === 'POST') {
+    const rr = runners.find((x) => req.headers['x-factory-token'] === x.TOKEN);
+    if (!rr) return json(res, 403, { error: 'forbidden' });
+    const reqBody = await body(req);
+    // Kanban: the human is only in the loop via Product (brainstorm) and the review column → the foreman decides alone.
+    const autonomous = rr.name === 'foreman' && config().team?.auto !== false && reqBody.tool_name === 'AskUserQuestion';
+    // Product chat: the human is right there → their questions always go to the human. Janitor never waits for anyone.
+    const decision = rr.name === 'bob' ? bobPermissionDecision() : (rr.name === 'janitor' ? janitorDecision(reqBody) : rr.name !== 'product' && nightDecision(reqBody, autonomous)) || await rr.request(reqBody);
+    return json(res, 200, decision);
+  }
+  // Everything else mutating must come from our own UI (custom header → no cross-site forms).
+  if (req.headers['x-factory-ui'] !== '1') return json(res, 403, { error: 'missing ui header' });
+  const b = await body(req);
+  if (url.pathname === '/api/gate') {
+    const g = closeGate(b.id, b.verdict === 'rejected' ? 'rejected' : 'approved', b.note);
+    if (!g) return json(res, 404, { error: 'no such open gate' });
+    if (runner) runner.prompt(`[Gate ${g.id}${g.task ? ` · ${g.task}` : ''}] "${g.question}" → ${g.status.toUpperCase()}${b.note ? `. Human note: ${b.note}` : ''}. Continue the pipeline accordingly.`, { fromHuman: false });
+    return json(res, 200, { ok: true });
+  }
+  if (!runner) return json(res, 409, { error: 'runner is not enabled on this host' });
+  if (url.pathname === '/api/prompt') {
+    const text = String(b.text || '').trim();
+    if (!text) return json(res, 400, { error: 'empty' });
+    const lr = laneRunner(b.lane);
+    // 🧽 Product chat never reset: 195k avg / 367k max context, $34/h (2026-12-22). Specs + cards hold its memory →
+    // a human message after ≥ 20 min idle with ≥ 120k context starts a fresh session.
+    // Same for the janitor and quick chats (janitor avg 186k, quick avg 120k, 2026-12-22): their memory = notes file / git.
+    const FRESH_HINT = { product: 'earlier ideas live on the board and in task specs: node factory/bin/factory.mjs board / task show T-x', janitor: 'your memory = factory/state/janitor-notes.md + git log', quick: 'earlier work is in git log and the files themselves' };
+    const ps = FRESH_HINT[b.lane] && lr.snapshot();
+    const psIdle = ps && ps.sessionId && ps.status === 'idle' && !ps.queued && !(ps.background || []).length;
+    // Hard cap: a continuous brainstorm never idles 20 min (product 245830a5: 282 calls, avg 169k, max 367k, $42 in 6h, 2026-12-23)
+    // → at ≥ 250k reset even mid-chat, carrying a recap of the last chat turns so the thread isn't lost.
+    const hardCap = psIdle && ps.ctx >= 250_000;
+    if (hardCap || (psIdle && ps.ctx >= 120_000 && ps.idleSince && Date.now() - ps.idleSince >= 20 * 60_000)) {
+      const recap = hardCap ? chatRecap(b.lane) : '';
+      appendEvent({ type: 'chat', role: 'human', agent: 'you', lane: b.lane, text });
+      if (b.lane === 'janitor') { jan.lastHuman = Date.now(); saveJan(); }
+      freshThenPrompt(lr, `${recap}${text}\n\n(Fresh session for token hygiene — ${FRESH_HINT[b.lane]}.)`, `${b.lane} ctx ${Math.round(ps.ctx / 1000)}k, ${hardCap ? 'hard cap' : `idle ${Math.round((Date.now() - (ps.idleSince || Date.now())) / 60_000)} min`}`);
+      return json(res, 200, { ok: true, fresh: true });
+    }
+    lr.prompt(text);
+    if (b.lane === 'janitor') { jan.lastHuman = Date.now(); saveJan(); } // keeps the chat session (no fresh reset for 30 min)
+    return json(res, 200, { ok: true });
+  }
+  if (url.pathname.startsWith('/api/permission/')) {
+    const id = url.pathname.split('/').pop();
+    const ok = runners.some((x) => x.decide(id, b));
+    return json(res, ok ? 200 : 404, { ok });
+  }
+  if (url.pathname === '/api/fullsend' || url.pathname === '/api/autoapprove' || url.pathname === '/api/night') { setNight(b.on); return json(res, 200, { ok: true, on: night.on }); }
+  if (url.pathname === '/api/janitor') { if (!janitor) return json(res, 409, { error: 'janitor disabled' }); jan.lastRun = 0; wakeJanitor('human asked for a check-up'); return json(res, 200, { ok: true }); }
+  if (url.pathname === '/api/stop') { laneRunner(b.lane).stop(); return json(res, 200, { ok: true }); }
+  if (url.pathname === '/api/new-session') { laneRunner(b.lane).newSession(); return json(res, 200, { ok: true }); }
+  if (url.pathname === '/api/task') { const r = kanban(b); return json(res, r.error ? 400 : 200, r); }
+  return json(res, 404, { error: 'unknown' });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    const denied = accessCheck(req);
+    if (denied) { res.writeHead(denied.code, denied.headers); return res.end(denied.body); }
+    if (readOnlyBlocks(req.method, url.pathname, READ_ONLY)) return json(res, 403, { error: 'preview is read-only' });
+    if (await bobRoute(req, res, url, { tokenFile: BOB_TOKEN_FILE })) return; // bearer token, ticket ops only
+    if (await voiceRoute(voice, req, res, url)) return;
+    if (await contextRoute(req, res, url, { root: ROOT_DIR_TEAM, json })) return; // 📎 uploads (raw body, own 25 MB cap)
+    if (url.pathname === '/api/stream') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+      res.write(`event: state\ndata: ${JSON.stringify(snapshot())}\n\n`);
+      clients.add(res);
+      req.on('close', () => clients.delete(res));
+      return;
+    }
+    if (url.pathname === '/api/state') return json(res, 200, snapshot());
+    // 🗺 explainable factory (Floor deep dive): overview + per-agent depth, read-only (factory/lib/architecture.mjs)
+    if (url.pathname === '/api/architecture') return json(res, 200, { ...archOverview(ROOT_DIR_TEAM, paths.events, Number(url.searchParams.get('hours')) || 24), live: snapshot().architecture });
+    if (url.pathname.startsWith('/api/architecture/agent/')) { const d = archAgent(ROOT_DIR_TEAM, paths.events, decodeURIComponent(url.pathname.slice(24)), Number(url.searchParams.get('hours')) || 24); return d ? json(res, 200, d) : json(res, 404, { error: 'unknown agent' }); }
+    // 🧹 janitor state pages (additive, read-only): KPIs + series, cards, ships, agents, incidents, tunings, health — cached 60 s
+    if (url.pathname === '/api/janitor' && req.method === 'GET') return json(res, 200, janitorStatsCached(Number(url.searchParams.get('hours')) || 24));
+    if (url.pathname.startsWith('/api/') && req.method === 'POST') return await api(req, res, url);
+
+    // 🎨 console v2 lives in public/v2/: a directory serves its index.html (/v2 → /v2/ so relative imports resolve)
+    const { file, redirect, temporary } = staticTarget(PUBLIC, url.pathname, url.search);
+    if (redirect) { res.writeHead(temporary ? 302 : 301, { Location: redirect }); return res.end(); }
+    if (!file) { res.writeHead(404); return res.end('not found'); }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    fs.createReadStream(file).pipe(res);
+  } catch (e) {
+    if (!res.headersSent) json(res, 500, { error: String(e.message || e) });
+  }
+});
+server.requestTimeout = 0; // permission requests may wait hours for the human
+server.headersTimeout = 60_000;
+
+// 🧯 A drain left by the restart waiter (systemctl restart kills it before its EXIT trap runs) blocked new cards
+// for 20 min after every restart (2026-12-23 09:10). A live waiter re-touches it within 10 s, so clearing it at boot is safe.
+try { fs.unlinkSync(drainPath()); } catch {}
+
+for (const host of BIND) {
+  if (host === BIND[0]) server.listen(PORT, host, () => console.log(`🏭 Factory on http://${host}:${PORT}${runner ? ' · runner ON' : ''}`));
+  else http.createServer(server.listeners('request')[0]).listen(PORT, host).requestTimeout = 0;
+}
+
+initialLoad();
+
+const watched = {};
+let bobTickErr = ''; // log a failing bob tick once, not every 300 ms
+setInterval(() => {
+  if (consoleStopping) return;
+  if (readNew()) dirty = true;
+  for (const f of [paths.board, paths.gates, paths.session, paths.learnings, paths.vision, paths.config, BOB_FILE]) {
+    let m = 0;
+    try { m = fs.statSync(f).mtimeMs; } catch {}
+    if (watched[f] !== m) { watched[f] = m; dirty = true; }
+  }
+  nightGates();
+  teamNudge();
+  try { if (uxTick({ ux, fresh: freshThenPrompt, board: board(), ciAge: makeCiRunning(UX_DIR) })) dirty = true; } catch (e) { appendEvent({ type: 'runner', agent: 'ux', detail: `ux tick failed: ${String(e.message || e).slice(0, 120)}` }); }
+  watchdog();
+  try { // 🛟 deliver handoffs, report finished cards, wake Bob (cheap: plain reads unless something is pending)
+    const r = bobTick({ bob, lanes: { janitor, quick, foreman: runner }, timeline, board: board(), fresh: freshThenPrompt, bobDir: BOB_DIR });
+    if (r.delivered || r.woke) dirty = true;
+    bobTickErr = '';
+  } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== bobTickErr) appendEvent({ type: 'bob', agent: 'bob', detail: `tick failed: ${m}` }); bobTickErr = m; }
+  for (const t of board().tasks) { // approved cards ship (human Approve or 🚀 full send) — one attempt per card version
+    const key = `${t.id}@${t.updated}`;
+    const want = t.status === 'approved' || (t.status === 'waiting' && night.on);
+    if (!want || autoTried.has(key) || shipping === t.id || shipQueue.includes(t.id)) continue;
+    const frontReady = trainBefore(board(), t.id).every((x) => ['waiting', 'approved', 'done', 'dropped'].includes(x.status));
+    if (frontReady) { autoTried.add(key); queueShip(t.id); }
+  }
+  broadcast();
+}, 300);
+setInterval(() => { dirty = true; }, 10_000);
+setInterval(() => { for (const r of clients) r.write(': ping\n\n'); }, 15_000);
+
+// 🩺 free health probe every 10 min: a NEW ❌ finding wakes the janitor (no LLM tokens while healthy).
+let lastHealthBad = '';
+setInterval(() => {
+  if (!janitor) return;
+  execFile(process.execPath, [path.join(paths.agents, '../../factory/bin/janitor-health.mjs')], { timeout: 150_000, cwd: path.join(paths.agents, '../..') }, (err, out) => {
+    try { recordHealth(STATE, String(out || '').trim() || `❌ health check failed: ${err?.message || 'no output'}`); } catch {}
+    const bad = String(out || '').split('\n').filter((l) => l.startsWith('❌')).sort().join('\n');
+    if (bad && bad !== lastHealthBad) wakeJanitor(`health: ${bad.split('\n')[0].slice(2, 120)}`);
+    lastHealthBad = bad;
+  });
+}, 10 * 60_000);

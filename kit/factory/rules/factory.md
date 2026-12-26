@@ -1,0 +1,12 @@
+# Factory-console rules (factory/server, factory/lib, hooks, runner lanes). Read when touching factory/.
+- Every project tree is a sibling under PROJECT_HOME (app, console, janitor, quick, lane-b, lane-ux, bob, ship). Paths, ports, names and URLs come ONLY from factory/lib/project.mjs (node) or scripts/lib/project.sh (bash) — never hard-code a path or a project name.
+- Lane prompts live in factory/prompts/*.md with {{PLACEHOLDERS}} (project.mjs promptVars): editing them needs no console restart.
+- A server.mjs WITHOUT FACTORY_RUNNER still writes live state via POST /api/gate and /api/task: any second/preview console must set FACTORY_READONLY=1 and mount state read-only.
+- Agent shells inherit FACTORY_RUNNER/FACTORY_ROOT/FACTORY_PORT: a test server started from an agent comes up with the runner ON. Start it with env -i HOME=$HOME PATH=$PATH FACTORY_ROOT=<scratch copy> FACTORY_PORT=43xx.
+- Node 22: `node --test factory/test/` fails (directory treated as a file): use the quoted glob 'factory/test/*.test.mjs' (make factory-selftest).
+- withLock() is NOT reentrant: never call a store mutator from inside another withLock of the same name (it spins 3 s, then runs unlocked and deletes the outer lock).
+- Restricted lanes (Bob): a PreToolUse hook that crashes or times out is NON-blocking — the call falls through to the project allow list. Fail closed: deny lists in --settings, --setting-sources user, and every permission request auto-denied.
+- Polled console views: gate fetches on the last ATTEMPT time and on document.hidden inside the render path (render runs on every SSE tick).
+- factory-apply.sh refuses to publish when the console selftests are red, waits for the ship lock, and syncs only runtime-read files (prompts, rules, agents) into lane trees — never stage console copies there (a later `git merge main` aborts).
+- `pgrep -f "scripts/ship.sh T-x"` inside bash -c matches itself: use "[s]cripts/ship.sh T-x" or /api/state .shipping.
+- Detect a running make ci by /proc/<pid>/cmdline of `make` processes, never `pgrep -af 'make ci'` (it matches claude processes whose prompt contains the words).

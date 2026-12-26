@@ -1,0 +1,33 @@
+# Preview stack: one per feature branch, built by scripts/preview.sh. Throwaway: own database with seed data,
+# no redis/queue workers (sync queue, file cache). Reachable on PREVIEW_PORT and, with PROXY_NETWORK + PREVIEW_DOMAIN
+# in project.env, as https://<id>.<PREVIEW_DOMAIN> through your reverse proxy (compose.proxy.yaml overlay).
+services:
+  app:
+    image: ${PREVIEW_IMAGE}
+    cpu_shares: 256 # below prod: previews + e2e must never starve production
+    restart: unless-stopped
+    env_file: ${PREVIEW_ENV}
+    environment:
+      SSL_MODE: "off"
+      PHP_OPCACHE_ENABLE: "1"
+      AUTORUN_ENABLED: "false"
+    ports:
+      - "${PREVIEW_BIND:-0.0.0.0}:${PREVIEW_PORT}:8080"
+    depends_on:
+      pgsql:
+        condition: service_healthy
+
+  pgsql:
+    image: postgres:17-alpine
+    cpu_shares: 256
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: preview
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-d", "app", "-U", "app"]
+      interval: 3s
+      retries: 30

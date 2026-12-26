@@ -1,0 +1,94 @@
+/* Console v2 R8b — Conversations graph (Floor tab "Talk"; js/talk.js) + the 'pair' panel. Tokens from v2.css :root.
+   Rows are exactly 48 px so the SVG curves (viewBox 0 0 100 rows*48) meet the node centres. No horizontal scroll at 390. */
+
+#floorView .talk-scroll { container-type: inline-size; padding: 0 var(--sar) 0 var(--sal); }
+
+.talk {
+  --talk-loop: var(--agent);   /* continuous loops (UX, janitor) */
+  --talk-board: var(--info);   /* board work (foremen, product, Bob) */
+  max-width: 960px; margin: 0 auto; padding: 20px 16px 32px;
+  display: flex; flex-direction: column; gap: 20px;
+}
+.talk__head { display: flex; flex-direction: column; gap: 4px; }
+.talk__h { margin: 0; font-size: var(--t-read); font-weight: 600; color: var(--ink); }
+.talk__sub, .talk__quiet { margin: 0; font-size: 16px; color: var(--ink-3); font-weight: 400; }
+.talk__msg { margin: 0; padding: 40px 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; color: var(--ink-2); font-size: var(--t-read); }
+.talk__msg p { margin: 0; }
+.talk__retry, .talk__all { min-height: var(--touch); }
+.talk__skel { display: flex; flex-direction: column; gap: 10px; }
+.talk__skrow { height: 48px; border-radius: var(--r-card); }
+
+/* graph: leads | curves | agents */
+.talk__graph { display: grid; grid-template-columns: minmax(0, 1fr) minmax(72px, 28%) minmax(0, 1fr); align-items: start; }
+.talk__col { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.talk__row { height: 48px; display: flex; align-items: center; min-width: 0; }
+.talk__node {
+  width: 100%; min-width: 0; min-height: var(--touch); padding: 0 10px;
+  display: flex; align-items: center; gap: 8px;
+  border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface);
+  color: var(--ink); font: inherit; font-size: 16px; text-align: left; cursor: pointer;
+  transition: opacity var(--dur) var(--ease), border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.talk__node--lead { border-left: 3px solid var(--talk-board); }
+.talk__node--loop { border-left-color: var(--talk-loop); }
+.talk__node--agent { flex-direction: row-reverse; text-align: right; }
+.talk__node:hover { border-color: var(--line-strong); background: var(--raised); }
+.talk__node--lead:hover { border-left-color: var(--talk-board); }
+.talk__node--loop:hover { border-left-color: var(--talk-loop); }
+.talk__node:focus-visible { outline: none; box-shadow: var(--focus); }
+.talk__node.is-sel { background: var(--overlay); border-color: var(--ink-2); }
+.talk__node.is-dim { background: var(--bg); border-color: var(--line); }
+.talk__node.is-dim, .talk__node.is-dim .talk__name, .talk__node.is-dim .talk__n { color: var(--ink-3); }
+.talk__name {
+  flex: 1; min-width: 0; overflow: hidden; font-weight: 550; line-height: 1.15;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere;
+}
+.talk__n { flex: none; font-size: 14px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+.talk__svg { display: block; width: 100%; overflow: visible; }
+.talk__link { fill: none; stroke-linecap: round; opacity: .55; stroke: var(--talk-board); transition: opacity var(--dur) var(--ease); }
+.talk__link--loop { stroke: var(--talk-loop); }
+.talk__link.is-on { opacity: 1; }
+.talk__link.is-off { opacity: .12; }
+.talk__hit { fill: none; stroke: transparent; pointer-events: stroke; cursor: pointer; }
+
+/* list */
+.talk__list { display: flex; flex-direction: column; gap: 10px; }
+.talk__lh { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--touch); }
+.talk__h3 { margin: 0; font-size: var(--t-read); font-weight: 600; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk__h3:focus { outline: none; }
+.talk__items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.talk__item {
+  width: 100%; min-height: var(--touch); padding: 10px 12px 0; overflow: hidden;
+  display: flex; flex-direction: column; gap: 4px;
+  border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface);
+  color: var(--ink); font: inherit; font-size: var(--t-ui); text-align: left; cursor: pointer;
+}
+.talk__item:hover { border-color: var(--line-strong); background: var(--raised); }
+.talk__item:focus-visible { outline: none; box-shadow: var(--focus); }
+.talk__itop, .talk__ibot { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.talk__pair { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk__cnt { flex: none; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.talk__last { flex: 1; min-width: 0; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk__ago { flex: none; font-size: 14px; color: var(--ink-3); }
+.talk__bar { display: block; margin: 6px -12px 0; border-radius: 2px; background: var(--talk-board); opacity: .7; }
+.talk__bar--loop { background: var(--talk-loop); }
+
+/* R8c Talk sev-1s: names and counts ≥ 16 px on phones; the Floor header status ("16 links · 120 briefs",
+   "2 working · 1 shipping") gets 16 px and its own line under the Map | Talk | Pixel toggle below 600 px. */
+#floorView #floorStatus { font-size: 16px; }
+@media (max-width: 599px) {
+  .talk__name, .talk__n, .talk__cnt, .talk__ago { font-size: 16px; }
+  #floorView .lane-head { height: auto; min-height: 52px; flex-wrap: wrap; row-gap: 2px; padding-top: 4px; padding-bottom: 6px; }
+  #floorView .lane-head__text { order: 2; flex: 1 0 100%; }
+  #floorView .floor__mode { order: 1; margin-left: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .talk__node, .talk__link { transition: none; }
+}
+
+/* 'pair' panel (archpanel.js) */
+.ap__brief { margin: 0; font-size: var(--t-ui); line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.ap__pair-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ap__open { min-height: var(--touch); display: inline-flex; align-items: center; gap: 6px; }

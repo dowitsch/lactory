@@ -1,0 +1,191 @@
+{
+  "autonomy": "balanced",
+  "autonomyLevels": {
+    "strict": "Human approves spec, plan, every merge and every agent change.",
+    "balanced": "Human approves specs of L tasks, every merge, dependency and agent-prompt changes.",
+    "autopilot": "Human approves only dependencies, destructive actions and agent-prompt changes. Merges are auto-committed after green CI + reviews."
+  },
+  "gates": {
+    "spec": "large-only",
+    "merge": "kanban",
+    "dependency": "always",
+    "destructive": "always",
+    "agentChange": "always",
+    "deploy": "kanban"
+  },
+  "loop": {
+    "maxFixRounds": 3,
+    "maxCyclesPerIterate": 3,
+    "ideasPerCycle": 3
+  },
+  "voice": {
+    "ttsModel": "eleven_flash_v2_5",
+    "sttModel": "scribe_v1",
+    "dailyChars": 30000,
+    "maxChars": 400,
+    "lanes": {
+      "foreman": {
+        "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+        "name": "George",
+        "rate": 1.0,
+        "pitch": 0.9
+      },
+      "product": {
+        "voiceId": "EXAVITQu4vr4xnSDxMaL",
+        "name": "Sarah",
+        "rate": 1.05,
+        "pitch": 1.15
+      },
+      "janitor": {
+        "voiceId": "N2lVS1w4EtoT3dr4eOWO",
+        "name": "Callum",
+        "rate": 0.95,
+        "pitch": 0.75
+      }
+    }
+  },
+  "verifyBeforeStop": true,
+  "notify": true,
+  "contextWindow": 1000000,
+  "roster": {
+    "janitor": {
+      "dept": "Command",
+      "icon": "spark",
+      "role": "The boss: keeps the factory running and optimizes it (agents, flows, console)"
+    },
+    "product": {
+      "dept": "Product",
+      "icon": "spark",
+      "role": "Backlog chat — turns your ideas into Kanban cards"
+    },
+    "foreman": {
+      "dept": "Command",
+      "icon": "crown",
+      "role": "Orchestrator — talks to you, runs the pipeline"
+    },
+    "product-owner": {
+      "dept": "Product",
+      "icon": "target",
+      "role": "Specs, acceptance criteria, backlog"
+    },
+    "ux-critic": {
+      "dept": "Product",
+      "icon": "eye",
+      "role": "Audits the live site, proposes improvements"
+    },
+    "architect": {
+      "dept": "Engineering",
+      "icon": "compass",
+      "role": "Technical plan, data model, boundaries"
+    },
+    "laravel-engineer": {
+      "dept": "Engineering",
+      "icon": "server",
+      "role": "Models, controllers, jobs, Pest tests"
+    },
+    "vue-engineer": {
+      "dept": "Engineering",
+      "icon": "layers",
+      "role": "Inertia pages, Vue components, TS"
+    },
+    "ui-designer": {
+      "dept": "Engineering",
+      "icon": "palette",
+      "role": "Visual design, Tailwind, design system"
+    },
+    "test-engineer": {
+      "dept": "Quality",
+      "icon": "flask",
+      "role": "Test strategy, coverage, make ci"
+    },
+    "browser-qa": {
+      "dept": "Quality",
+      "icon": "monitor",
+      "role": "Clicks through the real app in Chrome"
+    },
+    "code-reviewer": {
+      "dept": "Quality",
+      "icon": "check",
+      "role": "Correctness, conventions, simplicity"
+    },
+    "security-auditor": {
+      "dept": "Quality",
+      "icon": "shield",
+      "role": "OWASP, auth, validation, secrets"
+    },
+    "quality-auditor": {
+      "dept": "Quality",
+      "icon": "gauge",
+      "role": "Accessibility, performance, SEO"
+    },
+    "devops-engineer": {
+      "dept": "Ops",
+      "icon": "box",
+      "role": "Docker, Makefile, CI, environment"
+    },
+    "retro-coach": {
+      "dept": "Learning",
+      "icon": "spark",
+      "role": "Retros, learnings, improves the factory"
+    },
+    "requirements-engineer": {
+      "dept": "Product",
+      "icon": "target",
+      "role": "Turns a brainstorm into a complete spec so the team never needs to ask"
+    },
+    "release-manager": {
+      "dept": "Ops",
+      "icon": "box",
+      "role": "Plans merge trains: what builds on what, what ships together"
+    },
+    "quick": {
+      "dept": "Command",
+      "icon": "spark",
+      "role": "Your ponytail dev: small direct tweaks, straight to production"
+    },
+    "bob": {
+      "dept": "Command",
+      "icon": "spark",
+      "role": "First-level support for your app users — triage, hand-off, report back"
+    }
+  },
+  "runner": {
+    "permissionMode": "bypassPermissions"
+  },
+  "team": {
+    "auto": true,
+    "lanes": 1,
+    "note": "auto: when the foreman is free, the console hands it the next Kanban card. lanes: 2 = a second foreman builds another merge train in parallel (needs >= 8 cores)."
+  },
+  "janitor": {
+    "enabled": true,
+    "model": "opus",
+    "everyMinutes": 60,
+    "note": "The factory boss: hourly KPT report + woken on trouble. Full host rights except production, secrets and pushing. Applies factory changes via scripts/factory-apply.sh. Reports generic learnings to the Chief Janitor (HQ)."
+  },
+  "ux": {
+    "enabled": true,
+    "model": "opus",
+    "autoShip": false,
+    "note": "UX lane (factory/server/ux.mjs) on ux/main in PROJECT_HOME/lane-ux. Night loop on/off: factory.mjs ux run on|off. autoShip=false: each candidate waits for the human Approve; true: gated UX items ship straight away."
+  },
+  "bob": {
+    "enabled": false,
+    "model": "sonnet",
+    "note": "First-level user support lane: read-only, woken only by tickets your app posts to /api/bob/* (bearer token in PROJECT_HOME/secrets/bob-token). Off until your app has a client (agent-factory docs/bob.md)."
+  },
+  "dependencies": {
+    "composerMonthly": 50000,
+    "npmWeekly": 50000,
+    "note": "factory dep: packages above these download counts (and not abandoned/deprecated) are auto-approved"
+  },
+  "layers": {
+    "note": "CONTINUOUS LOOPS (janitor, UX, perf) vs BOARD WORK (Kanban cards built by lanes). Never mixed in UI or KPIs. Model: factory/lib/layers.mjs -> /api/state.architecture.",
+    "perf": {
+      "enabled": false,
+      "budgetPerDay": 30,
+      "note": "perf loop: planned."
+    }
+  },
+  "hardLimitPaths": []
+}

@@ -1,0 +1,32 @@
+# Production image: code + vendor (no dev) + built assets baked in. No Node at runtime.
+FROM node:24-bookworm-slim AS node
+
+FROM serversideup/php:8.4-fpm-nginx-bookworm AS base
+USER root
+RUN install-php-extensions intl bcmath pcntl pdo_pgsql pgsql redis exif gd
+USER www-data
+WORKDIR /var/www/html
+
+# ---------- build: composer + vite (wayfinder needs PHP and Node together) ----------
+FROM base AS build
+USER root
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
+USER www-data
+
+COPY --chown=www-data:www-data composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --no-progress
+
+COPY --chown=www-data:www-data package.json package-lock.json* .npmrc* ./
+RUN npm ci --no-audit --no-fund
+
+COPY --chown=www-data:www-data . .
+RUN composer dump-autoload --optimize --classmap-authoritative --no-dev \
+    && php artisan package:discover --ansi \
+    && npm run build \
+    && rm -rf node_modules
+
+# ---------- runtime ----------
+FROM base
+COPY --from=build --chown=www-data:www-data /var/www/html /var/www/html

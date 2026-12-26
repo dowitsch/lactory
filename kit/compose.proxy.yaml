@@ -1,0 +1,12 @@
+# Optional overlay: join your reverse proxy's docker network (PROXY_NETWORK in project.env) so Caddy/Traefik can reach
+# the app by alias (<slug>-app in production, <slug>-pv-<id> for previews). deploy.sh and preview.sh add it when set.
+services:
+  app:
+    networks:
+      default:
+      proxy:
+        aliases: ["${PROXY_ALIAS}"]
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK}

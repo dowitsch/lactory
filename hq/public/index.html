@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>agent-factory HQ</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="hq.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="app">
+    <nav class="rail" aria-label="Factories">
+      <div class="brand"><img src="icon.svg" alt="" width="28" height="28"><div><strong>agent-factory</strong><span>HQ</span></div></div>
+      <a class="nav-item" href="#/overview" data-nav="overview"><span class="ic">▦</span><span class="label">Overview</span></a>
+      <a class="nav-item" href="#/chief" data-nav="chief"><span class="ic">🧹</span><span class="label">Chief Janitor</span><span class="dot" id="chiefDot"></span></a>
+      <div class="rail-head">Factories <span class="hint">1–9</span></div>
+      <div id="factoryList" class="factory-list" role="list"></div>
+      <button class="new-btn" id="newBtn" type="button">＋ New factory</button>
+    </nav>
+    <main id="main" tabindex="-1">
+      <section id="view-overview" class="view" hidden>
+        <header class="view-head"><h1>All factories</h1><p class="sub" id="overviewSub"></p></header>
+        <div id="cards" class="cards"></div>
+        <div id="empty" class="empty" hidden>
+          <h2>No factories yet</h2>
+          <p>A factory is a whole AI software team for one app: product chat, foremen, builders, reviewers, a UX loop, a shipper and a janitor — running day and night.</p>
+          <button class="primary" type="button" data-open-new>Create your first factory</button>
+        </div>
+      </section>
+      <section id="view-chief" class="view chief" hidden>
+        <header class="view-head row">
+          <div><h1>🧹 Chief Janitor</h1><p class="sub" id="chiefSub">Watches every factory, briefs their janitors and moves learnings between them.</p></div>
+          <div class="actions"><button type="button" id="chiefRun">Run check now</button><button type="button" id="chiefStop" class="ghost">Stop</button></div>
+        </header>
+        <div id="feed" class="feed" aria-live="polite"></div>
+        <form id="chiefForm" class="composer">
+          <label class="sr" for="chiefInput">Message the Chief Janitor</label>
+          <textarea id="chiefInput" rows="2" placeholder="Ask across all factories — e.g. “why is shop slower than blog?” or “roll the new review rule out everywhere”"></textarea>
+          <button class="primary" type="submit">Send</button>
+        </form>
+      </section>
+      <section id="view-factory" class="view factory" hidden>
+        <header class="factory-bar">
+          <span class="dot" id="fDot"></span><strong id="fTitle"></strong><span class="muted" id="fMeta"></span>
+          <span class="spacer"></span>
+          <a id="fApp" class="chip" target="_blank" rel="noopener">App ↗</a>
+          <a id="fOpen" class="chip" target="_blank" rel="noopener">Console ↗</a>
+        </header>
+        <div class="frame-wrap"><iframe id="frame" title="Factory console" allow="microphone; clipboard-write"></iframe><div id="frameMsg" class="frame-msg" hidden></div></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="newDialog" aria-labelledby="newTitle">
+    <form id="newForm" method="dialog">
+      <h2 id="newTitle">New factory</h2>
+      <p class="sub">A fresh Laravel + Vue (Inertia) app with its own AI team. Takes ~5–10 minutes; you can close this.</p>
+      <label>Name<input name="name" required minlength="3" maxlength="32" placeholder="e.g. Recipe Box" autocomplete="off"></label>
+      <label>What should it do? <span class="muted">(the Product chat refines it with you)</span><textarea name="pitch" rows="4" placeholder="One paragraph: who uses it, for what."></textarea></label>
+      <label>Production URL <span class="muted">(optional — empty = no deploys, approved cards merge to main)</span><input name="prodUrl" type="url" placeholder="https://recipes.example.com"></label>
+      <pre id="newLog" class="log" hidden></pre>
+      <div class="actions"><button type="button" class="ghost" id="newCancel">Close</button><button class="primary" type="submit" id="newSubmit">Create factory</button></div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="hq.js"></script>
+</body>
+</html>

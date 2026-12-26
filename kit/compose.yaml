@@ -1,0 +1,96 @@
+# Dev stack (agent-factory kit). Project name, ports and DB credentials come from the app's env file (written by `af new`):
+#   COMPOSE_PROJECT_NAME · APP_PORT · VITE_PORT · FORWARD_DB_PORT · FORWARD_REDIS_PORT · FORWARD_MAILPIT_PORT · FORWARD_MAILPIT_DASHBOARD_PORT
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/php/Dockerfile
+    args:
+      USER_ID: ${UID:-1000}
+      GROUP_ID: 1000
+  image: ${COMPOSE_PROJECT_NAME}-app:dev
+  cpu_shares: 128 # dev CPU weight well below prod: nice inside a container does not beat other containers' cgroups
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  volumes:
+    - .:/var/www/html
+    - node_modules:/var/www/html/node_modules
+  depends_on:
+    pgsql:
+      condition: service_healthy
+    redis:
+      condition: service_started
+
+services:
+  app:
+    <<: *app
+    environment:
+      SSL_MODE: "off"
+      PHP_OPCACHE_ENABLE: "0"
+      PHP_DISPLAY_ERRORS: "On"
+      AUTORUN_ENABLED: "false"
+    ports:
+      - "${APP_PORT:-8080}:8080"
+
+  vite:
+    <<: *app
+    environment:
+      VITE_PUBLIC_URL: ${VITE_PUBLIC_URL:-}
+    command: ["sh", "-c", "[ -x node_modules/.bin/vp ] || [ -x node_modules/.bin/vite ] || npm ci; npm run dev -- --host 0.0.0.0 --port 5173"]
+    ports:
+      - "${VITE_PORT:-5173}:5173"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:5173/@vite/client"]
+      interval: 30s
+      start_period: 60s
+
+  queue:
+    <<: *app
+    command: ["php", "artisan", "queue:listen", "--tries=1"]
+    stop_signal: SIGTERM
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "queue:listen"]
+      interval: 30s
+      start_period: 20s
+
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work"]
+    stop_signal: SIGTERM
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "schedule:work"]
+      interval: 30s
+      start_period: 20s
+
+  pgsql:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${FORWARD_DB_PORT:-5432}:5432"
+    volumes:
+      - pgsql:/var/lib/postgresql/data
+      - ./docker/pgsql/create-testing-database.sh:/docker-entrypoint-initdb.d/10-create-testing-database.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-d", "${DB_DATABASE}", "-U", "${DB_USERNAME}"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:${FORWARD_REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis:/data
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:${FORWARD_MAILPIT_PORT:-1025}:1025"
+      - "${FORWARD_MAILPIT_DASHBOARD_PORT:-8025}:8025"
+
+volumes:
+  pgsql:
+  redis:
+  node_modules:

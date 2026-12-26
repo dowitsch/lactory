@@ -1,0 +1,154 @@
+/* R8c Floor "Pixel" view, three zones (js/scene/zones-scene.js). Loaded lazily by v2/js/floor.js.
+   Plates are DOM text, 16 px at every scale; status = word + lamp shape (filled / hollow / dashed / diamond),
+   never colour alone. Decoration (.zs-deco, .zs-bd) never takes pointer events. */
+
+.zs-host {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  background: #141821; color: #e8ecf4;
+}
+.zs { position: relative; flex: none; }
+.zs-bd { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; image-rendering: pixelated; }
+.zs-deco { position: absolute; inset: 0; pointer-events: none; }
+.zs-deco > * { position: absolute; display: block; pointer-events: none; }
+.zs-deco svg { display: block; width: 100%; height: 100%; }
+
+.zs-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.zs-msg { margin: 0; padding: 48px 24px; text-align: center; font-size: 17px; color: #c9d1dc; }
+
+/* room light: lit = lamp glow · dim = 40 % darker (idle / away) · ghost = dashed outline (planned) · bad = beacon edge */
+.zs-room.is-lit { box-shadow: inset 0 0 0 2px rgb(255 207 90 / .6), inset 0 0 28px rgb(255 207 90 / .16); }
+.zs-room.is-lit.is-ok { box-shadow: inset 0 0 0 2px rgb(74 222 128 / .55), inset 0 0 28px rgb(74 222 128 / .12); }
+.zs-room.is-dim { background: rgb(6 8 12 / .4); }
+.zs-room.is-ghost {
+  outline: 2px dashed #9aa3b6; outline-offset: -3px;
+  background: repeating-linear-gradient(135deg, rgb(20 24 33 / .78) 0 6px, rgb(20 24 33 / .6) 6px 12px);
+}
+.zs-room.is-bad { box-shadow: inset 0 0 0 3px #f87171; }
+.zs-padlit { box-shadow: inset 0 0 0 2px #9aa3b6; }
+.zs-padlit.is-lit { box-shadow: inset 0 0 0 2px #ffcf5a, 0 0 10px rgb(255 207 90 / .45); }
+.zs-char.is-dim { opacity: .4; }
+.zs-char.is-flip svg, .zs-truck.is-flip svg { transform: scaleX(-1); }
+.zs-ring__bg, .zs-ring__fill { fill: none; stroke-width: 3; }
+.zs-ring__bg { stroke: #3a4560; }
+.zs-ring__fill { stroke: #ffcf5a; }
+.zs-tag {
+  padding: 0 6px; font-size: 16px; line-height: 20px; font-weight: 700;
+  color: #fdf6e3; background: rgb(10 12 18 / .86); border-radius: 2px;
+}
+
+/* one tap target per unit (≥ 44 screen px, zones.js hitRect) */
+.zs-unit {
+  position: absolute; margin: 0; padding: 0; border: 0; border-radius: 2px;
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.zs-unit:focus { outline: none; }
+.zs-unit:focus-visible { outline: 3px solid #ffcf5a; outline-offset: -3px; }
+.zs-unit:hover .zs-plate:not(.zs-plate--sub) { background: rgb(38 46 66 / .95); }
+
+.zs-plate {
+  position: absolute; display: flex; align-items: center; gap: 6px; min-width: 0; box-sizing: border-box;
+  padding: 1px 6px; font-size: 16px; line-height: 20px; white-space: nowrap;
+  color: #e8ecf4; background: rgb(10 12 18 / .84); border-radius: 2px;
+  transition: background 120ms ease;
+}
+.zs-plate--stack { flex-direction: column; align-items: flex-start; gap: 0; padding: 1px 4px; }
+/* one-line plates wrap the status row onto a 2nd line instead of cutting the name (Shipper at 1180 + panel open) */
+.zs-plate:not(.zs-plate--stack):not(.zs-plate--sub) { flex-wrap: wrap; row-gap: 0; }
+.zs-plate--sub { transform: translateY(-100%); display: block; overflow: hidden; text-overflow: ellipsis; color: #c9d1dc; }
+.zs-plate__row { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.zs-plate__row--name { flex: none; } /* the name never shrinks; ellipsis only if the name alone is wider than its room */
+.zs-plate__name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: none; max-width: 100%; }
+.zs-plate__word { flex: none; color: #fdf6e3; }
+.zs-plate__detail { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 100 auto; color: #c9d1dc; }
+.zs-plate__id { flex: none; color: #c9d1dc; } /* the card id never truncates: name + the rest ellipsize first */
+.zs-plate .mono { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 16px; }
+
+/* lamp: shape carries the state, colour only reinforces it */
+.zs-lamp { flex: none; width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; }
+.zs-lamp--on { background: #ffcf5a; box-shadow: 0 0 6px rgb(255 207 90 / .7); }
+.zs-lamp--on.is-ok { background: #4ade80; box-shadow: 0 0 6px rgb(74 222 128 / .6); }
+.zs-lamp--off { border: 2px solid #9aa3b6; }
+.zs-lamp--plan { border: 2px dashed #9aa3b6; }
+.zs-lamp--bad { background: #f87171; border-radius: 0; transform: rotate(45deg) scale(.85); }
+
+/* stage pad labels under the belt: current stage bold + underlined (not colour-only) */
+.zs-pad {
+  position: absolute; text-align: center; font-size: 16px; line-height: 16px;
+  color: #9aa3b6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.zs-pad.is-on { color: #fdf6e3; font-weight: 700; text-decoration: underline 2px; text-underline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .zs-plate { transition: none; }
+}
+
+/* ---------------------------------------------------------------- Slice B: beats
+   Layers that survive scene rebuilds: .zs-scene (display: contents, rebuilt), .zs-fx-layer (aria-hidden overlay,
+   same box as .zs) and .zs-badge (role=status). Keyframes live only inside prefers-reduced-motion: no-preference,
+   and .is-still (paused / hidden / reduced) switches every animation off. */
+.zs-scene { display: contents; }
+.zs-fx-layer {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  pointer-events: none; overflow: visible;
+}
+.zs-fx { position: absolute; display: block; pointer-events: none; box-sizing: border-box; }
+.zs-fx--sparks { box-shadow: inset 0 0 0 3px #f87171; }
+.zs-fx__beacon {
+  position: absolute; left: 50%; top: -12px; width: 12px; height: 12px; margin-left: -6px;
+  background: #ff3b3b; transform: rotate(45deg); box-shadow: 0 0 10px rgb(255 59 59 / .8);
+}
+.zs-fx--sparks i {
+  position: absolute; left: 50%; top: 40%; width: 4px; height: 4px; background: #ffcf5a; opacity: 0;
+}
+.zs-fx--ok { background: rgb(74 222 128 / .35); box-shadow: inset 0 0 0 3px #4ade80; }
+.zs-fx--pulse { border: 3px solid #ffcf5a; border-radius: 50%; opacity: 0; }
+.zs-fx--drop svg { display: block; width: 100%; height: 100%; } /* loop release crate riding the pipe (WAAPI glide) */
+
+/* flash badge: word + shape (circle = ok, diamond = failed), 16 px+, AA on its dark plate */
+.zs-badge {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 2;
+  display: flex; align-items: center; gap: 8px; max-width: calc(100% - 16px); box-sizing: border-box;
+  font-size: 17px; line-height: 22px; font-weight: 700; white-space: nowrap; pointer-events: none;
+  color: #fdf6e3; background: rgb(10 12 18 / .94); border-radius: 4px;
+}
+.zs-badge:empty { padding: 0; border: 0; }
+.zs-badge.is-ok, .zs-badge.is-bad { padding: 6px 12px; border: 2px solid; }
+.zs-badge.is-ok { border-color: #4ade80; }
+.zs-badge.is-bad { border-color: #f87171; }
+.zs-badge__shape { flex: none; width: 12px; height: 12px; box-sizing: border-box; }
+.zs-badge.is-ok .zs-badge__shape { border-radius: 50%; background: #4ade80; }
+.zs-badge.is-bad .zs-badge__shape { background: #f87171; transform: rotate(45deg) scale(.85); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .zs-host:not(.is-still) .zs-fx__beacon { animation: zs-beacon 1s steps(2, jump-none) 4; }
+  .zs-host:not(.is-still) .zs-fx--sparks i { animation: zs-spark 1s ease-out 4; }
+  .zs-host:not(.is-still) .zs-fx--sparks i:nth-child(2) { --sx: -14px; --sy: -12px; animation-delay: .1s; }
+  .zs-host:not(.is-still) .zs-fx--sparks i:nth-child(3) { --sx: 12px; --sy: -14px; animation-delay: .25s; }
+  .zs-host:not(.is-still) .zs-fx--sparks i:nth-child(4) { --sx: -10px; --sy: 8px; animation-delay: .4s; }
+  .zs-host:not(.is-still) .zs-fx--sparks i:nth-child(5) { --sx: 14px; --sy: 6px; animation-delay: .55s; }
+  .zs-host:not(.is-still) .zs-fx--sparks i:nth-child(6) { --sx: 2px; --sy: -18px; animation-delay: .7s; }
+  .zs-host:not(.is-still) .zs-fx--sparks i:nth-child(7) { --sx: -4px; --sy: 14px; animation-delay: .85s; }
+  .zs-host:not(.is-still) .zs-fx--ok { animation: zs-flash 600ms ease-out forwards; }
+  .zs-host:not(.is-still) .zs-fx--pulse { animation: zs-pulse 1200ms ease-out forwards; }
+  /* UX loop working: one soft pulse every 3 s (ambient, well under 1 Hz) */
+  .zs-host:not(.is-still) .zs-room.is-pulse { animation: zs-room-pulse 3s ease-in-out infinite; }
+
+  @keyframes zs-beacon { from { opacity: 1; } to { opacity: .35; } }
+  @keyframes zs-spark {
+    0% { opacity: 1; transform: translate(0, 0); }
+    100% { opacity: 0; transform: translate(var(--sx, 8px), var(--sy, -10px)); }
+  }
+  @keyframes zs-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes zs-pulse { 0% { opacity: .9; transform: scale(.4); } 100% { opacity: 0; transform: scale(1.8); } }
+  @keyframes zs-room-pulse {
+    0%, 100% { box-shadow: inset 0 0 0 2px rgb(255 207 90 / .6), inset 0 0 28px rgb(255 207 90 / .16); }
+    50% { box-shadow: inset 0 0 0 2px rgb(255 207 90 / .9), inset 0 0 36px rgb(255 207 90 / .3); }
+  }
+}
+/* still (paused / hidden / reduced motion): the fx are static marks, never animated */
+.zs-host.is-still .zs-fx--ok, .zs-host.is-still .zs-fx--pulse, .zs-host.is-still .zs-fx--drop { display: none; }

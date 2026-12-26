@@ -1,0 +1,90 @@
+/* Factory console design tokens (T-090). One palette, one spacing scale, one type scale.
+   Order: tokens.css → pixel-ui.css → scene.css → layout.css */
+
+:root {
+  color-scheme: dark;
+
+  /* palette (16) — text contrast vs --panel / --panel-hi: ink 13.7/11.4, muted 6.4/5.3, lamp 11.1/9.2, ok 9.3/7.8, bad 5.9/4.9, info 6.4/5.3.
+     White text only on: #1a7a43 (yes 5.4), #a8322e (no 6.6), #d61f26 (alarm button 5.1) — never on --alarm itself (3.5). */
+  --floor: #141821;
+  --tile: #1d2330;
+  --panel: #1a2030;
+  --panel-hi: #262e42;
+  --edge: #0a0c12;
+  --steel: #3a4560;
+  --steel-hi: #56627f;
+  --belt: #4b4f5c;
+  --lamp: #ffcf5a;
+  --ok: #4ade80;
+  --bad: #f87171;
+  --alarm: #ff3b3b;
+  --info: #60a5fa;
+  --ink: #e8ecf4;
+  --muted: #9aa3b6;
+  --paper: #fdf6e3;
+
+  /* department accents */
+  --dept-command: #f5a524;
+  --dept-product: #38bdf8;
+  --dept-engineering: #a78bfa;
+  --dept-quality: #4ade80;
+  --dept-ops: #fb7185;
+  --dept-learning: #ffcf5a;
+  --dept-guests: #94a3b8;
+
+  /* text on light surfaces (bubbles, toasts) */
+  --ink-dark: #1b1726;
+
+  /* spacing — 4/8 rhythm */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --sp-7: 48px;
+  --sp-8: 64px;
+
+  /* type — system-ui for reading; pixel font only for scene signs */
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  /* T-092: bigger + calmer. Body 17px desktop / 18px phone, nothing below 15px. */
+  --fs-min: 15px;
+  --fs-xs: 15px;
+  --fs-sm: 15px;
+  --fs-md: 17px;
+  --fs-lg: 20px;
+  --fs-xl: 24px;
+  --fs-2xl: 30px;
+  --lh: 1.5;
+  --measure: 70ch;
+
+  /* pixel frame */
+  --bw: 2px;
+  --drop: 2px 2px 0 0 #000;
+  --bevel: inset 2px 2px 0 0 rgb(255 255 255 / 0.06), inset -2px -2px 0 0 rgb(0 0 0 / 0.25);
+  --frame: var(--bw) solid var(--edge);
+
+  /* hit areas */
+  --tap: 44px;
+  --tap-lg: 52px;
+  --line: rgb(255 255 255 / 0.07); /* hairline instead of heavy frames */
+
+  /* motion */
+  --dur-fast: 120ms;
+  --dur: 180ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* focus */
+  --focus-ring: 3px solid var(--lamp);
+
+  /* scene scale (screen px per art px); zones-scene.js sets it on its stage */
+  --px: 2;
+}
+
+@media (max-width: 759px) {
+  :root { --fs-md: 18px; --fs-lg: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur: 0ms; }
+}

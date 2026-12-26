@@ -1,0 +1,17 @@
+# Vue / TypeScript / Inertia client / Tailwind rules (hard-won — keep, extend with this repo's own)
+- Hand-written Vue files fail `make lint` until formatted: run `make fix` (in a lane worktree `docker compose exec app` hits the TEAM tree — use the Makefile targets, they run lane-aware).
+- Inertia v3 useHttp: a 422 does NOT reject (resolves undefined, errors in http.errors) — guard `response === undefined`. router.on('start') also fires for prefetch requests (check event.detail.visit.prefetch).
+- Inertia v3 <Link>: its own onClick is spread after attrs, so @click on a Link never runs. Use @start / @before / @finish.
+- Inertia page props shadow shared props with the same key: keep shapes identical or pick a distinct key. localStorage-derived state under SSR: render only after useMounted().
+- Leave-guard for unsaved pages: router.on('before') in onMounted (skip prefetch and non-GET), unsubscribe in onUnmounted.
+- Uploads with progress: http.getClient().request({ method: 'post', data: FormData, onUploadProgress }) from @inertiajs/core (adds XSRF).
+- Show-once secrets (new API token): read from the visit's onFlash into a component ref, clear on close; never module-level or storage.
+- Tailwind v4: removing '@custom-variant dark' does NOT disable dark: (falls back to prefers-color-scheme). A class passed to a component does not override a conflicting root class — use tailwind-merge (cn) in shared ui/*.
+- tailwind-merge does not dedupe across variants: shared defaults must not use max-sm:/sm: on properties callers customise.
+- Tailwind v4 targets modern browsers: oklch colours and range media queries vanish on older Chrome/Safari — set a CSS build target if the vision names old devices.
+- A min-h-dvh grid row is not a definite height: a page that must fit the screen sets h-dvh + overflow on its own root.
+- reka-ui Dialog restores focus in a setTimeout after close: opening a second dialog from the first's close needs preventDefault + manual focus.
+- iOS: home-screen web apps have their own cookie jar (login inside the standalone app); <audio> needs HTTP Range (serve with response()->file()); range inputs need pointer handling for tap-to-seek.
+- Any up/down, better/worse or status signal needs a non-colour cue (arrow, sign or word) and contrast ≥ 4.5:1; touch targets ≥ 44px. Check every changed view at 390×844 before QA.
+- Pure lib logic (resources/js/lib/*.ts) gets a co-located *.test.ts when the project has Vitest (make test-js).
+- Before changing an exported constant/function: grep every consumer (tests included) and handle each.

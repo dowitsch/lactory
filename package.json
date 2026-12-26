@@ -1,0 +1,28 @@
+{
+  "name": "agent-factory",
+  "version": "0.1.0",
+  "description": "Autonomous AI software factories for Laravel + Vue apps on your own server — a Kanban board you approve, a team of Claude Code agents that builds, tests, reviews, previews and ships, and a Chief Janitor that runs all of them.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "af": "bin/af"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test 'test/*.test.mjs' && cd kit/factory && node --test 'test/*.test.mjs'",
+    "hq": "node hq/server.mjs",
+    "lint:sh": "for f in af docker/*.sh hq/*.sh kit/scripts/*.sh kit/scripts/lib/*.sh; do bash -n \"$f\" || exit 1; done"
+  },
+  "keywords": [
+    "claude-code",
+    "ai-agents",
+    "laravel",
+    "vue",
+    "inertia",
+    "homelab",
+    "kanban",
+    "autonomous"
+  ]
+}

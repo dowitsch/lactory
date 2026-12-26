@@ -1,0 +1,51 @@
+# agent-factory HQ — the layer above all factories (overview, factory switcher, Chief Janitor, new-factory wizard).
+# Start everything with ONE command:  ./af up     (it fills in the ${…} values below from your host and builds the image)
+# Every factory console runs in its own container (af-<slug>), created by the HQ from the same image.
+name: agent-factory
+
+services:
+  hq:
+    build:
+      context: .
+      args:
+        AF_UID: ${AF_UID:?run ./af up}
+        AF_GID: ${AF_GID:?run ./af up}
+        AF_USER: ${AF_USER:-af}
+        AF_HOME_DIR: ${AF_USER_HOME:?run ./af up}
+    image: ${AF_IMAGE:-agent-factory:latest}
+    container_name: af-hq
+    # host network: consoles, dev apps and previews listen on 127.0.0.1 ports, exactly as on a bare host
+    network_mode: host
+    user: "${AF_UID}:${AF_GID}"
+    group_add: ["${DOCKER_GID:?run ./af up}"]
+    working_dir: ${AF_REPO}
+    command: ["node", "hq/server.mjs"]
+    environment:
+      HOME: ${AF_USER_HOME:?run ./af up}
+      PATH: ${AF_REPO}/bin:${AF_USER_HOME:?run ./af up}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      TZ: ${TZ:-UTC}
+      AF_REPO: ${AF_REPO}
+      AF_HOME: ${AF_HOME}
+      AF_FACTORIES: ${AF_FACTORIES}
+      AF_HQ_PORT: ${AF_HQ_PORT:-4300}
+      AF_HQ_BIND: ${AF_HQ_BIND:-127.0.0.1}
+      AF_IMAGE: ${AF_IMAGE:-agent-factory:latest}
+      AF_UID: ${AF_UID}
+      AF_GID: ${AF_GID}
+      DOCKER_GID: ${DOCKER_GID}
+      AF_CONTAINER: af-hq
+    volumes:
+      # same-path mounts: the Docker daemon resolves bind mounts of the dev stacks on the HOST, so paths must match
+      - ${AF_USER_HOME:?run ./af up}:${AF_USER_HOME:?run ./af up}
+      - ${AF_REPO}:${AF_REPO}
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc/localtime:/etc/localtime:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.AF_HQ_PORT||4300)+'/api/projects').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
