@@ -238,7 +238,7 @@ const runner = enabled ? createRunner({ port: PORT, onChange, appendSystemPrompt
 const product = enabled ? createRunner({ port: PORT, onChange, name: 'product', appendSystemPrompt: () => `${PRODUCT_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}`, extraArgs: config().runner?.productModel ? ['--model', config().runner.productModel] : [] }) : null;
 const JANITOR_DIR = project.dirs.janitor;
 const JANITOR_PROMPT = () => prompt('janitor');
-const janitorCfg = () => ({ model: 'opus', everyMinutes: 60, enabled: true, ...(config().janitor || {}) });
+const janitorCfg = () => ({ model: 'opus', everyMinutes: 0, enabled: true, ...(config().janitor || {}) });
 const janitor = enabled && janitorCfg().enabled ? createRunner({
   port: PORT, onChange, name: 'janitor', appendSystemPrompt: JANITOR_PROMPT, extraArgs: ['--model', janitorCfg().model], cwd: JANITOR_DIR,
   prepare: () => { if (!fs.existsSync(JANITOR_DIR)) execFileSync('git', ['-C', ROOT_DIR_TEAM, 'worktree', 'add', '-q', '--detach', JANITOR_DIR, 'main']); },
@@ -533,10 +533,16 @@ function watchdog() {
   // 2) work exists, nobody works, the team loop gave up (stuck counter)
   if (hasWork && !r.working && (nudgeState.A?.repeats || 0) >= 4) wakeJanitor(`team loop stuck: ${nudgeState.A?.key}`);
   // 3) work exists but the loop is off and night mode off for 2h → remind via janitor
-  // 4) routine check-up every N hours if something happened since
-  const every = (janitorCfg().everyMinutes || janitorCfg().everyHours * 60 || 30) * 60_000;
+  // 4) routine deep analysis: OFF by default (everyMinutes 0) — the Chief Janitor (HQ) runs the hourly analysis for every
+  //    factory; this janitor wakes on local trouble (1–2) and when the Chief or the human writes. everyMinutes > 0 re-enables it.
+  const jc = janitorCfg();
+  const everyMin = Number(jc.everyMinutes ?? (jc.everyHours ? jc.everyHours * 60 : 0)) || 0;
   const activity = timeline.length;
-  if (now - (jan.lastAnalysis || 0) > every) { jan.lastActivityCount = activity; wakeJanitor(`deep analysis (hourly report, every ${every / 60_000} min${activity === jan.lastActivityCount ? ', quiet hour' : ''}): keep it running + optimize`); }
+  if (everyMin > 0 && now - (jan.lastAnalysis || 0) > everyMin * 60_000) {
+    const quiet = activity === jan.lastActivityCount;
+    jan.lastActivityCount = activity;
+    wakeJanitor(`deep analysis (every ${everyMin} min${quiet ? ', quiet hour' : ''}): keep it running + optimize`);
+  }
 }
 
 // ---------- snapshot ----------

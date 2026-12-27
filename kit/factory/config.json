@@ -160,8 +160,8 @@
   "janitor": {
     "enabled": true,
     "model": "opus",
-    "everyMinutes": 60,
-    "note": "The factory boss: hourly KPT report + woken on trouble. Full host rights except production, secrets and pushing. Applies factory changes via scripts/factory-apply.sh. Reports generic learnings to the Chief Janitor (HQ)."
+    "everyMinutes": 0,
+    "note": "The Chief Janitor's hands in this factory: woken on local trouble (hung/stuck lane) and when the Chief or the human writes (everyMinutes 0 = no own hourly run; the Chief analyses every factory hourly). Full host rights except production, secrets and pushing. Applies factory changes via scripts/factory-apply.sh. Reports generic learnings to the Chief Janitor (HQ)."
   },
   "ux": {
     "enabled": true,
