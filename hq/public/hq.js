@@ -19,7 +19,7 @@ async function loadProjects() {
   } catch { /* HQ restarting */ }
 }
 async function loadChief() {
-  try { chiefData = await (await fetch('/api/chief')).json(); renderChiefDot(); if (current.view === 'chief') renderChief(); } catch {}
+  try { chiefData = await (await fetch('/api/chief')).json(); renderChiefDot(); notifyReport(chiefData); if (current.view === 'chief') renderChief(); } catch {}
 }
 
 function renderRail() {
@@ -142,6 +142,17 @@ $('newForm').addEventListener('submit', async (e) => {
 });
 
 show();
+// 🔔 a new Chief report → browser notification (the hourly report used to come from each factory's janitor turn)
+let lastReportTs = Number(localStorage.getItem('hq-last-report') || 0);
+function notifyReport(c) {
+  const r = (c?.events || []).filter((e) => e.type === 'report').at(-1);
+  if (!r || r.ts <= lastReportTs) return;
+  const first = !lastReportTs; lastReportTs = r.ts; localStorage.setItem('hq-last-report', String(r.ts));
+  if (first || !('Notification' in window)) return; // no ping for history on the first visit
+  if (Notification.permission === 'granted') new Notification('🧹 Chief report', { body: String(r.text).split('\n')[0].slice(0, 180), tag: 'chief-report' });
+}
+document.addEventListener('click', () => { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });
 loadProjects(); loadChief();
 setInterval(loadProjects, 5000);
+setInterval(loadChief, 60000);
 setInterval(() => { if (current.view === 'chief' || chiefData?.working) loadChief(); else if (Date.now() % 30000 < 5000) loadChief(); }, 3000);
