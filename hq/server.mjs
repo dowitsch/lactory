@@ -17,7 +17,15 @@ import { createChief, events as chiefEvents } from './chief.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
 const PORT = Number(process.env.AF_HQ_PORT || HQ_PORT);
-const BIND = process.env.AF_HQ_BIND || '127.0.0.1';
+// ~/.agent-factory/hq.json: { "bind": ["127.0.0.1", "172.17.0.1"], "defaultFactory": "foli" } — bind = every address the HQ
+// listens on (a reverse proxy in a container reaches the host on the docker bridge); defaultFactory = which console answers
+// paths the HQ doesn't own (old bookmarks, home-screen apps and API clients from before the HQ took over the console's URL).
+const hqCfg = (() => { try { return JSON.parse(fs.readFileSync(path.join(AF_HOME, 'hq.json'), 'utf8')); } catch { return {}; } })();
+const BINDS = [].concat(hqCfg.bind || (process.env.AF_HQ_BIND || '127.0.0.1').split(',')).map((b) => b.trim()).filter(Boolean);
+const HQ_OWN_API = /^\/api\/(projects|chief|new)(\/|$)/;
+const HQ_FILES = new Set(fs.readdirSync(PUBLIC).map((f) => `/${f}`));
+/** A console the HQ can proxy: managed and adopted factories run on this host (linked ones run elsewhere). */
+const proxied = (p) => p && (p.kind === 'managed' || p.kind === 'adopted');
 const LOGS = path.join(AF_HOME, 'logs');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
@@ -38,16 +46,16 @@ async function projectsWithState() {
     try { const r = await fetch(`${apiUrl(p)}/api/state`, { signal: AbortSignal.timeout(3000) }); s = r.ok ? await r.json() : null; } catch {}
     const sum = summarize(s);
     return { slug: p.slug, title: p.title, kind: p.kind, consolePort: p.consolePort || null, appPort: p.appPort || null, url: p.url || null, status: p.status || null, light: light(sum), summary: sum,
-      consolePath: p.kind === 'managed' ? `/p/${p.slug}/v2/` : null };
+      consolePath: proxied(p) ? `/p/${p.slug}/v2/` : null };
   }));
 }
 
 /** Reverse proxy /p/<slug>/<rest> → the factory console (http + SSE). Location headers keep the prefix. */
-function proxy(req, res, p, rest) {
+function proxy(req, res, p, rest, prefix = `/p/${p.slug}`) {
   const target = new URL(apiUrl(p));
   const up = http.request({ host: target.hostname, port: target.port, method: req.method, path: rest || '/', headers: { ...req.headers, host: `${target.hostname}:${target.port}` } }, (r) => {
     const headers = { ...r.headers };
-    if (headers.location?.startsWith('/')) headers.location = `/p/${p.slug}${headers.location}`;
+    if (headers.location?.startsWith('/')) headers.location = `${prefix}${headers.location}`;
     res.writeHead(r.statusCode || 502, headers);
     r.pipe(res);
   });
@@ -79,10 +87,13 @@ const server = http.createServer(async (req, res) => {
     const m = url.pathname.match(/^\/p\/([a-z0-9-]+)(\/.*)?$/);
     if (m) {
       const p = find(m[1]);
-      if (!p || p.kind !== 'managed') return json(res, 404, { error: 'no such managed factory' });
+      if (!proxied(p)) return json(res, 404, { error: 'no such factory on this host' });
       if (!m[2]) { res.writeHead(302, { location: `/p/${p.slug}/v2/` }); return res.end(); }
       return proxy(req, res, p, m[2] + url.search);
     }
+    // Paths the HQ doesn't own → the default factory's console, unprefixed (keeps old links + API clients working)
+    const legacy = hqCfg.defaultFactory && url.pathname !== '/' && !HQ_OWN_API.test(url.pathname) && !HQ_FILES.has(url.pathname);
+    if (legacy && proxied(find(hqCfg.defaultFactory))) return proxy(req, res, find(hqCfg.defaultFactory), url.pathname + url.search, '');
     if (url.pathname.startsWith('/api/')) {
       if (req.method === 'POST' && req.headers['x-factory-ui'] !== '1') return json(res, 403, { error: 'missing ui header' });
       if (url.pathname === '/api/projects') return json(res, 200, { projects: await projectsWithState(), creating: [...creating.keys()], version });
@@ -119,4 +130,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 0;
-server.listen(PORT, BIND, () => console.log(`🏢 agent-factory HQ on http://${BIND}:${PORT}`));
+server.listen(PORT, BINDS[0], () => console.log(`🏢 agent-factory HQ on http://${BINDS[0]}:${PORT}`));
+for (const b of BINDS.slice(1)) {
+  const extra = http.createServer((req, res) => server.emit('request', req, res));
+  extra.requestTimeout = 0;
+  extra.on('error', (e) => console.error(`HQ: cannot listen on ${b}:${PORT} — ${e.message}`));
+  extra.listen(PORT, b, () => console.log(`🏢 … and on http://${b}:${PORT}`));
+}
