@@ -98,7 +98,10 @@ for (const line of ps.split('\n').filter(Boolean)) {
   const recent = !/(days?|weeks?|months?|years?) ago/.test(status); // old leftovers are not incidents
   if (state === 'dead' && /^[a-z]+_[a-z]+$/.test(name)) continue; // docker-named `run --rm` one-off (lane/ship test runner) caught mid-removal
   // `compose up` passes every container through Created for a few seconds (preview-up caught mid-start woke the janitor 2026-12-23 21:33)
-  if (state === 'created') { const born = Date.parse(sh(`docker inspect ${name} --format '{{.Created}}'`) || ''); if (born && Date.now() - born < 5 * 60e3) continue; }
+  // a deploy's recreate renames the old container to <id>_<name> and removes it: gone by inspect time → not an incident (false ❌ 2026-12-27 13:36)
+  if (state === 'created') { const born = Date.parse(sh(`docker inspect ${name} --format '{{.Created}}'`) || ''); if (!born || Date.now() - born < 5 * 60e3) continue; }
+  // a worker that exits 0 on the deploy's queue:restart shows 'Restarting (0)' for ~1 s; only a loop (exit≠0 or ≥3 restarts) is an incident
+  if (state === 'restarting' && /Restarting \(0\)/.test(status) && Number(sh(`docker inspect ${name} --format '{{.RestartCount}}'`) || 0) < 3) { warn.push(`container ${name} restarting after exit 0 (deploy queue:restart?) — recheck next run`); continue; }
   if ((state === 'created' || (['exited', 'dead', 'restarting'].includes(state) && recent)) && !/Exited \(0\)/.test(status)) bad.push(`container ${name} is ${state} (${status})`);
   else if (/unhealthy/.test(status)) {
     const test = sh(`docker inspect ${name} --format '{{json .Config.Healthcheck.Test}}'`) || '';
