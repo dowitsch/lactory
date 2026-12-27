@@ -8,7 +8,7 @@ import { load, find, upsert, remove, apiUrl, slugify, AF_HOME } from '../lib/reg
 import { create, REPO } from '../lib/scaffold.mjs';
 import * as rt from '../lib/runtime.mjs';
 import { summarize, light } from '../lib/summary.mjs';
-import { sync, syncPlan } from '../lib/sync.mjs';
+import { sync, syncPlan, trees } from '../lib/sync.mjs';
 import { HQ_PORT } from '../lib/ports.mjs';
 
 const [cmd, ...argv] = process.argv.slice(2);
@@ -139,7 +139,7 @@ const commands = {
   },
 
   sync() {
-    const slugs = opt.all ? load().projects.filter((p) => p.kind === 'managed').map((p) => p.slug) : pos;
+    const slugs = opt.all ? load().projects.filter((p) => trees(p)).map((p) => p.slug) : pos;
     if (!slugs.length) die('usage: af sync <slug…> | --all [--dry-run]');
     for (const slug of slugs) {
       const r = opt.dryRun ? { ...syncPlan(slug), status: 'dry-run' } : sync(slug, { report: opt.report });

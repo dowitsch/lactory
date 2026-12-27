@@ -42,7 +42,7 @@ for _ in $(seq 1 1440); do
   # UX + ships some make ci always runs (2026-12-24: restart starved 60+ min → the no-nudge fix stayed unloaded, 5 false nudges).
   waited=$(( $(date +%s) - START ))
   for p in $(pgrep -x make); do
-    tr '\0' ' ' </proc/$p/cmdline 2>/dev/null | grep -qE '^make (ci|test|--no-print-directory test)' || continue
+    tr '\0' ' ' 2>/dev/null </proc/$p/cmdline | grep -qE '^make (ci|test|--no-print-directory test)' || continue
     age=$(ps -o etimes= -p "$p" 2>/dev/null | tr -d ' '); age=${age:-0}
     # after 2 h any make ci may be sacrificed (the foreman reruns it after the restart message; ~10 min lost vs hours unloaded)
     if [ "$waited" -lt 2700 ] || { [ "$age" -gt 120 ] && [ "$waited" -lt 7200 ]; }; then st=busy; fi
