@@ -12,7 +12,7 @@ JANITOR_TREE=$PROJECT_HOME/janitor
 SECRETS=$PROJECT_HOME/secrets
 SERVICE=af-$PROJECT
 SHIP_LOCK=/tmp/af-$PROJECT-ship.lock
-RELOAD_LOG=/tmp/af-$PROJECT-reload.log
+RELOAD_LOG=$DEV/factory/state/reload.log  # not /tmp: per-container, lost on restart (foli 2026-12-28)
 CONSOLE_PORT=${CONSOLE_PORT:-4321}
 PROD_URL=${PROD_URL:-}
 PROD_SSH=${PROD_SSH:-}
@@ -28,9 +28,21 @@ af_console_restart() {
   local msg=${1:-}
   if [ -n "${RESTART_CMD:-}" ]; then bash -c "$RESTART_CMD"
   elif [ -n "${AF_CONTAINER:-}" ]; then
-    docker run -d --rm --network host --user 0 -v /var/run/docker.sock:/var/run/docker.sock --entrypoint bash -e C="$AF_CONTAINER" -e PORT="$CONSOLE_PORT" -e MSG="$msg" \
-      "${AF_IMAGE:-agent-factory:latest}" -c 'B=$(docker inspect -f "{{.State.StartedAt}}" "$C"); docker restart -t 30 "$C" >/dev/null; [ "$(docker inspect -f "{{.State.StartedAt}}" "$C")" = "$B" ] && MSG="⚠ Console restart FAILED: container $C did not restart (StartedAt unchanged). Janitor: check, and remove factory/state/drain if a waiter left it."; for i in $(seq 1 30); do curl -fs -m 2 "http://127.0.0.1:$PORT/api/state" >/dev/null && break; sleep 2; done; [ -n "$MSG" ] && curl -s -X POST -H "content-type: application/json" -H "x-factory-ui: 1" -d "$(jq -n --arg t "$MSG" "{text:\$t}")" "http://127.0.0.1:$PORT/api/prompt" >/dev/null; true' >/dev/null
-    sleep 120  # the restart takes this process down with the container
+    # Restart THIS project's console container, never the caller's AF_CONTAINER (2026-12-28 02:56: run from af-hq it
+    # restarted the HQ, posted a false "restarted" and stranded the drain). The sibling posts $msg ONLY if StartedAt changed;
+    # it is kept under a fixed name so `docker logs af-<project>-restarter` shows why; still alive after 120 s = failed → loud.
+    local c=${CONSOLE_CONTAINER:-$SERVICE} r="$SERVICE-restarter" before
+    before=$(docker inspect -f '{{.State.StartedAt}}' "$c" 2>&1)
+    echo "restarting container $c $(date -u +%T) (StartedAt $before)"
+    docker rm -f "$r" >/dev/null 2>&1
+    docker run -d --name "$r" --network host --user 0 -v /var/run/docker.sock:/var/run/docker.sock --entrypoint bash -e C="$c" -e B="$before" -e PORT="$CONSOLE_PORT" -e MSG="$msg" \
+      "${AF_IMAGE:-agent-factory:latest}" -c 'set -x; docker restart -t 30 "$C" || exit 2; [ "$(docker inspect -f "{{.State.StartedAt}}" "$C")" != "$B" ] || { echo "StartedAt unchanged"; exit 3; }; for i in $(seq 1 30); do curl -fs -m 2 "http://127.0.0.1:$PORT/api/state" >/dev/null && break; sleep 2; done; [ -n "$MSG" ] && curl -s -X POST -H "content-type: application/json" -H "x-factory-ui: 1" -d "$(jq -n --arg t "$MSG" "{text:\$t}")" "http://127.0.0.1:$PORT/api/prompt" >/dev/null; true' >/dev/null \
+      || echo "❌ could not start the restarter container"
+    sleep 120  # a successful restart takes this process down with the container
+    echo "❌ RESTART FAILED $(date -u +%T): $c still running since $(docker inspect -f '{{.State.StartedAt}}' "$c" 2>&1)"
+    docker logs "$r" 2>&1 | tail -20
+    node "$(dirname "${BASH_SOURCE[0]}")/../../factory/bin/factory.mjs" chief "❌ $PROJECT console restart FAILED: $c StartedAt unchanged ($before); drain removed, console code still unloaded. See the reload log + docker logs $r." >/dev/null 2>&1 || true
+    return 1
   else systemctl --user restart "$SERVICE"; fi
 }
 # Console log, last N lines (either runtime)

@@ -49,7 +49,7 @@ for _ in $(seq 1 1440); do
   done
   if [ "$st" = idle ]; then ok=$((ok + 1)); else ok=0; fi
   if [ $ok -ge 3 ]; then
-    if [ -n "${AF_CONTAINER:-}" ] && [ -z "${RESTART_CMD:-}" ]; then echo "restarting container $AF_CONTAINER $(date -u +%T)"; af_console_restart "$MSG"; exit 0; fi
+    if [ -n "${AF_CONTAINER:-}" ] && [ -z "${RESTART_CMD:-}" ]; then af_console_restart "$MSG" || exit 1; exit 0; fi  # exit 1 → the EXIT trap removes the drain
     af_console_restart
     sleep 4
     [ -n "$MSG" ] && curl -s -X POST -H 'content-type: application/json' -H 'x-factory-ui: 1' -d "$(jq -n --arg t "$MSG" '{text:$t}')" http://127.0.0.1:$CONSOLE_PORT/api/prompt >/dev/null
