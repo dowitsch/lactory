@@ -21,6 +21,10 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
   const r = {
     status: 'stopped', // stopped | idle | busy
     sessionId: saved.sessionId || null,
+    // ctx + idleSince survive a console restart: else the chat lanes' 'idle ≥ 20 min & ctx ≥ 120k → fresh session' rule sees
+    // ctx 0 and resumes a huge session (foli 2026-12-28: product 213k resumed after a restart)
+    ctx: saved.sessionId ? saved.ctx || 0 : 0,
+    idleSince: saved.idleSince || 0,
     costBase: saved.cost || 0, // cost of earlier processes
     costProc: 0, // running total of the current process
     queue: [],
@@ -57,7 +61,7 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
   const pending = new Map(); // permission requests waiting for the human
   const answered = new Map(); // key → decision (30 s grace for bridge retries)
 
-  const persist = () => writeJSON(FILE, { sessionId: r.sessionId, cost: r.costBase + r.costProc, busy: r.status === 'busy', resumeAt: r.resumeAt, model: r.model });
+  const persist = () => writeJSON(FILE, { sessionId: r.sessionId, ctx: r.ctx || 0, idleSince: r.idleSince || 0, cost: r.costBase + r.costProc, busy: r.status === 'busy', resumeAt: r.resumeAt, model: r.model });
 
   // ---------- subscription usage limit: wait for the reset, then continue unattended ----------
   const LIMIT = /usage limit|limit reached|hit your limit|rate.?limit|out of (extra )?usage|429/i;
@@ -355,7 +359,7 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
     },
     newSession() {
       this.stop();
-      r.sessionId = null;
+      r.sessionId = null; r.ctx = 0;
       persist();
       appendEvent({ type: 'runner', agent: 'foreman', action: 'new', detail: 'fresh session' });
       changed();
