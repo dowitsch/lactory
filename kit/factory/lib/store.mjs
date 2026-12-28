@@ -6,6 +6,10 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = process.env.FACTORY_ROOT || path.resolve(here, '../..');
 export const FACTORY = path.join(ROOT, 'factory');
+// config.json comes from the CODE tree (the console runtime = a detached checkout of main), not from FACTORY_ROOT: the team
+// tree is the foreman's working checkout, and an old feature branch there flipped the console back to stale settings
+// (2026-12-28 01:21: reset on a 3-day-old branch → janitor.everyMinutes 60 → an unwanted deep-analysis wake).
+const CODE_CONFIG = path.join(path.resolve(here, '../..'), 'factory', 'config.json');
 export const STATE = path.join(FACTORY, 'state');
 
 export const paths = {
@@ -15,7 +19,7 @@ export const paths = {
   board: path.join(STATE, 'board.json'), // runtime state, not in git: feature branches must not fight over it
   legacyBoard: path.join(FACTORY, 'board.json'),
   specs: path.join(STATE, 'specs'),
-  config: path.join(FACTORY, 'config.json'),
+  config: fs.existsSync(CODE_CONFIG) ? CODE_CONFIG : path.join(FACTORY, 'config.json'),
   learnings: path.join(FACTORY, 'learnings.md'),
   vision: path.join(FACTORY, 'vision.md'),
   agents: path.join(ROOT, '.claude', 'agents'),
