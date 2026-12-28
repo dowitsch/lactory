@@ -21,7 +21,9 @@ export function spendEvents(ev) {
     if (e.type !== 'turn' || typeof e.cost !== 'number') continue;
     const lane = e.lane || e.agent, prev = lastCost[lane];
     laneAgents.add(e.agent); laneAgents.add(lane);
-    const d = prev == null ? (e.turnCost || 0) : e.cost >= prev ? e.cost - prev : e.cost;
+    // first turn of a lane in the read window: no baseline → book nothing. turnCost is the SESSION total, not this turn
+    // (2026-12-28 foli: a long-lived product session's first turn in 12 h booked $71 → 6h spend $115 instead of ~$44)
+    const d = prev == null ? 0 : e.cost >= prev ? e.cost - prev : e.cost;
     lastCost[lane] = e.cost;
     if (d > 0) out.push({ ts: e.ts, usd: d, lane, kind: 'main' });
   }
