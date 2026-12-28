@@ -29,7 +29,7 @@ af_console_restart() {
   if [ -n "${RESTART_CMD:-}" ]; then bash -c "$RESTART_CMD"
   elif [ -n "${AF_CONTAINER:-}" ]; then
     docker run -d --rm --network host --user 0 -v /var/run/docker.sock:/var/run/docker.sock --entrypoint bash -e C="$AF_CONTAINER" -e PORT="$CONSOLE_PORT" -e MSG="$msg" \
-      "${AF_IMAGE:-agent-factory:latest}" -c 'docker restart -t 30 "$C" >/dev/null; for i in $(seq 1 30); do curl -fs -m 2 "http://127.0.0.1:$PORT/api/state" >/dev/null && break; sleep 2; done; [ -n "$MSG" ] && curl -s -X POST -H "content-type: application/json" -H "x-factory-ui: 1" -d "$(jq -n --arg t "$MSG" "{text:\$t}")" "http://127.0.0.1:$PORT/api/prompt" >/dev/null; true' >/dev/null
+      "${AF_IMAGE:-agent-factory:latest}" -c 'B=$(docker inspect -f "{{.State.StartedAt}}" "$C"); docker restart -t 30 "$C" >/dev/null; [ "$(docker inspect -f "{{.State.StartedAt}}" "$C")" = "$B" ] && MSG="⚠ Console restart FAILED: container $C did not restart (StartedAt unchanged). Janitor: check, and remove factory/state/drain if a waiter left it."; for i in $(seq 1 30); do curl -fs -m 2 "http://127.0.0.1:$PORT/api/state" >/dev/null && break; sleep 2; done; [ -n "$MSG" ] && curl -s -X POST -H "content-type: application/json" -H "x-factory-ui: 1" -d "$(jq -n --arg t "$MSG" "{text:\$t}")" "http://127.0.0.1:$PORT/api/prompt" >/dev/null; true' >/dev/null
     sleep 120  # the restart takes this process down with the container
   else systemctl --user restart "$SERVICE"; fi
 }
