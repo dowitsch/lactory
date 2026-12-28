@@ -15,3 +15,4 @@
 - Any up/down, better/worse or status signal needs a non-colour cue (arrow, sign or word) and contrast ≥ 4.5:1; touch targets ≥ 44px. Check every changed view at 390×844 before QA.
 - Pure lib logic (resources/js/lib/*.ts) gets a co-located *.test.ts when the project has Vitest (make test-js).
 - Before changing an exported constant/function: grep every consumer (tests included) and handle each.
+- Redesign removes a UI piece → rewrite its e2e/feature test for the replacement; never net-delete a test: ship.sh refuses any drop in test or assertion count (only a removed feature + card note `tests-removed: <why>` may lower it).
