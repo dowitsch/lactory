@@ -3,6 +3,7 @@
 // Every command also emits an event so the dashboard updates live.
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import {
   appendEvent, board, readJSON, writeJSON, withLock, paths, STATUSES, gates, config, session, updateSession, ensureState, nextWork, draining, claimLane, trainBefore, baseFor, autoApprove, autoApprovePath, fullSend, ROOT,
 } from '../lib/store.mjs';
@@ -192,6 +193,18 @@ const commands = {
     if (sub === 'candidate') {
       const title = pos.join(' ');
       if (!title) die('usage: ux candidate "<title>" --note "<what changed, where to look, sweep result>"');
+      // Same rule as ship.sh 1b, checked BEFORE the ship (foli T-382 + T-460: each ship failed on 'tests shrank', cost a ship
+      // cycle): the lane's own commits (merge-base with main → HEAD) must not lower Pest tests or assertions.
+      if (!/tests-removed:/i.test(opt.note || '')) {
+        const g = (args) => { try { return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }); } catch { return ''; } };
+        const base = g(['merge-base', 'HEAD', 'main']).trim();
+        const count = (rev, re) => g(['grep', '-hoE', re, rev, '--', 'tests']).split('\n').filter(Boolean).length;
+        const T_RE = '^\\s*(test|it)\\(', A_RE = 'expect\\(|->assert[A-Z][A-Za-z]*\\(';
+        if (base) {
+          const [t0, t1, a0, a1] = [count(base, T_RE), count('HEAD', T_RE), count(base, A_RE), count('HEAD', A_RE)];
+          if (t1 < t0 || a1 < a0) die(`tests shrank on this branch: tests ${t0} → ${t1}, assertions ${a0} → ${a1} (git diff ${base.slice(0, 8)} -- tests). The ship would refuse it: rewrite the removed test/assertion for the new UI — or, if a feature was really removed, pass --note "tests-removed: <why> …"`);
+        }
+      }
       const preview = previewUrl('ux');
       const open = board().tasks.find((t) => t.lane === 'UX' && !['done', 'dropped'].includes(t.status));
       const auto = !!config().ux?.autoShip; // 🎨 the human (2026-12-23): UX ships straight to production
