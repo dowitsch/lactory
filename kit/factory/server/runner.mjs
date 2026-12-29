@@ -319,7 +319,7 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
         resumeAt: r.resumeAt || 0,
         model: r.model,
         ctx: r.ctx || 0,
-        idleSince: r.status === 'idle' ? r.idleSince || 0 : 0,
+        idleSince: r.status !== 'busy' ? r.idleSince || 0 : 0,
         background: bgActive(),
         working: resuming || r.status === 'busy' || bgActive().length > 0,
         queued: r.queue.length,

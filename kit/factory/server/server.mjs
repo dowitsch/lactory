@@ -762,7 +762,9 @@ async function api(req, res, url) {
     // Same for the janitor and quick chats (janitor avg 186k, quick avg 120k, 2026-12-22): their memory = notes file / git.
     const FRESH_HINT = { product: 'earlier ideas live on the board and in task specs: node factory/bin/factory.mjs board / task show T-x', janitor: 'your memory = factory/state/janitor-notes.md + git log', quick: 'earlier work is in git log and the files themselves' };
     const ps = FRESH_HINT[b.lane] && lr.snapshot();
-    const psIdle = ps && ps.sessionId && ps.status === 'idle' && !ps.queued && !(ps.background || []).length;
+    // 'stopped' = no process since a console restart, session resumable → as idle as it gets (foli 2026-12-29 09:16: product
+    // resumed a 224k session because the restarted runner was 'stopped', not 'idle', and the fresh-session rule never fired)
+    const psIdle = ps && ps.sessionId && ['idle', 'stopped'].includes(ps.status) && !ps.queued && !(ps.background || []).length;
     // Hard cap: a continuous brainstorm never idles 20 min (product 245830a5: 282 calls, avg 169k, max 367k, $42 in 6h, 2026-12-23)
     // → at ≥ 250k reset even mid-chat, carrying a recap of the last chat turns so the thread isn't lost.
     const hardCap = psIdle && ps.ctx >= 250_000;
