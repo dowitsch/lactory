@@ -197,12 +197,16 @@ const commands = {
       // cycle): the lane's own commits (merge-base with main → HEAD) must not lower Pest tests or assertions.
       if (!/tests-removed:/i.test(opt.note || '')) {
         const g = (args) => { try { return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }); } catch { return ''; } };
-        const base = g(['merge-base', 'HEAD', 'main']).trim();
+        // Count on the MERGE RESULT vs main, exactly like ship.sh 1b (foli T-515: the branch grew vs its old merge-base, but the
+        // merge into a newer main lost 2 of main's assertions → ship failed). Fallback (merge conflict): merge-base vs HEAD.
+        const merged = g(['merge-tree', '--write-tree', 'main', 'HEAD']).split('\n')[0].trim();
+        const base = merged ? 'main' : g(['merge-base', 'HEAD', 'main']).trim();
         const count = (rev, re) => g(['grep', '-hoE', re, rev, '--', 'tests']).split('\n').filter(Boolean).length;
         const T_RE = '^\\s*(test|it)\\(', A_RE = 'expect\\(|->assert[A-Z][A-Za-z]*\\(';
         if (base) {
-          const [t0, t1, a0, a1] = [count(base, T_RE), count('HEAD', T_RE), count(base, A_RE), count('HEAD', A_RE)];
-          if (t1 < t0 || a1 < a0) die(`tests shrank on this branch: tests ${t0} → ${t1}, assertions ${a0} → ${a1} (git diff ${base.slice(0, 8)} -- tests). The ship would refuse it: rewrite the removed test/assertion for the new UI — or, if a feature was really removed, pass --note "tests-removed: <why> …"`);
+          const tip = merged || 'HEAD';
+          const [t0, t1, a0, a1] = [count(base, T_RE), count(tip, T_RE), count(base, A_RE), count(tip, A_RE)];
+          if (t1 < t0 || a1 < a0) die(`tests shrank on this branch: tests ${t0} → ${t1}, assertions ${a0} → ${a1} (git diff ${merged ? `main ${merged.slice(0, 8)}` : `${base.slice(0, 8)} HEAD`} -- tests = what the merge into main changes). The ship would refuse it: rewrite the removed test/assertion for the new UI — or, if a feature was really removed, pass --note "tests-removed: <why> …"`);
         }
       }
       const preview = previewUrl('ux');

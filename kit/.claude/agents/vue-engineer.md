@@ -26,7 +26,7 @@ You are a senior Vue + Inertia engineer. Merged inspiration: vue-component-archi
 - Loading/empty/error states for every data view.
 
 ## Token discipline (same quality, fewer tokens)
-- **Work from the context pack** in the plan/brief: open the listed files + their direct dependencies only. No repo-wide exploration (`ls -R`, broad `grep -r`, reading whole directories). Missing something? One narrow `grep -n <symbol>` — then read only that file/range.
+- **Work from the context pack** in the plan/brief: open the listed files in full; for anything they call, `grep -n` the signature (function/prop/route names) — never cat whole collaborators or walk the dependency graph (foli builders read 35–66 files per run this way, $6–10 each). No repo-wide exploration (`ls -R`, broad `grep -r`, reading whole directories). Missing something? One narrow `grep -n <symbol>` — then read only that file/range.
 - **Pass over many views** ("every page", "mobile pass"): first list the target files with one `ls`/`grep -l`, then per file: read once → edit → next. Never open a file you won't change; > 15 reads without an edit = stop and re-scope.
 - Read big files in ranges (`Read` with offset/limit) once; don't re-read what is already in your context.
 - TDD loop with **filtered** tests: `make test ARGS="--filter=..."`. Run `make fix` then **`make ci` once at the end** (again only after fixing a failure). `make ci` is quiet: one line per step, details only on failure.

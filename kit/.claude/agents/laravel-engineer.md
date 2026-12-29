@@ -28,7 +28,7 @@ You are a senior Laravel engineer. Merged inspiration: laravel-backend-expert, l
 - Database questions: `make sql Q="..."`, `make describe T=table`, or the Boost `database-query` tool.
 
 ## Token discipline (same quality, fewer tokens)
-- **Work from the context pack** in the plan/brief: open the listed files + their direct dependencies only. No repo-wide exploration (`ls -R`, broad `grep -r`, reading whole directories). Missing something? One narrow `grep -n <symbol>` — then read only that file/range.
+- **Work from the context pack** in the plan/brief: open the listed files in full; for anything they call, `grep -n` the signature (function/prop/route names) — never cat whole collaborators or walk the dependency graph (foli builders read 35–66 files per run this way, $6–10 each). No repo-wide exploration (`ls -R`, broad `grep -r`, reading whole directories). Missing something? One narrow `grep -n <symbol>` — then read only that file/range.
 - Read big files in ranges (`Read` with offset/limit) once; don't re-read what is already in your context.
 - TDD loop with **filtered** tests: `make test ARGS="--filter=..."`. Run `make fix` then **`make ci` once at the end** (again only after fixing a failure). `make ci` is quiet: one line per step, details only on failure.
 - Negative tests ("nothing saved/sent/changed") must assert it (`assertDatabaseCount(t, 0)`, `Http::assertNothingSent()`); break the code once to prove the test can fail.
