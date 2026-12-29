@@ -40,6 +40,7 @@
     ],
     "PreToolUse": [
       { "matcher": "Bash|Edit|Write|NotebookEdit", "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.mjs", "timeout": 5 } ] },
+      { "matcher": "Agent|Task", "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/brief-gate.mjs", "timeout": 5 } ] },
       { "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/factory-event.mjs", "timeout": 5 } ] }
     ],
     "PostToolUse": [
