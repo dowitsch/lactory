@@ -23,7 +23,20 @@ export function uxPrepare() {
   execFileSync('git', ['-C', team, 'worktree', 'add', '-q', ...(hasBranch ? [UX_DIR, UX_BRANCH] : ['-b', UX_BRANCH, UX_DIR, 'main'])]);
 }
 
-const ROUND = (fb) => `🎨 UX NIGHT LOOP — next round. Follow PHASE 2 of your instructions exactly (merge main → make ci (you may design/edit while this baseline ci runs, but then a lint/format failure only in files YOU just edited is NOT a baseline failure: run make fix and go on — never re-run the whole make ci for it; the gate's make ci is the real check) → next item from docs/ux/journal.md → design/build → code-reviewer → fixes → make fix (BEFORE the gate: otherwise the gate's make ci fails lint on your formatting and runs twice) → ux-qa gate (no edits while it runs) → make fix again only if the gate wrote new e2e specs → commit → journal → end turn). BUILDER BRIEF = CONTEXT PACK (janitor, measured: vue-engineer with a vague brief $6–7.5/run, 15+ explore calls, ctx →210k; with file lists $1.8–3.2): name the exact files it edits + 1–2 reference files to copy + the CSS/test file, say \"do not explore beyond these files\", and split a view into ≤ 2 slices of one file cluster each.${fb ? `\n💬 FEEDBACK on shipped UX (the human, or a failed ship) — handle it FIRST:\n${fb}` : ''}`;
+// 🚧 Files that open feature cards are changing right now (their branch vs main). The UX lane editing them = a merge conflict at
+// ship time (foli 2026-12-29: T-482 + T-498 both failed to ship on the new vacuum files while lanes A/B built the same feature).
+export function handsOff(board) {
+  const team = project.dirs.team, out = new Map();
+  for (const t of board.tasks || []) {
+    if (t.lane === 'UX' || !['building', 'review', 'waiting', 'approved', 'changes'].includes(t.status)) continue;
+    let names = '';
+    try { names = execFileSync('git', ['-C', team, 'diff', '--name-only', `main...${t.branch || `feat/${t.id}`}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch {}
+    for (const f of names.split('\n')) if (f && !/^(docs|factory|\.claude)\//.test(f)) out.set(f, [...(out.get(f) || []), t.id]);
+  }
+  return [...out].map(([f, ids]) => `${f} (${ids.join(',')})`);
+}
+const HANDS_OFF = (off) => (off.length ? `\n🚧 HANDS OFF this round — open feature cards are changing these files; editing them = a merge conflict when either ships. Pick an item that touches none of them: ${off.slice(0, 40).join(', ')}${off.length > 40 ? ` … (+${off.length - 40})` : ''}` : '');
+const ROUND = (fb, off = []) => `🎨 UX NIGHT LOOP — next round. Follow PHASE 2 of your instructions exactly (merge main → make ci (you may design/edit while this baseline ci runs, but then a lint/format failure only in files YOU just edited is NOT a baseline failure: run make fix and go on — never re-run the whole make ci for it; the gate's make ci is the real check) → next item from docs/ux/journal.md → design/build → code-reviewer → fixes → make fix (BEFORE the gate: otherwise the gate's make ci fails lint on your formatting and runs twice) → ux-qa gate (no edits while it runs) → make fix again only if the gate wrote new e2e specs → commit → journal → end turn). BUILDER BRIEF = CONTEXT PACK (janitor, measured: vue-engineer with a vague brief $6–7.5/run, 15+ explore calls, ctx →210k; with file lists $1.8–3.2): name the exact files it edits + 1–2 reference files to copy + the CSS/test file, say \"do not explore beyond these files\", and split a view into ≤ 2 slices of one file cluster each.${HANDS_OFF(off)}${fb ? `\n💬 FEEDBACK on shipped UX (the human, or a failed ship) — handle it FIRST:\n${fb}` : ''}`;
 
 // Daily regression sweep (prompt: "once a day ~06:30 local time ux-qa runs the FULL sweep"). Until 2026-12-25 nothing triggered it:
 // every round is a fresh session without a clock, so 60+ live UX rounds shipped with per-section gates only and no full sweep ever ran.
@@ -71,6 +84,6 @@ export function uxTick({ ux, fresh, board, ciAge = 0 }) {
     fresh(ux, SWEEP(), 'ux daily regression sweep', () => fs.writeFileSync(SWEEP_STATE(), JSON.stringify({ date: sweepDate })));
     return true;
   }
-  fresh(ux, ROUND(fb), 'ux round');
+  fresh(ux, ROUND(fb, handsOff(board)), 'ux round');
   return true;
 }
