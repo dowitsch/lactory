@@ -76,6 +76,8 @@ For trying it out or building on your own Mac or Linux machine. You need Docker 
 git clone https://github.com/dowitsch/lactory && bash lactory/install.sh
 ```
 
+You need read access to this repository while it is private.
+
 It installs into `~/LactoryHome`, opens Claude Code's own sign-in, then opens http://localhost:4300. Describe your app there.
 **Preview** shows a proposed change, **Live** shows what you approved; both run on `localhost` and are closed to your network.
 Work pauses while the computer sleeps. The rest of this README is about a server that runs day and night.
@@ -99,6 +101,8 @@ cd ~/lactory
 ```
 
 The login lives in your `~/.claude` and the token in `~/.lactory/claude-token`. Every container shares them.
+
+> Set up before the rename to Lactory? Your state stays in `~/.agent-factory`. Read `~/.lactory/…` in these docs as `~/.agent-factory/…`.
 
 **Open the HQ:** http://127.0.0.1:4300. For a remote server, tunnel it with `ssh -L 4300:127.0.0.1:4300 you@server`, or put it behind your reverse proxy with authentication ([docs/production.md](docs/production.md)).
 

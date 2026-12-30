@@ -715,6 +715,7 @@ function runShip() {
     p.stderr.on('data', take);
     p.on('exit', (code) => {
       if (code === 5) wakeJanitor(`ship of ${id} failed at deploy — production may be degraded. Log: /tmp/ship-${id}.log`);
+      else if (code === 8) wakeJanitor(`ship of ${id}: the merge failed without a conflict, nothing was deployed and the card stays approved. Find out why, fix it, then ship it again. Log: ${logFile}`);
       else if (code && code !== 3 && code !== 4) appendEvent({ type: 'night', agent: 'foreman', loop: true, detail: `🚀 ${id}: ship script exited ${code}: ${out.trim().split('\n').pop()}` });
       shipping = null;
       dirty = true;

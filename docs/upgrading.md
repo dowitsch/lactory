@@ -26,3 +26,5 @@ cd lactory && git pull && ./lactory up     # rebuilds the image, restarts the HQ
 ```
 
 Factory containers keep running on the image they were created from until you recreate them. That's safe: kit code lives in each factory's own tree and reaches it through `lactory sync`. The image only carries tools (node, git, docker CLI, Claude Code).
+
+**From agent-factory (the old name):** pull, then run `./lactory up`. Your state stays in `~/.agent-factory` and keeps being used, also if a `~/.lactory` folder appears. `af` still works. To go back to a version from before the rename, run `docker rm -f af-hq` first, check out the old version, then `./af up`.

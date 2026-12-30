@@ -109,7 +109,8 @@ export function prompt(name) {
 }
 
 /** 🧹 Chief Janitor inbox (HQ): one JSONL line per message from this factory's janitor/foreman. HQ folds it into its next run. */
-export { AF_HOME } from './af-home.mjs';
+import { AF_HOME } from './af-home.mjs';
+export { AF_HOME };
 export function chiefInbox(from, text) {
   fs.mkdirSync(AF_HOME, { recursive: true });
   const line = { ts: new Date().toISOString(), project: project.slug, from, text: String(text).slice(0, 4000) };

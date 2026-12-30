@@ -8,6 +8,7 @@
 //   /api/directives[...]   the human's hard goals for the Chief layer (create, cancel, progress, steps)
 //   /api/workers[...]      remote workers: pool, pairing keys, messages; jobs from the factories (submit key)
 //   /worker/api/…          the workers' own API (token header) · /worker/git/<repo>/… read-only git for them
+import { retryRequest } from '../lib/new-request.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -232,18 +233,22 @@ function proxy(req, res, p, rest, prefix = `/p/${p.slug}`) {
 const claudeConnected = () => !!process.env.ANTHROPIC_API_KEY || !!process.env.CLAUDE_CODE_OAUTH_TOKEN || [path.join(process.env.HOME || '', '.claude/.credentials.json'), path.join(AF_HOME, 'claude-token')].some((f) => { try { return fs.statSync(f).size > 0; } catch { return false; } });
 
 const creating = new Map(); // slug → { proc, log }
-function startNew({ name, pitch, prodUrl }) {
-  const slug = slugify(name);
+function startNew(req) {
+  const slug = slugify(req.name);
   if (!SLUG.test(slug)) throw new Error('name: 3–32 characters, letters first');
   if (find(slug)?.status === 'running') throw new Error(`"${slug}" exists already`);
   if (creating.has(slug)) throw new Error(`"${slug}" is being created`);
   fs.mkdirSync(LOGS, { recursive: true });
   const log = path.join(LOGS, `new-${slug}.log`);
   const fd = fs.openSync(log, 'w');
+  const reqFile = path.join(LOGS, `new-${slug}.json`); // for "Try again" after a page reload
+  let saved = null; try { saved = JSON.parse(fs.readFileSync(reqFile, 'utf8')); } catch {}
+  const { name, pitch, prodUrl } = retryRequest(slug, req, saved, find(slug));
+  fs.writeFileSync(reqFile, JSON.stringify({ name, pitch, prodUrl }));
   const args = [path.join(HERE, '../bin/lactory'), 'new', name, ...(pitch ? ['--pitch', pitch] : []), ...(prodUrl ? ['--prod-url', prodUrl] : [])];
   const proc = spawn(process.execPath, args, { stdio: ['ignore', fd, fd], env: { ...process.env, FORCE_COLOR: '0' } });
   creating.set(slug, { proc, log });
-  proc.on('close', (code) => { fs.appendFileSync(log, `\n[lactory new exited ${code}]\n`); creating.delete(slug); version++; });
+  proc.on('close', (code) => { fs.appendFileSync(log, `\n[lactory new exited ${code}]\n`); creating.delete(slug); if (code === 0) fs.rmSync(reqFile, { force: true }); version++; });
   version++;
   return { slug, log: `/api/new/${slug}/log` };
 }
@@ -316,7 +321,7 @@ const server = http.createServer(async (req, res) => {
         const b = await readBody(req);
         return json(res, 200, startNew({ name: String(b.name || '').trim(), pitch: String(b.pitch || '').trim().slice(0, 2000), prodUrl: /^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(b.prodUrl || '') ? b.prodUrl : '' }));
       }
-      if (url.pathname === '/api/setup') return json(res, 200, { claude: claudeConnected() });
+      if (url.pathname === '/api/setup') return json(res, 200, { claude: claudeConnected(), login: `${path.resolve(HERE, '..')}/lactory login` });
       const sm = url.pathname.match(/^\/api\/factory\/([a-z0-9-]+)\/start$/);
       if (sm && req.method === 'POST') {
         if (!find(sm[1])) return json(res, 404, { error: 'no such factory' });

@@ -4,6 +4,8 @@ import { creationSteps, esc, md, ago, boardChips, route, dur, chatItems, spark, 
 const $ = (id) => document.getElementById(id);
 let projects = [];
 let creating = [];
+const unfinished = (p) => p.status === 'creating' && !p.summary.up; // setup stopped halfway: continue it, don't start it
+const listed = () => projects.filter((p) => !creating.includes(p.slug)); // while it is being created it has its own entry
 let current = route(location.hash);
 let chiefData = null;
 let dirData = null;
@@ -36,9 +38,9 @@ async function loadHost() {
 }
 
 function renderRail() {
-  $('factoryList').innerHTML = projects.map((p, i) => {
+  $('factoryList').innerHTML = listed().map((p, i) => {
     const s = p.summary;
-    const sub = s.up ? (s.working.length ? `⚙ ${s.working.join(', ')}` : s.needs ? 'needs you' : 'idle') : (p.kind === 'linked' ? 'linked · not reachable' : 'console down');
+    const sub = s.up ? (s.working.length ? `⚙ ${s.working.join(', ')}` : s.needs ? 'needs you' : 'idle') : unfinished(p) ? 'setup not finished' : (p.kind === 'linked' ? 'linked · not reachable' : 'console down');
     return `<a class="f-item" role="listitem" href="#/f/${esc(p.slug)}" ${current.slug === p.slug ? 'aria-current="page"' : ''} title="${i < 9 ? `Key ${i + 1}` : ''}">
       <span class="dot ${p.light}" aria-label="${p.light}"></span><span class="label">${esc(p.title)}<span class="sub2">${esc(sub)}</span></span>${s.needs ? `<span class="badge" aria-label="${s.needs} need you">${s.needs}</span>` : ''}</a>`;
   }).join('') + creating.map((c) => `<button type="button" class="f-item" role="listitem" data-creating="${esc(c)}"><span class="dot working"></span><span class="label">${esc(c)}<span class="sub2">being created…</span></span></button>`).join('');
@@ -57,11 +59,11 @@ function renderOverview() {
   const total = projects.reduce((a, p) => ({ shipped: a.shipped + p.summary.shippedToday, needs: a.needs + p.summary.needs, working: a.working + (p.summary.working.length ? 1 : 0) }), { shipped: 0, needs: 0, working: 0 });
   $('overviewSub').textContent = projects.length ? `${projects.length} factories · ${total.working} working · ${total.shipped} shipped in 24 h · ${total.needs} need you` : '';
   $('empty').hidden = projects.length > 0 || creating.length > 0;
-  $('cards').innerHTML = projects.map((p) => {
+  $('cards').innerHTML = listed().map((p) => {
     const s = p.summary;
     return `<button class="card" type="button" data-slug="${esc(p.slug)}">
       <div class="card-top"><span class="dot ${p.light}"></span><h2>${esc(p.title)}</h2>${s.needs ? `<span class="badge">${s.needs} need you</span>` : ''}</div>
-      <div class="chips">${s.up ? boardChips(s.board).map((c) => `<span class="chip">${esc(c)}</span>`).join('') : `<span class="chip warn">${p.kind === 'linked' ? 'not reachable' : 'console down'}</span>`}
+      <div class="chips">${s.up ? boardChips(s.board).map((c) => `<span class="chip">${esc(c)}</span>`).join('') : `<span class="chip warn">${p.kind === 'linked' ? 'not reachable' : unfinished(p) ? 'setup not finished' : 'console down'}</span>`}
         ${s.shipping ? `<span class="chip ok">🚚 ${esc(s.shipping)}</span>` : ''}${s.fullSend ? '<span class="chip">🚀 full send</span>' : ''}${p.kind === 'linked' ? '<span class="chip">linked</span>' : ''}</div>
       <div class="chips">${s.working.map((w) => `<span class="chip ok">⚙ ${esc(w)}</span>`).join('')}<span class="chip">✅ ${s.shippedToday} shipped 24h</span></div>
       <div class="last">${s.last ? `${esc(s.last)} <span class="muted">· ${ago(s.lastTs)}</span>` : '<span class="muted">no activity yet</span>'}</div>
@@ -87,8 +89,9 @@ function renderFactory() {
   const down = !p.summary.up && p.kind !== 'linked';
   $('frameMsg').hidden = !down;
   if (!down) $('frameMsg').dataset.for = '';
-  if (down && $('frameMsg').dataset.for !== p.slug) $('frameMsg').innerHTML = `<div><h2>${esc(p.title)} is not running</h2><p>Your app and its data are safe.</p><button type="button" class="primary" data-start="${esc(p.slug)}">Start it</button></div>`;
-  if (down) $('frameMsg').dataset.for = p.slug;
+  const state = `${p.slug}:${unfinished(p)}`;
+  if (down && $('frameMsg').dataset.for !== state) $('frameMsg').innerHTML = unfinished(p) ? `<div><h2>${esc(p.title)} isn’t set up yet</h2><p>Setup stopped before it was done. Continue picks up where it stopped.</p><button type="button" class="primary" data-continue="${esc(p.slug)}">Continue</button></div>` : `<div><h2>${esc(p.title)} is not running</h2><p>Your app and its data are safe.</p><button type="button" class="primary" data-start="${esc(p.slug)}">Start it</button></div>`;
+  if (down) $('frameMsg').dataset.for = state;
 }
 
 const REASON = { human: 'your message', hourly: 'hourly check', directive: 'direction' };
@@ -413,9 +416,9 @@ let logTimer = null;
 let making = null; // { slug, body } the app the dialog shows progress for
 const openNew = () => {
   clearInterval(logTimer); making = null;
-  $('newForm').reset(); $('newAsk').hidden = false; $('newProgress').hidden = true;
+  $('newForm').reset(); $('newForm').noValidate = false; $('newAsk').hidden = false; $('newProgress').hidden = true;
   $('newSubmit').hidden = false; $('newSubmit').disabled = false; $('newSubmit').textContent = 'Create my app';
-  fetch('/api/setup').then((r) => r.json()).then((d) => { $('newClaude').hidden = d.claude; }).catch(() => {});
+  fetch('/api/setup').then((r) => r.json()).then((d) => { $('newClaude').hidden = d.claude; $('newLogin').textContent = d.login; }).catch(() => {});
   if (!dlg.open) dlg.showModal();
 };
 const ICON = { done: '✓', now: '●', todo: '○', failed: '✕' };
@@ -434,6 +437,7 @@ async function pollNew() {
 }
 function showProgress(slug, body) {
   making = { slug, body };
+  $('newForm').noValidate = true; // the hidden Name field is empty when we come from the list: it must not block Try again
   $('newAsk').hidden = true; $('newProgress').hidden = false; $('newSubmit').hidden = true;
   $('newBuilding').textContent = `Building ${body.name}`; $('newHint').textContent = 'You can close this. It keeps going.';
   clearInterval(logTimer); logTimer = setInterval(pollNew, 2000); pollNew();
@@ -443,8 +447,10 @@ $('newBtn').addEventListener('click', openNew);
 document.addEventListener('click', (e) => {
   if (e.target.closest('[data-open-new]')) openNew();
   const c = e.target.closest('[data-creating]'); if (c) showProgress(c.dataset.creating, { name: c.dataset.creating });
+  const k = e.target.closest('[data-continue]');
+  if (k) { k.disabled = true; const slug = k.dataset.continue; post('/api/new', { name: slug }).then((r) => { if (r.ok) showProgress(slug, { name: slug }); else { k.disabled = false; toast(r.data.error || 'Could not continue'); } loadProjects(); }); }
   const s = e.target.closest('[data-start]');
-  if (s) { s.disabled = true; s.textContent = 'Starting…'; post(`/api/factory/${s.dataset.start}/start`).then((r) => { toast(r.ok ? 'Started' : r.data.error || 'Could not start'); loadProjects(); }); }
+  if (s) { s.disabled = true; s.textContent = 'Starting…'; post(`/api/factory/${s.dataset.start}/start`).then((r) => { toast(r.ok ? 'Started' : r.data.error || 'Could not start'); if (!r.ok) { s.disabled = false; s.textContent = 'Start it'; } loadProjects(); }); }
 });
 $('newIdeas').addEventListener('click', (e) => {
   const b = e.target.closest('[data-idea]'); if (!b) return;

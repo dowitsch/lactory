@@ -20,7 +20,7 @@ import { blockedReason, parsePmset, parseIoregIdle, linuxPower, parseHq, parseHe
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
 import { stateDir } from '../lib/af-home.mjs';
-const HOME = process.env.AF_WORKER_HOME || stateDir(os.homedir(), '.lactory-worker', '.agent-factory-worker');
+const HOME = process.env.AF_WORKER_HOME || stateDir(os.homedir(), '.lactory-worker', '.agent-factory-worker', 'config.json');
 const CFG = path.join(HOME, 'config.json');
 const MAC = process.platform === 'darwin';
 const args = process.argv.slice(2);

@@ -14,9 +14,10 @@ af_docker_gid() {
   if [ "$(uname -s)" = Darwin ]; then echo 0; else stat -c %g "$1" 2>/dev/null || echo 0; fi
 }
 
-# State folder in $1: ~/.lactory, or ~/.agent-factory on machines set up before the rename
+# State folder in $1: ~/.lactory, or ~/.agent-factory on machines set up before the rename. A stray new folder without a
+# registry never hides the old one (same rule: lib/af-home.mjs)
 af_state_dir() {
-  if [ ! -e "$1/.lactory" ] && [ -e "$1/.agent-factory" ]; then echo "$1/.agent-factory"; else echo "$1/.lactory"; fi
+  if [ -e "$1/.agent-factory" ] && [ ! -e "$1/.lactory/projects.json" ]; then echo "$1/.agent-factory"; else echo "$1/.lactory"; fi
 }
 
 af_timezone() {

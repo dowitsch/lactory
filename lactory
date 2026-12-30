@@ -67,14 +67,24 @@ hq_up() { [ "$(docker inspect -f '{{.State.Running}}' af-hq 2>/dev/null)" = true
 in_hq() { local t=(); [ -t 0 ] && [ -t 1 ] && t=(-it); docker exec ${t[@]+"${t[@]}"} -w "$REPO" af-hq "$@"; }
 # The socket's group as containers see it (Docker Desktop 0, Colima and others differ).
 socket_gid() { docker run --rm -v "$SOCK:$SOCK" --entrypoint stat "$AF_IMAGE" -c %g "$SOCK"; }
+net_sig() { echo "$AF_HQ_BIND:$AF_HQ_PORT $REPO $AF_HOME"; }
+started_at() { docker inspect -f '{{.State.StartedAt}}' "$1" 2>/dev/null | cut -c1-19; }
+consoles() { docker ps -aq --filter label=lactory.role=console; }
 net_up() {
   [ "$AF_NETWORK" = container:af-net ] || return 0
-  [ "$(docker inspect -f '{{.State.Running}}' af-net 2>/dev/null)" = true ] && return 0
+  if [ "$(docker inspect -f '{{.State.Running}}' af-net 2>/dev/null)" = true ] && [ "$(docker inspect -f '{{index .Config.Labels "lactory.net"}}' af-net 2>/dev/null)" = "$(net_sig)" ]; then
+    # af-net restarted on its own: whoever started before it still sits on the network that is gone
+    local c n; n=$(started_at af-net)
+    for c in af-hq $(consoles); do
+      if [[ "$(started_at "$c")" < "$n" ]]; then docker rm -f "$c" >/dev/null 2>&1 || true; fi
+    done
+    return 0
+  fi
   docker rm -f af-net >/dev/null 2>&1 || true
-  docker run -d --init --name af-net --restart unless-stopped -p "$AF_HQ_BIND:$AF_HQ_PORT:$AF_HQ_PORT" --add-host host.docker.internal:host-gateway \
+  docker run -d --init --name af-net --label "lactory.net=$(net_sig)" --restart unless-stopped -p "$AF_HQ_BIND:$AF_HQ_PORT:$AF_HQ_PORT" --add-host host.docker.internal:host-gateway \
     -v "$REPO/lib:$REPO/lib:ro" -v "$AF_HOME:$AF_HOME:ro" -e AF_HOME="$AF_HOME" --entrypoint node "$AF_IMAGE" "$REPO/lib/net-forward.mjs" >/dev/null
   # whoever used the old network has none now: recreate them (HQ here, consoles by `lactory resume`)
-  docker ps -aq --filter label=lactory.role=console | xargs docker rm -f >/dev/null 2>&1 || true
+  consoles | xargs docker rm -f >/dev/null 2>&1 || true
   docker rm -f af-hq >/dev/null 2>&1 || true
 }
 logged_in() { [ -s "$AF_HOME/claude-token" ] || [ -s "$AF_USER_HOME/.claude/.credentials.json" ] || [ -n "${ANTHROPIC_API_KEY:-}" ]; }
@@ -111,13 +121,14 @@ case "$cmd" in
     umask 077; printf '%s\n' "$tok" > "$AF_HOME/claude-token"
     echo "✅ saved to $AF_HOME/claude-token (mode 600). Containers pick it up on their next (re)start: ./lactory up && ./lactory restart --all"
     ;;
-  down) docker compose stop hq; echo "⏹ HQ stopped. Factories keep running (./lactory list after ./lactory up). Stop them too: ./lactory stop-all" ;;
-  stop-all) hq_up && in_hq node "$REPO/bin/lactory" stop --all || true; docker compose stop hq ;;
-  logs) if [ -n "${2:-}" ]; then docker logs -f --tail "${TAIL:-100}" "af-$2"; else docker compose logs -f --tail "${TAIL:-100}" hq; fi ;;
+  down) docker stop af-hq >/dev/null; echo "⏹ HQ stopped. Factories keep running (./lactory list after ./lactory up). Stop them too: ./lactory stop-all" ;;
+  stop-all) hq_up && in_hq node "$REPO/bin/lactory" stop --all || true; docker stop af-hq ;;
+  logs) if [ -n "${2:-}" ]; then docker logs -f --tail "${TAIL:-100}" "af-$2"; else docker logs -f --tail "${TAIL:-100}" af-hq; fi ;;
   shell) hq_up || die "start the HQ first: ./lactory up"; in_hq bash ;;
   install)
-    mkdir -p "$AF_USER_HOME/.local/bin"; ln -sf "$SELF" "$AF_USER_HOME/.local/bin/lactory"
-    echo "✅ af → $SELF"; case ":$PATH:" in *":$AF_USER_HOME/.local/bin:"*) ;; *) echo "⚠ add ~/.local/bin to your PATH";; esac ;;
+    bin=$AF_USER_HOME/.local/bin; [ -z "$AF_LOCAL" ] || bin=$HOME/.local/bin # install.sh: AF_USER_HOME is its folder, not your home
+    mkdir -p "$bin"; ln -sf "$SELF" "$bin/lactory"
+    echo "✅ $bin/lactory → $SELF"; case ":$PATH:" in *":$bin:"*) ;; *) echo "⚠ add $bin to your PATH";; esac ;;
   migrate)
     shift; exec "$REPO/hq/migrate-systemd.sh" "$@" ;;
   help|-h|--help)

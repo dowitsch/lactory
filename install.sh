@@ -24,29 +24,39 @@ main() {
   free=$(df -Pk "$HOME" | awk 'NR==2{print int($4/1048576)}')
   [ "$free" -ge 20 ] || say "⚠ Only $free GB of disk space is free. 20 GB is recommended."
 
+  # One HQ per computer: never take over one that belongs to another folder
+  local other; other=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' af-hq 2>/dev/null | sed -n 's/^AF_REPO=//p') || other=''
+  if [ -n "$other" ] && [ -d "$other" ] && ! [ "$other" -ef "$dir/repo" ]; then
+    stop "Lactory is already set up on this computer, in $other. Start or update it there: cd \"$other\" && git pull && ./lactory up"
+  fi
+
+  # macOS without the developer tools has only a git stub that opens an installer: use git from a container there
+  git_() {
+    if command -v git >/dev/null && { [ -z "$mac" ] || xcode-select -p >/dev/null 2>&1; }; then (cd "$dir" && git "$@")
+    else docker run --rm -u "$(id -u):$(id -g)" -v "$dir:/w" -w /w alpine/git "$@"; fi
+  }
   [ ! -e "$dir/.git" ] || stop "$dir is a code checkout. Choose another folder: AF_DIR=~/OtherFolder bash install.sh"
   mkdir -p "$dir"
   if [ -d "$dir/repo/.git" ]; then
-    git -C "$dir/repo" pull -q --ff-only 2>/dev/null && say "✓ Factory is up to date" || say "⚠ Couldn't update. Continuing with the version you have."
+    git_ -C repo pull -q --ff-only 2>/dev/null && say "✓ Factory is up to date" || say "⚠ Couldn't update. Continuing with the version you have."
   else
-    # macOS without the developer tools has only a git stub that opens an installer: use git from a container there
-    if command -v git >/dev/null && { [ -z "$mac" ] || xcode-select -p >/dev/null 2>&1; }; then git clone -q "$src" "$dir/repo" || stop "The download failed. Check your connection, then run this again."
-    else docker run --rm -u "$(id -u):$(id -g)" -v "$dir:/w" alpine/git clone -q "$src" /w/repo || stop "The download failed. Check your connection, then run this again."; fi
+    git_ clone -q "$src" repo || stop "The download failed. Check your connection, then run this again."
     say "✓ Factory downloaded"
   fi
   touch "$dir/.af-local"
-  mkdir -p "$dir/.lactory"
+  local state; state=$(. "$dir/repo/lib/host-env.sh"; af_state_dir "$dir"); mkdir -p "$state"
+  signed_in() { [ -s "$state/claude-token" ] || docker exec af-hq claude auth status >/dev/null 2>&1; }
   # Easy on your Claude plan: the Chief answers when asked, but doesn't run every hour
-  [ -f "$dir/.lactory/chief.json" ] || echo '{"enabled": false}' > "$dir/.lactory/chief.json"
+  [ -f "$state/chief.json" ] || echo '{"enabled": false}' > "$state/chief.json"
 
   say "… Starting (the first time takes a few minutes)"
   "$dir/repo/lactory" up > "$dir/install.log" 2>&1 < /dev/null || { tail -15 "$dir/install.log" >&2; stop "It didn't start. The full log is in $dir/install.log"; }
   say "✓ Factory is running"
 
-  if ! docker exec af-hq claude auth status >/dev/null 2>&1; then
+  if ! signed_in; then
     say "→ Sign in to Claude. This is Claude Code's own sign-in:"; echo
     if (exec < /dev/tty) 2>/dev/null; then "$dir/repo/lactory" login < /dev/tty || true; fi
-    docker exec af-hq claude auth status >/dev/null 2>&1 || stop "Claude isn't connected yet. Run this again, or: $dir/repo/lactory login"
+    signed_in || stop "Claude isn't connected yet. Run this again, or: $dir/repo/lactory login"
   fi
   say "✓ Claude is connected"
   printf '\n  Ready: http://localhost:%s\n\n' "$port"

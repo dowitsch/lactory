@@ -70,12 +70,17 @@ const commands = {
 
   async start() {
     for (const p of targets()) {
+      if (p.status === 'creating') {
+        if (opt.all) { console.log(`… ${p.slug}: skipped, its setup isn't finished`); continue; }
+        die(`${p.slug}: setup isn't finished. Continue it in the HQ, or: lactory new "${p.title}"`);
+      }
       if (!runs(p)) die(`${p.slug} is linked — it runs on its own setup (lactory adopt ${p.slug} … lets lactory run its console)`);
-      if (p.kind === 'managed') run('docker', ['compose', 'up', '-d'], { cwd: path.join(p.home, 'app') });
+      if (p.kind === 'managed') if (!run('docker', ['compose', 'up', '-d'], { cwd: path.join(p.home, 'app') })) { console.error(`⚠ ${p.slug}: the app's containers did not start`); process.exitCode = 1; }
       const what = rt.up(p);
       upsert({ slug: p.slug, status: 'running' });
       const ok = await rt.waitHealthy(p.consolePort, 60_000);
-      console.log(`${ok ? '▶' : '⚠'} ${p.slug} ${what} · console ${ok ? `http://127.0.0.1:${p.consolePort}/v2/` : 'not answering yet — lactory logs ' + p.slug}`);
+      if (!ok) process.exitCode = 1;
+      console[ok ? 'log' : 'error'](`${ok ? '▶' : '⚠'} ${p.slug} ${what} · console ${ok ? `http://127.0.0.1:${p.consolePort}/v2/` : 'not answering yet — lactory logs ' + p.slug}`);
     }
   },
 

@@ -24,6 +24,8 @@ else
   git update-ref refs/heads/main HEAD "$OLD"
   echo "ℹ main moved; your checkout $MAIN_TREE is not clean/on main — run: git -C $MAIN_TREE pull --ff-only . main (or merge main) when ready"
 fi
-mkdir -p "${AF_HOME:-$HOME/.lactory}/chief"
-printf '\n## %s · %s\n%s\n' "$(date -Is)" "$(git rev-parse --short HEAD)" "$WHY" >> "${AF_HOME:-$HOME/.lactory}/chief/changes.md"
+. lib/host-env.sh
+AF_HOME=${AF_HOME:-$(af_state_dir "$HOME")}
+mkdir -p "$AF_HOME/chief"
+printf '\n## %s · %s\n%s\n' "$(date -Is)" "$(git rev-parse --short HEAD)" "$WHY" >> "$AF_HOME/chief/changes.md"
 echo "✅ kit main = $(git rev-parse --short HEAD) — next: lactory sync --all"

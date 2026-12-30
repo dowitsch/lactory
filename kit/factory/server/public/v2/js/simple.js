@@ -14,7 +14,9 @@ export function setAdvanced(on) { try { localStorage.setItem(KEY, on ? '1' : '0'
 
 function link(id, url, off) {
   const a = $(id);
-  if (url) { a.href = url; a.removeAttribute('aria-disabled'); a.removeAttribute('title'); } else { a.removeAttribute('href'); a.setAttribute('aria-disabled', 'true'); a.title = off; }
+  if (url) { a.href = url; for (const k of ['aria-disabled', 'title', 'role', 'tabindex']) a.removeAttribute(k); return; }
+  a.removeAttribute('href'); a.title = off; // still reachable by keyboard, so the reason can be read
+  a.setAttribute('aria-disabled', 'true'); a.setAttribute('role', 'link'); a.tabIndex = 0;
 }
 
 export function renderSimple(ctx) {
@@ -25,9 +27,10 @@ export function renderSimple(ctx) {
   sig = next;
   const rail = $('rail');
   original ||= [...rail.children];
+  const moved = document.body.classList.contains('is-simple') !== ctx.simple;
   document.body.classList.toggle('is-simple', ctx.simple);
   // real order, not CSS order: the keyboard follows what you see
-  rail.append(...(ctx.simple ? [...ORDER.map($), ...original.filter((n) => !ORDER.includes(n.id))] : original));
+  if (moved) rail.append(...(ctx.simple ? [...ORDER.map($), ...original.filter((n) => !ORDER.includes(n.id))] : original));
   for (const id of ['railPreview', 'tabPreview']) link(id, l.preview, 'Nothing to preview yet. It appears when a change is ready.');
   for (const id of ['railLive', 'tabLive']) link(id, l.live, 'This app has no Live version yet.');
   for (const box of document.querySelectorAll('.first-change')) {
@@ -39,6 +42,7 @@ export function renderSimple(ctx) {
 }
 
 export function initSimple(ctx) {
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches?.('a[aria-disabled="true"]')) ctx.toast(e.target.title); });
   document.addEventListener('click', async (e) => {
     const off = e.target.closest('a[aria-disabled="true"]');
     if (off) { ctx.toast(off.title); return; }

@@ -46,7 +46,8 @@ test('state folder: new name, but a machine set up before the rename keeps its o
   const both = (want) => { assert.equal(run(`af_state_dir ${home}`), `${home}/${want}`); assert.equal(stateDir(home), `${home}/${want}`); };
   both('.lactory');
   fs.mkdirSync(path.join(home, '.agent-factory')); both('.agent-factory');
-  fs.mkdirSync(path.join(home, '.lactory')); both('.lactory');
+  fs.mkdirSync(path.join(home, '.lactory')); both('.agent-factory');
+  fs.writeFileSync(path.join(home, '.lactory/projects.json'), '{}'); both('.lactory');
   fs.rmSync(home, { recursive: true, force: true });
 });
 test('the old command name still works', () => {
