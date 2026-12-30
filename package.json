@@ -13,7 +13,7 @@
   "scripts": {
     "test": "node --test 'test/*.test.mjs' && cd kit/factory && node --test 'test/*.test.mjs'",
     "hq": "node hq/server.mjs",
-    "lint:sh": "for f in af lib/*.sh docker/*.sh hq/*.sh kit/scripts/*.sh kit/scripts/lib/*.sh; do bash -n \"$f\" || exit 1; done"
+    "lint:sh": "for f in af lib/*.sh docker/*.sh hq/*.sh kit/scripts/*.sh kit/scripts/lib/*.sh test/*.sh; do bash -n \"$f\" || exit 1; done"
   },
   "keywords": [
     "claude-code",
