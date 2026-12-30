@@ -37,6 +37,9 @@ CI_STEPS ?= lint types test test-timeshift test-redis test-js assets smoke-built
 # Host-wide: one heavy step (PHPStan / Pest) at a time across all lanes + loops (foli 2026-12-29: 2 overlapping phpstan
 # 1.3+1.0 GB, swap 4/4 GB, load 80 on 4 CPUs — every run got slower). Waiters queue on the lock (max 30 min, then run anyway).
 CI_HEAVY ?= types test test-timeshift test-redis
+# Heavy targets run by hand (builders: "make lint && make types") take the same lock; the ci loop already holds it → AF_HEAVY_HELD=1
+# (foli 2026-12-30: two builders ran vue-tsc 2.1 GB + PHPStan 1.5 GB outside the lock → swap 100 %).
+HEAVY_LOCK = $(if $(AF_HEAVY_HELD),,scripts/heavy-lock.sh)
 # One-off dev-image container on this tree (docker run options only — append the image + command).
 TESTRUN ?= docker run --rm --no-healthcheck --cpu-shares 128 -e HOME=/tmp --user $(UID):$(shell id -g) -v $(CURDIR):/var/www/html \
         -v $(PROJECT)_node_modules:/var/www/html/node_modules -w /var/www/html --entrypoint=
@@ -168,22 +171,22 @@ types: ## Static analysis: PHPStan + vue-tsc
 	$(LANE_PREP)
 	@# result cache in the tree's storage (gitignored): lane EXEC is a docker run --rm, whose /tmp/phpstan dies with it → every
 	@# lane run was a cold full analysis (foli 2026-12-30: types step 15–30 min). TMPDIR moves PHPStan's default tmpDir.
-	$(EXEC) env TMPDIR=/var/www/html/storage/framework/cache nice -n 15 vendor/bin/phpstan analyse --memory-limit=1G --no-progress
+	$(HEAVY_LOCK) $(EXEC) env TMPDIR=/var/www/html/storage/framework/cache nice -n 15 vendor/bin/phpstan analyse --memory-limit=1G --no-progress
 	@# vue-tsc incremental, buildinfo in the same gitignored storage cache (foli 2026-12-30: cold 175 s → warm 66 s)
-	$(EXEC) nice -n 15 npx vue-tsc --noEmit --incremental --tsBuildInfoFile storage/framework/cache/vue-tsc.tsbuildinfo
+	$(HEAVY_LOCK) $(EXEC) nice -n 15 npx vue-tsc --noEmit --incremental --tsBuildInfoFile storage/framework/cache/vue-tsc.tsbuildinfo
 
 ci: ## Full gate: lint + types + tests + build. Agents must pass this. Quiet: 1 line per step; full log only on failure (CI_VERBOSE=1 for everything).
 	@if [ -n "$(CI_VERBOSE)" ]; then $(MAKE) --no-print-directory $(CI_STEPS) && $(FACTORY) event ci-pass || ($(FACTORY) event ci-fail; exit 1); exit $$?; fi; \
 	t0=$$(date +%s); steps=""; \
 	for step in $(CI_STEPS); do \
-	  log=/tmp/af-ci-$(PROJECT)-$(notdir $(CURDIR))-$$step.log; s=$$(date +%s); \
+	  log=/tmp/af-ci-$(PROJECT)-$(notdir $(CURDIR))-$$step.log; s=$$(date +%s); w=0; \
 	  key=$$(scripts/ci-cache-key.sh $$step 2>/dev/null || true); stamp=/tmp/af-ci-$(PROJECT)-$(notdir $(CURDIR))-$$step.ok; \
 	  if [ -n "$$key" ] && [ "$$(cat $$stamp 2>/dev/null)" = "$$key" ]; then echo "♻ $$step (inputs unchanged since its last green run here — cached; CI_NOCACHE=1 forces)"; steps="$$steps $$step=cached"; continue; fi; \
 	  heavy=""; case " $(CI_HEAVY) " in *" $$step "*) heavy=1;; esac; \
 	  if [ -n "$$heavy" ] && command -v flock >/dev/null; then exec 9>>/tmp/af-ci-heavy.lock; w=$$(date +%s); flock -w 1800 9 || true; w=$$(( $$(date +%s) - w )); [ $$w -gt 5 ] && echo "⏳ $$step waited $${w}s for the host's heavy-step lock"; fi; \
-	  if $(MAKE) --no-print-directory $$step > $$log 2>&1; then [ -n "$$heavy" ] && flock -u 9 2>/dev/null; \
+	  if AF_HEAVY_HELD=$$heavy $(MAKE) --no-print-directory $$step > $$log 2>&1; then [ -n "$$heavy" ] && flock -u 9 2>/dev/null; \
 	    [ -n "$$key" ] && echo "$$key" > $$stamp; \
-	    steps="$$steps $$step=$$(( $$(date +%s) - s ))s"; echo "✅ $$step ($$(( $$(date +%s) - s ))s) $$(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' $$log | grep -E '^\s*Tests:|^⏭' | tail -1 | xargs)"; \
+	    steps="$$steps $$step=$$(( $$(date +%s) - s ))s$$( [ $$w -gt 5 ] && echo "(lock $${w}s)")"; echo "✅ $$step ($$(( $$(date +%s) - s ))s) $$(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' $$log | grep -E '^\s*Tests:|^⏭' | tail -1 | xargs)"; \
 	  else \
 	    echo "❌ $$step failed — last 80 relevant lines (full log: $$log):"; \
 	    sed 's/\x1b\[[0-9;]*[A-Za-z]//g' $$log | grep -vE '^\s*$$|public/build/assets/|^\s+#[0-9]+ /var/www/html/vendor/|^\s*[.⨯!sx]+\s*$$|^docker (run|compose)|test-run-history' | tail -80; \

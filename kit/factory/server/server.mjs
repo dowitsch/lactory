@@ -685,7 +685,10 @@ function runShip() {
   import('node:child_process').then(({ spawn }) => {
     const p = spawn('bash', [path.join(ROOT_DIR, 'scripts/ship.sh'), id], { cwd: ROOT_DIR, env: { ...process.env, FACTORY_ROOT: process.env.FACTORY_ROOT || ROOT_DIR } });
     let out = '';
-    const take = (c) => { out = (out + c).slice(-4000); for (const line of String(c).split('\n')) if (/^(▶|✅|✖|⚠)/.test(line)) appendEvent({ type: 'night', agent: 'foreman', loop: true, detail: `🚀 ${id}: ${line.slice(0, 200)}` }); };
+    // full ship output on disk (Chief 2026-12-30: T-504's ⏱ split + 🧪 scope were lost — only the last 4 KB stayed in memory)
+    const logFile = path.join(STATE, `ship-${id}.log`);
+    try { fs.writeFileSync(logFile, `# ship ${id} ${new Date().toISOString()}\n`); } catch {}
+    const take = (c) => { out = (out + c).slice(-4000); try { fs.appendFileSync(logFile, c); } catch {} for (const line of String(c).split('\n')) if (/^(▶|✅|✖|⚠|⏱|🧪|⏳)/.test(line)) appendEvent({ type: 'night', agent: 'foreman', loop: true, detail: `🚀 ${id}: ${line.slice(0, 200)}` }); };
     p.stdout.on('data', take);
     p.stderr.on('data', take);
     p.on('exit', (code) => {
