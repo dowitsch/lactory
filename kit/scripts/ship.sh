@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ship an approved Kanban card WITHOUT touching the team's working tree (PROJECT_HOME/app):
 #   merge feat/T-x into main in a separate worktree → tests → deploy to production (if PROD_URL is set) → move main → preview down → done.
-# Run by the console automatically when the human clicks Approve. Exit codes: 0 shipped · 3 merge conflict · 4 tests failed · 5 deploy failed.
+# Run by the console automatically when the human clicks Approve. Exit codes: 0 shipped · 3 merge conflict · 4 tests failed · 5 deploy failed · 8 merge failed without a conflict.
 set -uo pipefail
 . "$(dirname "$0")/lib/project.sh" # DEV = the team's tree; PROD_URL empty = no production (ship = merge to main)
 # Sibling scripts come from HERE (this runtime tree, follows main), never $DEV/scripts: the team tree sits on a card branch
@@ -56,7 +56,7 @@ if [ -n "$STALE" ]; then
   git checkout -q --detach main
 fi
 log "merge $BR into main ($OLD)"
-if ! git merge -q --no-ff -m "feat($ID): $TITLE" "$BR" >/dev/null 2>&1; then
+if ! MERGE_OUT=$(git merge -q --no-ff -m "feat($ID): $TITLE" "$BR" 2>&1); then
   # Factory infrastructure belongs to main (console, hooks, scripts, playbook): main's version wins.
   for f in $(git diff --name-only --diff-filter=U); do
     case "$f" in
@@ -69,7 +69,15 @@ if ! git merge -q --no-ff -m "feat($ID): $TITLE" "$BR" >/dev/null 2>&1; then
     git merge --abort
     back "merge conflict with main in: $FILES— rebase $BR onto main, resolve, re-test, back to waiting." 3
   fi
-  git commit -q --no-edit
+  MERGE_OUT=$(git commit -q --no-edit 2>&1)
+fi
+# A merge can also fail without a conflict (no git identity, a hook, a full disk). Never test + deploy the old main as this card:
+# the card would be "done" and its branch deleted without the change being anywhere (Mac test 2026-12-30).
+if ! git merge-base --is-ancestor "$BR" HEAD; then
+  git merge --abort 2>/dev/null
+  WHY=$(echo "$MERGE_OUT" | grep -m1 -E '^(fatal|error):' || echo "$MERGE_OUT" | head -1)
+  $CLI event ship-fail "$ID: merge failed without a conflict: $WHY" >/dev/null
+  echo "✖ merge failed: $WHY — nothing deployed, card stays approved"; exit 8
 fi
 
 # 1b) tests must not shrink (janitor 2026-12-25, "Rethinking Claude Code best practices": a builder must never make CI green by

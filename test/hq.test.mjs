@@ -4,12 +4,13 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 process.env.AF_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'af-test-'));
 const { portsFor, nextSlot } = await import('../lib/ports.mjs');
 const { slugify, SLUG, upsert, load, find, remove } = await import('../lib/registry.mjs');
 const { summarize, light } = await import('../lib/summary.mjs');
-const { setEnv, projectEnv, fixGitignore, fixViteConfig } = await import('../lib/scaffold.mjs');
+const { setEnv, projectEnv, fixGitignore, fixViteConfig, ensureGitIdentity } = await import('../lib/scaffold.mjs');
 const { consoleSpec, dockerRunArgs, containerName } = await import('../lib/runtime.mjs');
 const { owned } = await import('../lib/sync.mjs');
 const { decide, prodDirs, adoptedTrees } = await import('../hq/chief-guard.mjs');
@@ -241,4 +242,20 @@ test('hq-logic: chat items track a human message from sent to answered', async (
   assert.deepEqual(route('#/d/D-12'), { view: 'chief', slug: null, directive: 'D-12' });
   assert.equal(dur(59_000), '59s');
   assert.equal(paceLabel({ status: 'active', pace: { state: 'behind' } }).cls, 'bad');
+});
+
+test('ensureGitIdentity: a repo without one can merge; an existing identity is kept', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-ident-'));
+  const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: path.join(dir, 'global'), GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', env }).trim();
+  git('init', '-q');
+  ensureGitIdentity(dir, env);
+  assert.equal(git('config', 'user.name'), 'agent-factory');
+  assert.equal(git('config', 'user.email'), 'agent-factory@localhost');
+  git('config', '--local', '--unset', 'user.name'); git('config', '--local', '--unset', 'user.email');
+  git('config', '--global', 'user.name', 'Ada'); git('config', '--global', 'user.email', 'ada@example.com');
+  ensureGitIdentity(dir, env);
+  assert.equal(git('config', 'user.name'), 'Ada');
+  assert.equal(git('config', 'user.email'), 'ada@example.com');
+  fs.rmSync(dir, { recursive: true, force: true });
 });
