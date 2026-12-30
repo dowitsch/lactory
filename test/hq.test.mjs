@@ -213,7 +213,8 @@ test('host: parsing, groups, pressure, governor', async () => {
   assert.equal(H.groupOf('gphotos-sync', 'dowflix', ['foli']), 'homelab');
   assert.equal(H.pressure({ load1: 4, cpus: 4, swap: 0.1 }), 'ok');
   assert.equal(H.pressure({ load1: 8, cpus: 4, swap: 0.1 }), 'high');
-  assert.equal(H.pressure({ load1: 2, cpus: 4, swap: 0.95 }), 'critical');
+  assert.equal(H.pressure({ load1: 2, cpus: 4, swap: 0.95, memAvail: 5, memTotal: 100 }), 'critical');
+  assert.equal(H.pressure({ load1: 2, cpus: 4, swap: 0.99, memAvail: 48, memTotal: 100 }), 'ok', 'stale swap with free RAM is not pressure');
   const c = { ...H.DEFAULT_CFG, background: { g: 0.5, absent: 1 } };
   assert.deepEqual(H.govern({ busy: true, level: 'ok', current: { g: 0 } }, c).map((a) => [a.name, a.cpus]), [['g', 0.5]], 'busy → cap; absent container ignored');
   assert.deepEqual(H.govern({ busy: true, level: 'ok', current: { g: 0.5 } }, c), [], 'already capped');
