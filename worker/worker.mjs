@@ -57,8 +57,9 @@ const gitAuth = () => Object.entries(hqConn().headers).flatMap(([k, v]) => ['-c'
 let dockerCache = { at: 0, v: null };
 async function docker() {
   if (Date.now() - dockerCache.at < 60_000 && dockerCache.v) return dockerCache.v;
-  const r = await run('docker', ['version', '--format', '{{.Server.Version}}'], { timeout: 15_000 });
-  dockerCache = { at: Date.now(), v: r.ok ? { ok: true, version: r.out } : { ok: false, error: (r.err.split('\n').find((l) => /error|cannot|not/i.test(l)) || r.err || 'docker not found').slice(0, 180) } };
+  const r = await run('docker', ['info', '--format', '{{.ServerVersion}}|{{.NCPU}}|{{.MemTotal}}'], { timeout: 15_000 });
+  const [ver, ncpu, memB] = r.ok ? r.out.trim().split('|') : [];
+  dockerCache = { at: Date.now(), v: r.ok && ver ? { ok: true, version: ver, cpus: Number(ncpu) || null, memGB: memB ? Math.round(Number(memB) / 2 ** 30) : null } : { ok: false, error: (r.err.split('\n').find((l) => /error|cannot|not/i.test(l)) || r.err || 'docker not found').slice(0, 180) } };
   return dockerCache.v;
 }
 async function power() {

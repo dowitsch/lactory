@@ -113,7 +113,7 @@ function by() { return process.env.FACTORY_AGENT === 'chief-janitor' ? 'chief' :
 function printProbe(p) {
   if (!p) return;
   console.log(`\n🔬 ${p.id} · ${p.name} · ${p.factory} ${p.steps.join('+')} · ${p.status}${p.error ? ` (${p.error})` : ''} · ${new Date(p.startedAt).toISOString().slice(5, 16)} · by ${p.by}`);
-  for (const l of p.verdict?.levels || []) console.log(`   ${String(l.k).padStart(2)} at once: p50 ${l.p50s}s · ${l.perMin} jobs/min · load ${l.maxLoad}/CPU · mem ${l.minMem ?? '?'}%${l.stop ? `  ✋ ${l.stop}` : ''}`);
+  for (const l of p.verdict?.levels || []) console.log(`   ${String(l.k).padStart(2)} at once${l.step ? ` ${l.step}` : ''}: p50 ${l.p50s}s · ${l.perMin} jobs/min · load ${l.maxLoad}/CPU · mem ${l.minMem ?? '?'}%${l.stop ? `  ✋ ${l.stop}` : ''}`);
   if (p.verdict) console.log(`   → recommended ${p.verdict.recommended} at once`);
 }
 function printIssues(issues, verbose = false) {

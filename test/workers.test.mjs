@@ -242,3 +242,14 @@ test('lending rule from the HQ UI: sent with the heartbeat until the worker repo
   assert.equal(W.heartbeat(lap, { info: { cpus: 8, policy: { onlyOnPower: false } } }).settings, null, 'applied → cleared');
   assert.equal(W.snapshot().workers.find((w) => w.id === lap.id).wantSettings, null);
 });
+
+test('probeVerdictSteps: each step judged on its own; the slowest-to-scale step decides', () => {
+  const { probeVerdictSteps, effCpus } = L;
+  const Lv = (step, k, s) => ({ step, k, runMs: Array(k).fill(s * 1000), maxLoad: 0.4, minMem: 60, failed: 0 });
+  const v = probeVerdictSteps([Lv('types', 1, 6), Lv('js', 1, 16), Lv('types', 2, 6.5), Lv('js', 2, 17), Lv('types', 3, 7), Lv('js', 3, 30)]);
+  assert.equal(v.recommended, 2, 'js at 3 at once: 30 s vs 16 s alone → stop at 2 although types still scales');
+  assert.equal(v.levels.find((l) => l.step === 'js' && l.k === 3).stop !== null, true);
+  assert.equal(probeVerdictSteps([]).recommended, 1);
+  assert.equal(effCpus({ cpus: 12, docker: { cpus: 6 } }), 6, 'Docker Desktop VM limit');
+  assert.equal(effCpus({ cpus: 8 }), 8);
+});
