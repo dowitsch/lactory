@@ -260,3 +260,9 @@ test('probeVerdict: slower than alone is fine while still clearly faster than th
   assert.equal(probeVerdict([Lv(1, 13), Lv(2, 22.5)], 82_000).recommended, 2, 'host 82 s → 22.5 s is still a win');
   assert.equal(probeVerdict([Lv(1, 13), Lv(2, 22.5), Lv(3, 70)], 82_000).recommended, 2, '70 s ≈ the host → stop');
 });
+
+test('classify: AF-DECLINE from the step on the worker = "not on this machine" (nowork, no blame)', () => {
+  assert.equal(L.classify({ phase: 'run', exitCode: 2, tail: 'checking…\nAF-DECLINE: preview not reachable\nmake: *** [e2e] Error 1' }), 'nowork');
+  assert.equal(L.classify({ phase: 'run', exitCode: 2, tail: 'AF-DECLINEX' }), 'failed');
+  assert.equal(L.verdict('nowork'), 'local');
+});
