@@ -31,6 +31,8 @@ vars:
 	@echo "url=$(URL) spec=$(SPEC) cache=$$AF_CACHE"; test -n "$$AF_CACHE" && mkdir -p "$$AF_CACHE" && touch "$$AF_CACHE/kept"
 cached:
 	@test -f "$$AF_CACHE/kept" && echo "cache survived"
+gitbase:
+	@git merge-base HEAD main >/dev/null && echo "git works in the step (merge-base main)"
 decline:
 	@echo "AF-DECLINE: target not reachable from this machine"; exit 1
 slow:
@@ -59,6 +61,8 @@ ok "a red step stays red (rc 1)"
 rc=0; rr vars --env URL=https://x.example --env SPEC= --env 'SPEC=a b.ts' || rc=$?; [ $rc = 0 ] && grep -q 'url=https://x.example spec=a b.ts cache=/' "$E/rr-vars.log" || { cat "$E/rr-vars.log"; fail "make variables did not arrive"; }
 rc=0; rr cached || rc=$?; [ $rc = 0 ] || { cat "$E/rr-cached.log"; fail "AF_CACHE was wiped between jobs"; }
 ok "make variables travel with the job; AF_CACHE survives between jobs"
+rc=0; rr gitbase || rc=$?; [ $rc = 0 ] && grep -q 'git works in the step' "$E/rr-gitbase.log" || { cat "$E/rr-gitbase.log"; fail "git inside the step (worktree → bare repo) failed"; }
+ok "git works inside the step (merge-base main — test-affected needs it)"
 rc=0; rr decline || rc=$?; [ $rc = 75 ] && grep -q 'not reachable from this machine' "$E/rr-decline.log" || { cat "$E/rr-decline.log"; fail "decline: expected rc 75"; }
 ok "a step that declines (AF-DECLINE) on the worker is handed back (rc 75) — the factory runs it itself"
 
