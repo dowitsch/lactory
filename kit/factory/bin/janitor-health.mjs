@@ -62,7 +62,7 @@ if (s) {
   // 3. API / network errors and stuck alarms in the recent timeline (30 min)
   const recent = (s.timeline || []).filter((e) => now - e.ts < 30 * 60_000);
   // agents' own chat/turn text talks about app features ("Spotify rate limit") — only count runner/system events
-  const apiErr = recent.filter((e) => !['chat', 'turn', 'prompt', 'tool'].includes(e.type) && e.agent !== 'janitor' && /API Error|EAI_AGAIN|ECONNRESET|overloaded_error|rate_limit_error|\b529\b/i.test(String(e.detail || e.text || ''))).length;
+  const apiErr = recent.filter((e) => !['chat', 'turn', 'prompt', 'tool'].includes(e.type) && e.agent !== 'janitor' && /API Error|EAI_AGAIN|ECONNRESET|overloaded_error|rate_limit_error|(?<![-\w])529\b/i.test(String(e.detail || e.text || ''))).length;
   if (apiErr) bad.push(`${apiErr} API/network errors in the last 30 min (check DNS / internet first)`);
   // only the console's own alarm (type night) — the janitor's 'woke up: … seems stuck' events re-triggered it every 30 min (05:28 2026-12-24)
   const stuck = recent.filter((e) => e.type === 'night' && e.agent !== 'janitor' && /seems stuck/.test(String(e.detail || ''))).length;

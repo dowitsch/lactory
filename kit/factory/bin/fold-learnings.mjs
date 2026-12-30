@@ -18,7 +18,7 @@ const mainText = () => execFileSync('git', ['-C', path.dirname(HERE), 'show', 'm
 const known = () => {
   const s = new Set(rules(mainText()));
   const dir = path.join(path.dirname(HERE), 'rules');
-  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) for (const l of rules(fs.readFileSync(path.join(dir, f), 'utf8'))) s.add(l);
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }) : []) if (f.endsWith('.md')) for (const l of rules(fs.readFileSync(path.join(dir, f), 'utf8'))) s.add(l); // rules/<area>/<topic>.md splits
   return s;
 };
 const team = fs.readFileSync(TEAM, 'utf8');

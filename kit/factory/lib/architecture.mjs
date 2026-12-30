@@ -56,7 +56,7 @@ export function agentCatalog(root) {
 export function ruleBooks(root) {
   const dir = path.join(root, 'factory/rules');
   let files = [];
-  try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => `factory/rules/${f}`); } catch {}
+  try { files = fs.readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.md')).map((f) => `factory/rules/${f}`); } catch {} // rules/<area>/<topic>.md splits
   return ['factory/learnings.md', ...files].map((rel) => {
     const t = read(path.join(root, rel));
     return { file: rel, title: (t.match(/^#\s+(.+)$/m) || [, rel])[1], bytes: Buffer.byteLength(t), rules: (t.match(/^- /gm) || []).length };
