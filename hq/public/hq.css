@@ -198,3 +198,20 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .live-bar { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; height: 44px; flex: none; }
 .live-bar > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .feed { overflow-anchor: auto; }
+
+/* 🤝 workers */
+.w-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; margin: 12px 0; }
+.w-card { background: var(--panel, #171a21); border: 1px solid var(--line, #2a2f3a); border-radius: 12px; padding: 14px; display: grid; gap: 8px; }
+.w-card .card-top { display: flex; align-items: center; gap: 8px; } .w-card h2 { font-size: 16px; margin: 0; flex: 1; }
+.w-run { border: 1px dashed var(--line, #2a2f3a); border-radius: 8px; padding: 6px 8px; }
+.w-tail { margin: 4px 0 0; font-size: 11px; white-space: pre-wrap; max-height: 70px; overflow: hidden; opacity: .8; }
+.w-issue { display: grid; gap: 2px; padding: 8px 12px; border-radius: 10px; margin-top: 8px; border: 1px solid var(--line, #2a2f3a); }
+.w-issue.bad { border-color: #f85149; } .w-issue.warn { border-color: #d29922; }
+.w-totals { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.w-msgs { max-height: 420px; overflow: auto; display: grid; gap: 8px; margin-bottom: 8px; }
+.w-msg { border: 1px solid var(--line, #2a2f3a); border-radius: 10px; padding: 8px 10px; white-space: pre-wrap; font-size: 13px; }
+.w-msg .meta { display: flex; justify-content: space-between; font-size: 12px; opacity: .7; margin-bottom: 4px; white-space: normal; }
+.w-msg.from-chief, .w-msg.from-human { border-left: 3px solid #7aa2f7; } .w-msg.from-worker-agent { border-left: 3px solid #3fb950; }
+.w-jobs { width: 100%; border-collapse: collapse; } .w-jobs td { padding: 4px 6px; border-bottom: 1px solid var(--line, #2a2f3a); vertical-align: top; }
+.pill.off { opacity: .6; }
+.dot.green { background: var(--green); } .dot.red { background: var(--red); } .dot.yellow { background: var(--amber); }

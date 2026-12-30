@@ -26,7 +26,7 @@ export function boardChips(board = {}) {
 export function route(hash) {
   const d = String(hash || '').match(/^#\/d\/(D-\d+)\/?$/);
   if (d) return { view: 'chief', slug: null, directive: d[1] };
-  const m = String(hash || '').match(/^#\/(overview|chief|f\/([a-z0-9-]+))\/?$/);
+  const m = String(hash || '').match(/^#\/(overview|chief|workers|f\/([a-z0-9-]+))\/?$/);
   if (!m) return { view: 'overview', slug: null };
   if (m[2]) return { view: 'factory', slug: m[2] };
   return { view: m[1], slug: null };
@@ -89,3 +89,15 @@ export function paceLabel(d) {
   const st = d.pace?.state;
   return { text: st || 'active', cls: st === 'behind' || st === 'overdue' ? 'bad' : st === 'on track' ? 'ok' : 'warn' };
 }
+
+/** Worker row → { cls, text } for its status pill. Pure. */
+export function workerState(w) {
+  if (w.revoked) return { cls: '', text: 'revoked' };
+  if (!w.online) return { cls: 'off', text: 'offline' };
+  if (w.running?.length) return { cls: 'ok', text: `working (${w.running.length})` };
+  if (w.reason) return { cls: 'warn', text: w.reason };
+  return { cls: 'ok', text: 'ready' };
+}
+
+/** Job outcome → pill class. Pure. */
+export const jobCls = (status) => ({ passed: 'ok', failed: 'bad', infra: 'warn', lost: 'warn', nowork: '', cancelled: '' }[status] ?? '');

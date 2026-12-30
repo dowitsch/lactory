@@ -6,6 +6,8 @@
 //   /api/new               start `af new` in the background (log: /api/new/<slug>/log)
 //   /api/host              host load/swap + CPU per docker container (+ governor actions)
 //   /api/directives[...]   the human's hard goals for the Chief layer (create, cancel, progress, steps)
+//   /api/workers[...]      remote workers: pool, pairing keys, messages; jobs from the factories (submit key)
+//   /worker/api/…          the workers' own API (token header) · /worker/git/<repo>/… read-only git for them
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +19,7 @@ import { HQ_PORT } from '../lib/ports.mjs';
 import { createChief, events as chiefEvents, event as chiefEvent } from './chief.mjs';
 import { createHost } from '../lib/host.mjs';
 import * as D from './directives.mjs';
+import { createWorkers, submitKey } from '../lib/workers.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
@@ -26,7 +29,7 @@ const PORT = Number(process.env.AF_HQ_PORT || HQ_PORT);
 // paths the HQ doesn't own (old bookmarks, home-screen apps and API clients from before the HQ took over the console's URL).
 const hqCfg = (() => { try { return JSON.parse(fs.readFileSync(path.join(AF_HOME, 'hq.json'), 'utf8')); } catch { return {}; } })();
 const BINDS = [].concat(hqCfg.bind || (process.env.AF_HQ_BIND || '127.0.0.1').split(',')).map((b) => b.trim()).filter(Boolean);
-const HQ_OWN_API = /^\/api\/(projects|chief|new|host|directives)(\/|$)/;
+const HQ_OWN_API = /^\/(api\/(projects|chief|new|host|directives|workers)|worker)(\/|$)/;
 const HQ_FILES = new Set(fs.readdirSync(PUBLIC).map((f) => `/${f}`));
 /** A console the HQ can proxy: managed and adopted factories run on this host (linked ones run elsewhere). */
 const proxied = (p) => p && (p.kind === 'managed' || p.kind === 'adopted');
@@ -52,6 +55,81 @@ const host = createHost({
   log: (text) => { chiefEvent({ type: 'system', kind: 'host', text }); version++; },
 });
 setTimeout(() => host.tick(), 3000).unref();
+
+// 🤝 remote workers (other machines lending CPU): see lib/workers.mjs
+const workers = createWorkers({
+  repo: path.resolve(HERE, '..'),
+  projects: () => load().projects,
+  log: (text) => { chiefEvent({ type: 'system', kind: 'workers', text }); version++; },
+  wake: (text) => chief.prompt(text, { fromHuman: false, reason: 'workers', label: 'worker issue', key: 'workers' }),
+  inbox: (line) => { try { fs.appendFileSync(path.join(AF_HOME, 'chief-inbox.jsonl'), JSON.stringify(line) + '\n'); } catch {} },
+});
+const SUBMIT_KEY = submitKey();
+const isFactory = (req) => req.headers['x-af-submit-key'] === SUBMIT_KEY;
+
+/** /worker/… — the API the workers call (from anywhere, through your reverse proxy). Token in X-AF-Worker-Token. */
+async function workerApi(req, res, url) {
+  const g = url.pathname.match(/^\/worker\/git\/([a-z][a-z0-9-]*)(?:\.git)?(\/.*)$/);
+  const w = workers.auth(req.headers['x-af-worker-token']);
+  if (g) { if (!w) { res.writeHead(401, { 'www-authenticate': 'Basic realm="af-worker"' }); return res.end('worker token missing'); } return workers.git(req, res, g[1], g[2], url.search); }
+  if (url.pathname === '/worker/api/pair' && req.method === 'POST') {
+    const b = await readBody(req);
+    return json(res, 200, workers.pairUse(String(b.key || '').trim(), b.info || {}));
+  }
+  if (url.pathname === '/worker/api/ping') return json(res, 200, { ok: true, hq: 'agent-factory', worker: w ? w.name : null });
+  if (!w) return json(res, 401, { error: 'unknown or revoked worker token — pair again' });
+  if (req.method !== 'POST') return json(res, 405, { error: 'POST' });
+  if (url.pathname === '/worker/api/heartbeat') return json(res, 200, workers.heartbeat(w, await readBody(req)));
+  if (url.pathname === '/worker/api/next') {
+    const b = await readBody(req);
+    workers.heartbeat(w, b);
+    let gone = false; res.on('close', () => { gone = true; });
+    const job = await workers.next(w, Math.min(50_000, Math.max(1000, Number(b.waitMs) || 25_000)));
+    if (gone && job) { workers.jobEvent(w, job.id, { type: 'release', reason: 'the poll connection dropped before delivery' }); return; }
+    return json(res, 200, { job });
+  }
+  const jm = url.pathname.match(/^\/worker\/api\/jobs\/([A-Za-z0-9_-]+)$/);
+  if (jm) return json(res, 200, workers.jobEvent(w, jm[1], await readBody(req, 3 * 1024 * 1024)));
+  if (url.pathname === '/worker/api/messages') {
+    const b = await readBody(req, 3 * 1024 * 1024);
+    const m = workers.post({ worker: w.id, from: b.from === 'worker-agent' ? 'worker-agent' : 'worker', text: b.text, kind: ['chat', 'diag-result', 'patch', 'report'].includes(b.kind) ? b.kind : 'chat', data: b.data || null, replyTo: b.replyTo || null });
+    version++;
+    return json(res, 200, { ok: true, id: m.id });
+  }
+  return json(res, 404, { error: 'not found' });
+}
+
+/** /api/workers/… — the HQ UI, the Chief's CLI (hq/workers.mjs) and the factories' step runner (submit key). */
+async function workersHqApi(req, res, url) {
+  const p = url.pathname;
+  if (p === '/api/workers' && req.method === 'GET') return json(res, 200, { ...workers.snapshot(), version });
+  if (p === '/api/workers/available') { const b = workers.brief(); return json(res, 200, { free: b.workers.filter((x) => x.available).length, online: b.workers.filter((x) => x.online).length }); }
+  if (p === '/api/workers/jobs' && req.method === 'POST') {
+    if (!isFactory(req)) return json(res, 403, { error: 'submit key missing' });
+    return json(res, 200, workers.submit(await readBody(req)));
+  }
+  const jm = p.match(/^\/api\/workers\/jobs\/([A-Za-z0-9_-]+)(\/cancel)?$/);
+  if (jm) {
+    if (jm[2] && req.method === 'POST') return json(res, 200, { ok: workers.cancel(jm[1], isFactory(req) ? 'the factory cancelled it' : 'cancelled in the HQ') });
+    const s = workers.status(jm[1], { offset: Number(url.searchParams.get('offset')) || 0, submitter: isFactory(req) });
+    return s ? json(res, 200, s) : json(res, 404, { error: 'no such job (the HQ restarted?)', verdict: 'local' });
+  }
+  if (p === '/api/workers/pair' && req.method === 'POST') { const b = await readBody(req); version++; return json(res, 200, workers.pairNew(String(b.name || '').trim())); }
+  const wm = p.match(/^\/api\/workers\/(w-[a-z0-9]+)\/(revoke|forget|message)$/);
+  if (wm && req.method === 'POST') {
+    if (wm[2] === 'revoke') workers.revoke(wm[1]);
+    if (wm[2] === 'forget') workers.forget(wm[1]);
+    if (wm[2] === 'message') {
+      const b = await readBody(req);
+      const text = String(b.text || '').trim(); if (!text && b.kind !== 'diag') return json(res, 400, { error: 'empty' });
+      const m = workers.post({ worker: wm[1], from: b.from === 'chief' ? 'chief' : 'human', text: text || 'run diagnostics', kind: ['chat', 'diag', 'update'].includes(b.kind) ? b.kind : 'chat' });
+      version++; return json(res, 200, { ok: true, id: m.id });
+    }
+    version++; return json(res, 200, { ok: true });
+  }
+  if (p === '/api/workers/messages') return json(res, 200, { messages: workers.messages(url.searchParams.get('worker') || null, Number(url.searchParams.get('since')) || 0) });
+  return json(res, 404, { error: 'not found' });
+}
 setInterval(() => host.tick(), 30_000).unref();
 
 // 🎯 directive engine (every 60 s): measure progress on the boards, log it, wake the Chief for checks / stalls / the end
@@ -176,8 +254,10 @@ const server = http.createServer(async (req, res) => {
     // Paths the HQ doesn't own → the default factory's console, unprefixed (keeps old links + API clients working)
     const legacy = hqCfg.defaultFactory && url.pathname !== '/' && !HQ_OWN_API.test(url.pathname) && !HQ_FILES.has(url.pathname);
     if (legacy && proxied(find(hqCfg.defaultFactory))) return proxy(req, res, find(hqCfg.defaultFactory), url.pathname + url.search, '');
+    if (url.pathname.startsWith('/worker/')) return await workerApi(req, res, url);
     if (url.pathname.startsWith('/api/')) {
       if (req.method === 'POST' && req.headers['x-factory-ui'] !== '1') return json(res, 403, { error: 'missing ui header' });
+      if (url.pathname.startsWith('/api/workers')) return await workersHqApi(req, res, url);
       if (url.pathname === '/api/projects') return json(res, 200, { projects: await projectsWithState(), creating: [...creating.keys()], version });
       if (url.pathname === '/api/chief') return json(res, 200, { ...chief.snapshot(), events: chiefEvents(Number(url.searchParams.get('limit')) || 150), version });
       if (url.pathname === '/api/chief/prompt' && req.method === 'POST') {

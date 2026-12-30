@@ -33,7 +33,23 @@ NO_STACK := 1
 LANE_PREP := $(EXEC) php artisan wayfinder:generate --with-form --ansi >/dev/null # generated routes are gitignored
 CI_STEPS  := lint types assets smoke-built test test-timeshift test-redis test-js factory-selftest # no vite dev server here → tests need the built manifest
 endif
+# 🤝 Worker mode: this tree is a checkout on a REMOTE WORKER (./af worker on another machine). make runs inside the worker's
+# runner container; every step is a one-off dev-image container with vendor/node_modules INSIDE the tree (make worker-deps),
+# no dev stack, no host locks (the worker's own slots limit it). Containers carry the job label so a cancel removes them all.
+ifdef AF_WORKER
+TESTRUN := docker run --rm --no-healthcheck --label af-job=$(AF_JOB_ID) $(if $(AF_WORKER_CPUS),--cpus $(AF_WORKER_CPUS)) -e HOME=/tmp -e COMPOSER_ALLOW_SUPERUSER=1 \
+        --user $(UID):$(shell id -g) -v $(CURDIR):/var/www/html -w /var/www/html --entrypoint=
+EXEC := $(TESTRUN) $(IMAGE)
+NO_STACK := 1
+LANE_PREP := $(EXEC) php artisan wayfinder:generate --with-form --ansi >/dev/null
+PEST_LOCK :=
+export AF_HEAVY_HELD := 1
+endif
 CI_STEPS ?= lint types test test-timeshift test-redis test-js assets smoke-built factory-selftest
+# Steps make ci may send to a remote worker (HQ → 🤝 Workers). Each falls back to running here when no worker is free, the
+# worker vanishes, or anything else goes wrong (remote-run exit 75) — CI never waits on a machine that is gone. AF_REMOTE=0: off.
+CI_REMOTE ?= lint types test test-timeshift test-redis test-js
+PEST_LOCK ?= scripts/pest-lock.sh
 # Host-wide: one heavy step (PHPStan / Pest) at a time across all lanes + loops (foli 2026-12-29: 2 overlapping phpstan
 # 1.3+1.0 GB, swap 4/4 GB, load 80 on 4 CPUs — every run got slower). Waiters queue on the lock (max 30 min, then run anyway).
 CI_HEAVY ?= types test test-timeshift test-redis
@@ -133,7 +149,7 @@ test-js: ## Run JS unit tests if the project has them (npm run test:js)
 
 test: ## Run Pest (ARGS="--filter=Login")
 	$(EXEC) php artisan config:clear --ansi >/dev/null
-	$(if $(ARGS),,scripts/pest-lock.sh) $(EXEC) nice -n 15 php artisan test --compact $(ARGS) # full suite: one lane at a time (parallel suites on few cores are slower than serial)
+	$(if $(ARGS),,$(PEST_LOCK)) $(EXEC) nice -n 15 php artisan test --compact $(ARGS) # full suite: one lane at a time (parallel suites on few cores are slower than serial)
 
 test-redis: ## Pest group 'redis' against a throwaway real Redis — string read-backs like prod (part of make ci)
 	@if ! grep -rqE "group\(['\"]redis" tests 2>/dev/null; then echo "⏭ test-redis: no test in group 'redis'"; exit 0; fi; \
@@ -149,7 +165,7 @@ test-timeshift: ## Pest on a clock shifted +3 days (time bombs: data created at 
 	@files=$$( { if [ -n "$(ALL)" ]; then git ls-files tests; else git diff --name-only main -- tests 2>/dev/null; git ls-files -o --exclude-standard tests; fi; } | sort -u | grep -E '\.php$$' | while read -r f; do [ -f "$$f" ] && grep -lE 'travelTo|travel\(|freezeTime|freezeSecond|setTestNow' "$$f"; done | grep -v '^tests/TestCase.php$$' | tr '\n' ' '); \
 	if [ -z "$$files" ]; then echo "⏭ test-timeshift: no changed test file travels in time"; exit 0; fi; \
 	$(EXEC) php artisan config:clear --ansi >/dev/null; \
-	$(if $(ALL),scripts/pest-lock.sh) $(EXEC) env TEST_CLOCK_SHIFT="$(or $(SHIFT),+3 days)" nice -n 15 php -d memory_limit=1G vendor/bin/pest --compact $$files
+	$(if $(ALL),$(PEST_LOCK)) $(EXEC) env TEST_CLOCK_SHIFT="$(or $(SHIFT),+3 days)" nice -n 15 php -d memory_limit=1G vendor/bin/pest --compact $$files
 
 smoke-built: ## Built-asset smoke on the dev stack: migrate (PG17) + every page as guest/user, no 5xx, headers < 7 KB (part of make ci)
 	@if [ -n "$(NO_STACK)" ] || [ -z "$$($(DC) ps --status running -q app 2>/dev/null)" ]; then echo "⏭ smoke-built skipped (no dev stack here)"; exit 0; fi; \
@@ -184,17 +200,36 @@ ci: ## Full gate: lint + types + tests + build. Agents must pass this. Quiet: 1 
 	  log=/tmp/af-ci-$(PROJECT)-$(notdir $(CURDIR))-$$step.log; s=$$(date +%s); w=0; \
 	  key=$$(scripts/ci-cache-key.sh $$step 2>/dev/null || true); stamp=/tmp/af-ci-$(PROJECT)-$(notdir $(CURDIR))-$$step.ok; \
 	  if [ -n "$$key" ] && [ "$$(cat $$stamp 2>/dev/null)" = "$$key" ]; then echo "♻ $$step (inputs unchanged since its last green run here — cached; CI_NOCACHE=1 forces)"; steps="$$steps $$step=cached"; continue; fi; \
-	  heavy=""; case " $(CI_HEAVY) " in *" $$step "*) heavy=1;; esac; \
-	  if [ -n "$$heavy" ] && command -v flock >/dev/null; then exec 9>>/tmp/af-ci-heavy.lock; w=$$(date +%s); AF_YIELD_PID=$$$$ scripts/heavy-yield.sh yield; AF_YIELD_PID=$$$$ scripts/heavy-yield.sh want; flock -w 1800 9 || true; AF_YIELD_PID=$$$$ scripts/heavy-yield.sh got; w=$$(( $$(date +%s) - w )); [ $$w -gt 5 ] && echo "⏳ $$step waited $${w}s for the host's heavy-step lock"; fi; \
-	  if AF_HEAVY_HELD=$$heavy $(MAKE) --no-print-directory $$step > $$log 2>&1; then [ -n "$$heavy" ] && flock -u 9 2>/dev/null; \
+	  rc=75; where=""; \
+	  case " $(CI_REMOTE) " in *" $$step "*) if [ -z "$(AF_WORKER)" ] && [ "$${AF_REMOTE:-1}" != 0 ] && [ -f factory/bin/remote-run.mjs ]; then \
+	    rm -f $$log.worker; AF_REMOTE_OUT=$$log.worker node factory/bin/remote-run.mjs $$step $(PROJECT) > $$log 2>&1; rc=$$?; \
+	    if [ $$rc = 75 ]; then grep -q '^↩ no remote worker free\|^↩ no HQ worker pool\|^↩ remote workers are off' $$log || echo "↩ $$step back from the worker pool: $$(grep '^↩' $$log | tail -1 | cut -c3-160) — running it here"; else where="@$$(cat $$log.worker 2>/dev/null || echo remote)"; fi; \
+	  fi;; esac; \
+	  heavy=""; \
+	  if [ $$rc = 75 ]; then \
+	    case " $(CI_HEAVY) " in *" $$step "*) heavy=1;; esac; \
+	    if [ -n "$$heavy" ] && command -v flock >/dev/null; then exec 9>>/tmp/af-ci-heavy.lock; w=$$(date +%s); AF_YIELD_PID=$$$$ scripts/heavy-yield.sh yield; AF_YIELD_PID=$$$$ scripts/heavy-yield.sh want; flock -w 1800 9 || true; AF_YIELD_PID=$$$$ scripts/heavy-yield.sh got; w=$$(( $$(date +%s) - w )); [ $$w -gt 5 ] && echo "⏳ $$step waited $${w}s for the host's heavy-step lock"; fi; \
+	    AF_HEAVY_HELD=$$heavy $(MAKE) --no-print-directory $$step > $$log 2>&1; rc=$$?; [ -n "$$heavy" ] && flock -u 9 2>/dev/null; \
+	  fi; \
+	  if [ $$rc = 0 ]; then \
 	    [ -n "$$key" ] && echo "$$key" > $$stamp; \
-	    steps="$$steps $$step=$$(( $$(date +%s) - s ))s$$( [ $$w -gt 5 ] && echo "(lock $${w}s)")"; echo "✅ $$step ($$(( $$(date +%s) - s ))s) $$(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' $$log | grep -E '^\s*Tests:|^⏭' | tail -1 | xargs)"; \
+	    steps="$$steps $$step=$$(( $$(date +%s) - s ))s$$where$$( [ $$w -gt 5 ] && echo "(lock $${w}s)")"; echo "✅ $$step ($$(( $$(date +%s) - s ))s$$( [ -n "$$where" ] && echo " on $${where#@}")) $$(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' $$log | grep -E '^\s*Tests:|^⏭' | tail -1 | xargs)"; \
 	  else \
 	    echo "❌ $$step failed — last 80 relevant lines (full log: $$log):"; \
 	    sed 's/\x1b\[[0-9;]*[A-Za-z]//g' $$log | grep -vE '^\s*$$|public/build/assets/|^\s+#[0-9]+ /var/www/html/vendor/|^\s*[.⨯!sx]+\s*$$|^docker (run|compose)|test-run-history' | tail -80; \
 	    $(FACTORY) event ci-fail "$(notdir $(CURDIR)) $$step failed after $$(( $$(date +%s) - t0 ))s"; exit 1; \
 	  fi; \
 	done; $(FACTORY) event ci-pass "$(notdir $(CURDIR)) total=$$(( $$(date +%s) - t0 ))s$$steps"
+
+##@ Remote worker (run by ./af worker on another machine — not by hand)
+worker-image: ## (worker) build this project's dev image natively on the worker
+	docker build -q -t $(IMAGE) --build-arg USER_ID=$(if $(filter 0,$(UID)),1000,$(UID)) --build-arg GROUP_ID=1000 -f docker/php/Dockerfile .
+
+worker-deps: ## (worker) .env from .env.example, vendor + node_modules inside the tree
+	@[ -f .env ] || cp .env.example .env
+	$(EXEC) composer install --no-interaction --prefer-dist --no-progress
+	$(EXEC) npm ci --no-audit --no-fund --loglevel=error
+	@grep -q '^APP_KEY=base64' .env || $(EXEC) php artisan key:generate --ansi --no-interaction
 
 ##@ Database
 db: ## Interactive psql shell

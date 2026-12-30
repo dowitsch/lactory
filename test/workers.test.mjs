@@ -1,0 +1,170 @@
+// node --test test/workers.test.mjs — remote workers: leases, hand-back, scheduling, diagnosis (pure) + the HQ store end to end
+// in-process (pair → submit → long poll → job events → verdict), with a throwaway AF_HOME.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
+
+process.env.AF_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'af-workers-test-'));
+const L = await import('../lib/workers-logic.mjs');
+const { createWorkers, sanitizeInfo } = await import('../lib/workers.mjs');
+const WL = await import('../worker/lib.mjs');
+const { route } = await import('../hq/public/hq-logic.js');
+
+const NOW = 1_800_000_000_000;
+const w = (id, o = {}) => ({ id, name: id, lastSeen: NOW - 1000, info: { cpus: 8, load1: 1, slots: 1, lend: { ci: true }, ...o.info }, ...o, info: { cpus: 8, load1: 1, slots: 1, lend: { ci: true }, ...(o.info || {}) } });
+const job = (id, o = {}) => ({ id, factory: 'shop', tree: 'lane-a', step: 'test', status: 'queued', submittedAt: NOW - 1000, queuedAt: NOW - 1000, submitterSeen: NOW - 1000, attempts: 0, ...o });
+
+test('online: heartbeat within 35 s, revoked never', () => {
+  assert.equal(L.online(w('a'), NOW), true);
+  assert.equal(L.online(w('a', { lastSeen: NOW - 40_000 }), NOW), false);
+  assert.equal(L.online(w('a', { revoked: NOW }), NOW), false);
+});
+
+test('unavailableReason: offline, paused, not lending, blocked by its own policy, slots full', () => {
+  assert.equal(L.unavailableReason(w('a'), [], NOW), '');
+  assert.equal(L.unavailableReason(w('a', { lastSeen: 0 }), [], NOW), 'offline');
+  assert.equal(L.unavailableReason(w('a', { info: { paused: true } }), [], NOW), 'paused on the worker');
+  assert.equal(L.unavailableReason(w('a', { info: { lend: { ci: false } } }), [], NOW), 'not lending CPU');
+  assert.match(L.unavailableReason(w('a', { info: { blocked: 'on battery' } }), [], NOW), /battery/);
+  assert.equal(L.unavailableReason(w('a'), [job('j', { status: 'running', workerId: 'a' })], NOW), 'all slots busy');
+  assert.equal(L.unavailableReason(w('a', { info: { slots: 2 } }), [job('j', { status: 'running', workerId: 'a' })], NOW), '');
+});
+
+test('pick: prefers free, many-core, warm, healthy workers; never one the job was already lost on', () => {
+  const big = w('big', { info: { cpus: 12, load1: 0 } }); const small = w('small', { info: { cpus: 4, load1: 0 } });
+  assert.equal(L.pick(job('j'), [small, big], [], [], NOW).id, 'big');
+  assert.equal(L.pick(job('j', { tried: ['big'] }), [small, big], [], [], NOW).id, 'small');
+  assert.equal(L.pick(job('j', { tried: ['big', 'small'] }), [small, big], [], [], NOW), null);
+  const busyBig = w('big', { info: { cpus: 12, load1: 12 } });
+  const warmSmall = w('small', { info: { cpus: 10, load1: 0 }, warm: ['shop/lane-a'] });
+  assert.equal(L.pick(job('j'), [busyBig, warmSmall], [], [], NOW).id, 'small');
+  const sick = [1, 2, 3].map((i) => ({ workerId: 'big', status: 'infra', endedAt: NOW - i * 1000 }));
+  assert.equal(L.pick(job('j'), [w('big', { info: { cpus: 12, load1: 0 } }), w('small', { info: { cpus: 6, load1: 0 } })], [], sick, NOW).id, 'small');
+});
+
+test('sweep: an expired lease or vanished worker hands the job to another worker, else back to the factory', () => {
+  const a = w('a', { lastSeen: NOW - 60_000 }); const b = w('b');
+  const running = job('j', { status: 'running', workerId: 'a', leaseUntil: NOW + 10_000, attempts: 1 });
+  let out = L.sweep([running], [a, b], [], NOW);
+  assert.equal(out[0].set.status, 'queued'); assert.deepEqual(out[0].set.tried, ['a']); assert.match(out[0].event, /offline.*requeued/);
+  out = L.sweep([running], [a], [], NOW);
+  assert.equal(out[0].set.status, 'lost'); assert.match(out[0].event, /handed back/);
+  out = L.sweep([{ ...running, attempts: 2 }], [a, b], [], NOW); // second loss → never a third worker
+  assert.equal(out[0].set.status, 'lost');
+  out = L.sweep([job('j', { status: 'running', workerId: 'b', leaseUntil: NOW - 1 , attempts: 1 })], [b], [], NOW);
+  assert.match(out[0].event, /lease expired/);
+});
+
+test('sweep: queued too long → nowork; factory stopped asking → cancelled; healthy lease untouched', () => {
+  assert.equal(L.sweep([job('j', { queuedAt: NOW - 25_000 })], [], [], NOW)[0].set.status, 'nowork');
+  assert.equal(L.sweep([job('j', { submitterSeen: NOW - 100_000 })], [], [], NOW)[0].set.status, 'cancelled');
+  assert.deepEqual(L.sweep([job('j', { status: 'running', workerId: 'a', leaseUntil: NOW + 20_000 })], [w('a')], [], NOW), []);
+});
+
+test('verdict: only passed/failed are answers from a worker; everything else = run it here, never wait', () => {
+  assert.equal(L.verdict('passed'), 'pass'); assert.equal(L.verdict('failed'), 'fail');
+  for (const s of ['queued', 'leased', 'running']) assert.equal(L.verdict(s), 'wait');
+  for (const s of ['lost', 'nowork', 'infra', 'cancelled', 'whatever']) assert.equal(L.verdict(s), 'local');
+});
+
+test('classify: setup phases and docker trouble are infra (retry elsewhere), a red step is a real failure', () => {
+  assert.equal(L.classify({ phase: 'deps', exitCode: 2 }), 'infra');
+  assert.equal(L.classify({ phase: 'run', exitCode: 0 }), 'passed');
+  assert.equal(L.classify({ phase: 'run', exitCode: 2, tail: 'FAILED Tests\\Feature\\X' }), 'failed');
+  assert.equal(L.classify({ phase: 'run', exitCode: 2, tail: 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock' }), 'infra');
+  assert.equal(L.classify({ phase: 'run', exitCode: 137 }), 'infra');
+});
+
+test('diagnose: infra streaks, vanished-with-jobs, version skew, slow vs host, docker down', () => {
+  const a = w('a', { info: { version: 'aaa', docker: { ok: true } } });
+  const hist = [
+    { workerId: 'a', status: 'infra', phase: 'deps', error: 'composer failed', endedAt: NOW - 1000 },
+    { workerId: 'a', status: 'infra', phase: 'deps', error: 'composer failed', endedAt: NOW - 2000 },
+    ...[1, 2, 3].map((i) => ({ workerId: 'a', factory: 'shop', step: 'test', status: 'passed', startedAt: NOW - i * 10_000 - 200_000, endedAt: NOW - i * 10_000 })),
+  ];
+  const iss = L.diagnose({ workers: [a], history: hist, hqVersion: 'bbb', local: { 'shop/test': 60 }, now: NOW });
+  const kinds = iss.map((i) => i.kind);
+  assert.ok(kinds.includes('infra')); assert.ok(kinds.includes('version')); assert.ok(kinds.includes('slow-test'));
+  assert.equal(iss[0].severity, 'bad'); // sorted: bad first
+  const down = L.diagnose({ workers: [w('a', { info: { docker: { ok: false, error: 'daemon not running' } } })], history: [], now: NOW });
+  assert.equal(down[0].kind, 'docker');
+  const gone = L.diagnose({ workers: [w('a', { lastSeen: NOW - 120_000 })], history: [{ id: 'j', workerId: 'a', status: 'lost', lostOn: ['a'], endedAt: NOW - 60_000 }], now: NOW });
+  assert.equal(gone[0].kind, 'vanished');
+});
+
+test('normalizeSpec: rejects garbage, keeps a clean job', () => {
+  const ok = { factory: 'shop', tree: 'lane-a', step: 'test', ref: 'refs/af-jobs/abc123', sha: 'a'.repeat(40), prepare: [{ name: 'deps', target: 'worker-deps', keyFiles: ['composer.lock', '../etc/passwd'] }], env: { FOO: 'bar', 'bad key': 'x' } };
+  const s = L.normalizeSpec(ok);
+  assert.deepEqual(s.prepare[0].keyFiles, ['composer.lock']); assert.deepEqual(s.env, { FOO: 'bar' });
+  assert.throws(() => L.normalizeSpec({ ...ok, step: 'test; rm -rf /' }));
+  assert.throws(() => L.normalizeSpec({ ...ok, ref: 'refs/heads/main' }));
+  assert.throws(() => L.normalizeSpec({ ...ok, sha: 'HEAD' }));
+});
+
+test('worker lib: policy, power parsing, HQ URL with credentials, headers, workdirs', () => {
+  assert.equal(WL.blockedReason({ power: 'battery', policy: { onlyOnPower: true } }), 'on battery (only lends while plugged in)');
+  assert.equal(WL.blockedReason({ power: 'battery', policy: { onlyOnPower: false } }), '');
+  assert.match(WL.blockedReason({ userIdleMin: 1, policy: { onlyWhenIdle: true } }), /in use/);
+  assert.match(WL.blockedReason({ docker: { ok: false, error: 'x' } }), /Docker/);
+  assert.equal(WL.parsePmset("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t100%; charged"), 'ac');
+  assert.equal(WL.parsePmset("Now drawing from 'Battery Power'"), 'battery');
+  assert.equal(Math.round(WL.parseIoregIdle('"HIDIdleTime" = 600000000000')), 10);
+  assert.equal(WL.linuxPower([{ type: 'Battery' }, { type: 'Mains', online: '0' }]), 'battery');
+  assert.equal(WL.linuxPower([{ type: 'Mains', online: '1' }, { type: 'Battery' }]), 'ac');
+  assert.equal(WL.linuxPower([]), 'ac');
+  const h = WL.parseHq('https://me:p%40ss@factory.example.com/');
+  assert.equal(h.base, 'https://factory.example.com'); assert.equal(Buffer.from(h.auth.split(' ')[1], 'base64').toString(), 'me:p@ss');
+  assert.ok(WL.parseHq('http://factory.example.com').warning); assert.equal(WL.parseHq('http://192.168.1.5:4300').warning, null);
+  assert.deepEqual(WL.parseHeaders('CF-Access-Client-Id: abc\nHost: evil\nnonsense'), { 'CF-Access-Client-Id': 'abc' });
+  assert.equal(WL.workdirName({ factory: 'shop', tree: 'lane-a' }, new Set(['shop/lane-a'])), 'shop/lane-a~1');
+});
+
+test('sanitizeInfo: bounded, typed', () => {
+  const i = sanitizeInfo({ cpus: '12', slots: 99, hostname: 'x'.repeat(500), evil: { a: 1 }, lend: { ci: false } });
+  assert.equal(i.cpus, 12); assert.equal(i.slots, 16); assert.equal(i.hostname.length, 60); assert.equal(i.evil, undefined); assert.equal(i.lend.ci, false);
+});
+
+test('route: #/workers', () => { assert.deepEqual(route('#/workers'), { view: 'workers', slug: null }); });
+
+test('HQ store end to end: pair → submit → long poll → events → passed; vanished worker → lost; release → requeue', async () => {
+  const msgs = [];
+  const W = createWorkers({ repo: process.cwd(), inbox: (l) => msgs.push(l) });
+  assert.throws(() => W.pairUse('afp_nope_nope_nope_nope_nope'), /unknown or expired/);
+  const { code } = W.pairNew('Mac');
+  const { token, workerId } = W.pairUse(code, { cpus: 10, os: 'darwin', arch: 'arm64' });
+  assert.throws(() => W.pairUse(code), /unknown or expired/); // one-time
+  const mac = W.auth(token); assert.equal(mac.id, workerId); assert.equal(mac.name, 'Mac');
+  assert.equal(W.auth('afw_wrongwrongwrongwrongwrong'), null);
+  W.heartbeat(mac, { info: { cpus: 10, slots: 1 } });
+  const spec = { factory: 'shop', tree: 'lane-a', step: 'test', ref: 'refs/af-jobs/job1abc', sha: 'b'.repeat(40) };
+  const polled = W.next(mac, 2000);
+  W.submit(spec);
+  const got = await polled;
+  assert.equal(got.id, 'job1abc'); assert.equal(got.git, '/worker/git/shop.git');
+  assert.equal(W.status('job1abc').verdict, 'wait');
+  W.jobEvent(mac, 'job1abc', { type: 'phase', phase: 'run' });
+  W.jobEvent(mac, 'job1abc', { type: 'log', text: 'Tests: 12 passed\n' });
+  W.jobEvent(mac, 'job1abc', { type: 'done', exitCode: 0 });
+  const s = W.status('job1abc');
+  assert.equal(s.verdict, 'pass'); assert.match(s.log, /12 passed/);
+  assert.deepEqual(W.jobEvent(mac, 'job1abc', { type: 'log', text: 'late' }), { cancel: true }); // finished: a late event is refused
+
+  // the worker gives a job back (paused / unplugged): no other worker → the factory gets it back at once
+  const p2 = W.next(mac, 2000); W.submit({ ...spec, ref: 'refs/af-jobs/job2abc' }); await p2;
+  W.jobEvent(mac, 'job2abc', { type: 'release', reason: 'on battery' });
+  assert.equal(W.status('job2abc').verdict, 'local');
+
+  // the worker vanishes mid-job: lease runs out → lost → local
+  const p3 = W.next(mac, 2000); W.submit({ ...spec, ref: 'refs/af-jobs/job3abc' }); await p3;
+  const j3 = W.jobs.find((j) => j.id === 'job3abc');
+  j3.leaseUntil = Date.now() - 1; mac.lastSeen = Date.now() - 60_000;
+  W.tick();
+  assert.equal(W.status('job3abc').status, 'lost'); assert.equal(W.status('job3abc').verdict, 'local');
+
+  // messages: worker → HQ lands in the Chief's inbox
+  W.post({ worker: mac.id, from: 'worker-agent', text: 'docker was out of disk; pruned build cache' });
+  assert.match(msgs.at(-1).text, /pruned/); assert.equal(msgs.at(-1).project, 'workers');
+  assert.ok(W.snapshot().workers[0].day.jobs >= 3);
+});

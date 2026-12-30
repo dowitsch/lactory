@@ -25,6 +25,7 @@ Open the HQ, click **＋ New factory**, give it a name and one paragraph about t
 - [Day to day](#day-to-day)
 - [What you get in every factory](#what-you-get-in-every-factory)
 - [The Chief Janitor](#the-chief-janitor)
+- [Borrow CPU from other machines](#borrow-cpu-from-other-machines)
 - [Production deploys](#production-deploys)
 - [Bring an existing factory](#bring-an-existing-factory)
 - [Upgrading](#upgrading)
@@ -64,7 +65,7 @@ Open the HQ, click **＋ New factory**, give it a name and one paragraph about t
 - **Docker Engine** with Compose v2, and your user in the `docker` group. That's all the host needs.
 - **A Claude subscription** (Max recommended) or Anthropic API credits. A busy factory uses a lot of tokens; the console shows $ per lane and per card.
 
-macOS and Windows are not supported as hosts: the containers use host networking. You can of course use the HQ from any browser.
+macOS and Windows are not supported as hosts: the containers use host networking. You can of course use the HQ from any browser, and a Mac (or any Linux box) can **lend its CPU** to your server as a [worker](#borrow-cpu-from-other-machines).
 
 ## Quick start
 
@@ -161,6 +162,22 @@ The Chief Janitor is a long-running Claude Code session inside the HQ container.
 
 Its limits are enforced by `hq/chief-guard.mjs`, not by prompt wording. It never touches production or `.env` files, never pushes, never deletes factories or data, and never edits a factory's application code (it files a card instead). With no factories, it doesn't run, so it costs nothing. Settings: `~/.agent-factory/chief.json` (`{"model": "opus", "everyMinutes": 60, "enabled": true}`). More in [docs/chief-janitor.md](docs/chief-janitor.md).
 
+## Borrow CPU from other machines
+
+A small server gets slow when three lanes run PHPStan and Pest at once. Your laptop or desktop can take that work:
+
+```bash
+# on the other machine (macOS or Linux, with Docker, git and Node 22+)
+git clone https://github.com/<you>/agent-factory && cd agent-factory
+./af worker          # → http://127.0.0.1:4400: paste your HQ's URL + a pairing key (HQ → 🤝 Workers → ＋ Add worker)
+```
+
+The worker connects **out** to your HQ over HTTPS. There's nothing to open on your router, and it works from anywhere. `make ci`
+sends lint, types and tests there and streams the log back. When the machine goes away (Ctrl+C, lid closed, unplugged, Wi-Fi
+gone), the factory runs the step locally again, within a second or within a lease (~45 s). It never waits for a machine that
+is gone. The HQ tracks each worker: jobs, minutes, failures, remote vs host speed. It reports problems to the Chief Janitor,
+which can talk to the worker's own agent and fix the worker code. Details: [docs/workers.md](docs/workers.md).
+
 ## Production deploys
 
 Production is optional. Leave `PROD_URL` empty and an approved card is simply merged to `main`. To deploy, set it when you create the project:
@@ -222,6 +239,7 @@ Running factory containers keep their image until `af recreate <slug> --yes`. Se
 - **Secrets:**
   - App secrets live in each project's `.env`, which agents are blocked from editing.
   - The Claude token is stored in `~/.agent-factory/claude-token` (mode 600).
+- **Workers** run your factory's tests on another machine. Pair only machines you own. The pairing key works once, revoking in the HQ cuts a worker off at once, and workers can only read job snapshots and the agent-factory code. Only factories on the HQ's host (holding `~/.agent-factory/workers/submit.key`) can queue jobs. The worker routes (`/worker/…`) need a worker token, but put your proxy's login in front of the rest of the HQ ([docs/workers.md](docs/workers.md#security)).
 - **Costs are real.** The console and the HQ show $ per lane and the janitors report $ per card. Start with one factory.
 
 ## Development
@@ -229,6 +247,7 @@ Running factory containers keep their image until `af recreate <slug> --yes`. Se
 ```bash
 npm test          # HQ + af tests and the kit's console selftests (~300 tests, no network, no docker)
 npm run lint:sh   # bash -n on every script
+bash test/worker-e2e.sh   # a real HQ + worker + job round trip on this machine (needs Docker)
 AF_HOME=/tmp/af AF_HQ_PORT=4399 node hq/server.mjs   # an HQ against a scratch registry
 ```
 
@@ -241,7 +260,8 @@ bin/af               the af CLI (node, zero dependencies)
 lib/                 registry, ports, scaffold (af new), runtime (containers), sync, summaries
 hq/                  HQ server + UI, Chief Janitor runner, playbook and guard, migrate-systemd.sh
 kit/                 what every factory gets: agents, console, hooks, scripts, Makefile, compose files, rules
-docs/                architecture, Chief Janitor, production, upgrading, Bob
+worker/              ./af worker: lend another machine's CPU (worker + its page); docker/runner.Dockerfile
+docs/                architecture, Chief Janitor, workers, production, upgrading, Bob
 ```
 
 MIT licensed. Not affiliated with Anthropic or Laravel.

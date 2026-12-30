@@ -210,7 +210,7 @@ test('host: parsing, groups, pressure, governor', async () => {
   assert.equal(H.groupOf('funny_mclean', 'foli-dev', ['foli']), 'factory');
   assert.equal(H.groupOf('foli-pv-ux-app-1', 'foli-pv-ux', ['foli']), 'factory');
   assert.equal(H.groupOf('foli-app-1', 'foli', ['foli']), 'production');
-  assert.equal(H.groupOf('gphotos-sync', 'dowflix', ['foli']), 'homelab');
+  assert.equal(H.groupOf('photo-sync', 'homelab', ['shop']), 'homelab');
   assert.equal(H.pressure({ load1: 4, cpus: 4, swap: 0.1 }), 'ok');
   assert.equal(H.pressure({ load1: 8, cpus: 4, swap: 0.1 }), 'high');
   assert.equal(H.pressure({ load1: 2, cpus: 4, swap: 0.95, memAvail: 5, memTotal: 100 }), 'critical');

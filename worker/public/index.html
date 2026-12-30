@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>agent-factory worker</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#272b35; --text:#e7e9ee; --muted:#9aa1ad; --ok:#3fb950; --warn:#d29922; --bad:#f85149; --acc:#7aa2f7; font: 15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f6f7f9; --panel:#fff; --line:#e3e6ea; --text:#1d2330; --muted:#5d6675; } }
+  * { box-sizing: border-box; } body { margin:0; background:var(--bg); color:var(--text); }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 20px; margin: 0 0 2px; } h2 { font-size: 15px; margin: 0 0 10px; }
+  .sub, .muted { color: var(--muted); } .small { font-size: 13px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 14px; }
+  .status { display:flex; align-items:center; gap:12px; flex-wrap: wrap; }
+  .dot { width:12px; height:12px; border-radius:50%; background: var(--muted); flex: none; } .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .big { font-size: 17px; font-weight: 600; } .grow { flex:1; }
+  label { display:block; margin: 10px 0 4px; font-size: 13px; color: var(--muted); }
+  input[type=text], input[type=url], input[type=password], input[type=number], textarea { width:100%; padding: 9px 10px; border-radius: 8px; border:1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; }
+  textarea { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+  button.primary { background: var(--acc); border-color: var(--acc); color: #0b0d12; font-weight: 600; } button.danger { color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display:flex; gap: 10px; align-items:center; flex-wrap: wrap; } .row > * { flex: none; }
+  .toggles { display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 18px; }
+  .toggle { display:flex; gap:10px; align-items:flex-start; margin:0; color: var(--text); font-size: 14px; } .toggle input { margin-top: 3px; } .toggle span small { display:block; color: var(--muted); font-size: 12px; }
+  .job { border:1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 8px; }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 8px; } .bar span { display:block; height:100%; width: 30%; background: var(--acc); animation: slide 1.4s ease-in-out infinite; }
+  @keyframes slide { 0% { margin-left: -30%; } 100% { margin-left: 100%; } } @media (prefers-reduced-motion: reduce) { .bar span { animation: none; width: 100%; } }
+  pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.4 ui-monospace, Menlo, monospace; color: var(--muted); max-height: 280px; overflow: auto; }
+  table { width:100%; border-collapse: collapse; font-size: 13px; } td, th { text-align:left; padding: 5px 6px; border-bottom: 1px solid var(--line); } th { color: var(--muted); font-weight: 500; }
+  .pill { display:inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; border: 1px solid var(--line); }
+  .pill.ok { color: var(--ok); border-color: var(--ok); } .pill.warn { color: var(--warn); border-color: var(--warn); } .pill.bad { color: var(--bad); border-color: var(--bad); }
+  .log div { padding: 3px 0; border-bottom: 1px dashed var(--line); font-size: 13px; } .log .msg { color: var(--acc); }
+  .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap: 10px; } @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  .err { color: var(--bad); } .sr { position:absolute; left:-9999px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🤝 agent-factory worker</h1>
+  <p class="sub" id="sub">Lend this machine's CPU to a factory HQ. It only calls out to the HQ — nothing to open on your router.</p>
+
+  <section class="panel" id="pairBox" hidden aria-labelledby="pairH">
+    <h2 id="pairH">Connect to your HQ</h2>
+    <p class="small muted">In the HQ: <b>Chief → 🤝 Workers → ＋ Add worker</b> gives you a one-time key (valid 30 min).</p>
+    <form id="pairForm">
+      <label for="hq">HQ URL</label><input id="hq" type="url" required placeholder="https://factory.example.com" autocomplete="url">
+      <label for="key">Pairing key</label><input id="key" type="password" required placeholder="afp_…" autocomplete="off">
+      <label for="name">Name of this machine</label><input id="name" type="text" maxlength="40">
+      <details class="small"><summary>Behind a login proxy? (Cloudflare Access, basic auth)</summary>
+        <label for="headers">Extra headers, one per line — e.g. a Cloudflare Access service token</label>
+        <textarea id="headers" rows="3" placeholder="CF-Access-Client-Id: …&#10;CF-Access-Client-Secret: …"></textarea>
+        <p class="muted">Basic auth: put it in the URL, https://user:password@factory.example.com — stored only in this machine's worker config (mode 600).</p>
+      </details>
+      <div class="row" style="margin-top:12px"><button class="primary" type="submit" id="pairBtn">Connect</button><span id="pairErr" class="err small" role="alert"></span></div>
+    </form>
+  </section>
+
+  <div id="main" hidden>
+    <section class="panel" aria-live="polite">
+      <div class="status">
+        <span class="dot" id="dot"></span>
+        <div class="grow"><div class="big" id="headline"></div><div class="small muted" id="detail"></div></div>
+        <button type="button" id="pauseBtn"></button>
+      </div>
+      <div id="issues"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="nowH">
+      <h2 id="nowH">Now</h2>
+      <div id="now"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="setH">
+      <h2 id="setH">What this machine gives</h2>
+      <div class="toggles">
+        <label class="toggle"><input type="checkbox" id="lendCi"><span>Lend CPU for CI steps<small>lint, types, tests run here instead of on the HQ</small></span></label>
+        <label class="toggle"><input type="checkbox" id="onlyOnPower"><span>Only while plugged in<small>on battery: running jobs go back to the HQ at once</small></span></label>
+        <label class="toggle"><input type="checkbox" id="onlyWhenIdle"><span>Only while I'm away<small>no keyboard/mouse for 5 min (macOS)</small></span></label>
+        <label class="toggle"><input type="checkbox" id="autoUpdate"><span>Update myself from the HQ<small>when idle — the Chief's fixes reach this worker</small></span></label>
+        <label class="toggle"><input type="checkbox" id="agent"><span>Let my agent answer the Chief<small>uses Claude Code on this machine (claude login); fixes go to the HQ as patches</small></span></label>
+      </div>
+      <div class="grid2" style="margin-top:6px">
+        <div><label for="slots">Jobs at the same time</label><input id="slots" type="number" min="1" max="8"></div>
+        <div><label for="maxCpus">CPU cap per job (empty = all cores)</label><input id="maxCpus" type="number" min="1" step="1"></div>
+      </div>
+      <div class="row" style="margin-top:10px"><button type="button" id="saveBtn">Save</button><span class="small muted" id="saved"></span></div>
+    </section>
+
+    <section class="panel" aria-labelledby="talkH">
+      <h2 id="talkH">Conversation with the HQ</h2>
+      <div class="log" id="log"></div>
+      <form id="msgForm" class="row" style="margin-top:10px"><label class="sr" for="msg">Message to the Chief</label><input id="msg" type="text" class="grow" style="flex:1" placeholder="Tell the Chief something about this worker…"><button type="submit">Send</button></form>
+    </section>
+
+    <section class="panel" aria-labelledby="recentH">
+      <h2 id="recentH">Recent jobs</h2>
+      <table><thead><tr><th>When</th><th>Step</th><th>Tree</th><th>Time</th><th>Result</th></tr></thead><tbody id="recent"></tbody></table>
+    </section>
+
+    <section class="panel" aria-labelledby="advH">
+      <h2 id="advH">Machine</h2>
+      <div class="small" id="machine"></div>
+      <div class="row" style="margin-top:10px"><button type="button" id="diagBtn">Run diagnostics</button><button type="button" class="danger" id="unpairBtn">Disconnect from HQ</button></div>
+      <pre id="diag" hidden></pre>
+    </section>
+  </div>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const post = (u, b) => fetch(u, { method: 'POST', headers: { 'content-type': 'application/json', 'x-af-worker-ui': '1' }, body: JSON.stringify(b || {}) }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
+const ago = (ts) => { if (!ts) return 'never'; const s = Math.round((Date.now() - ts) / 1000); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
+const secs = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
+let st = null; let formFilled = false;
+
+async function load() {
+  try { st = await (await fetch('/api/state')).json(); } catch { $('sub').textContent = 'The worker process is not running — start it again: ./af worker'; return; }
+  $('pairBox').hidden = st.paired; $('main').hidden = !st.paired;
+  if (!st.paired) { if (!$('name').value) $('name').value = st.cfg.name || ''; if (st.cfg.hq && !$('hq').value) $('hq').value = st.cfg.hq.includes('•••') ? '' : st.cfg.hq; return; }
+  const c = st.cfg; const i = st.info || {};
+  const state = !st.conn.ok ? 'bad' : st.blocked ? 'warn' : 'ok';
+  $('dot').className = `dot ${state}`;
+  $('headline').textContent = !st.conn.ok ? `Not connected — ${st.conn.error}` : st.running.length ? `Working for the HQ (${st.running.length} job${st.running.length > 1 ? 's' : ''})` : st.blocked ? `Not lending: ${st.blocked}` : 'Ready — waiting for work';
+  $('detail').textContent = `${c.name} → ${c.hq}${st.conn.lastOk ? ` · last contact ${ago(st.conn.lastOk)}` : ''}`;
+  $('pauseBtn').textContent = c.paused ? '▶ Resume lending' : '⏸ Pause';
+  $('pauseBtn').className = c.paused ? 'primary' : '';
+  $('issues').innerHTML = (st.issues || []).map((x) => `<p class="small"><span class="pill ${x.severity === 'bad' ? 'bad' : 'warn'}">${esc(x.severity)}</span> ${esc(x.text)} <span class="muted">— ${esc(x.hint)}</span></p>`).join('') + (st.updateNote ? `<p class="small muted">${esc(st.updateNote)}</p>` : '');
+  $('now').innerHTML = st.running.length ? st.running.map((r) => `<div class="job"><div class="row"><b>${esc(r.step)}</b><span class="muted">${esc(r.factory)}/${esc(r.tree)}</span><span class="pill">${esc(r.phase)}</span><span class="muted small">${secs(Date.now() - r.since)}</span></div><div class="bar" aria-hidden="true"><span></span></div>${r.tail.length ? `<pre>${esc(r.tail.join('\n'))}</pre>` : ''}</div>`).join('')
+    : `<p class="muted">${st.blocked ? `Nothing runs here while: ${esc(st.blocked)}.` : 'Idle. A job arrives within seconds when a factory runs CI.'}${st.agentBusy ? ' · 🤖 the agent is answering a message' : ''}</p>`;
+  if (!formFilled) {
+    $('lendCi').checked = c.lend.ci; $('onlyOnPower').checked = c.policy.onlyOnPower; $('onlyWhenIdle').checked = c.policy.onlyWhenIdle; $('autoUpdate').checked = c.autoUpdate; $('agent').checked = c.agent.enabled;
+    $('slots').value = c.slots; $('maxCpus').value = c.maxCpus || ''; $('maxCpus').max = i.cpus || 64; formFilled = true;
+  }
+  $('log').innerHTML = st.log.slice(-25).reverse().map((l) => `<div class="${l.kind === 'msg' ? 'msg' : ''}"><span class="muted small">${new Date(l.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> ${esc(l.full || l.text)}</div>`).join('') || '<p class="muted small">Nothing yet.</p>';
+  $('recent').innerHTML = st.recent.map((j) => `<tr><td>${ago(j.ts)}</td><td>${esc(j.step)}</td><td class="muted">${esc(j.factory)}/${esc(j.tree)}</td><td>${secs(j.ms)}</td><td>${j.exitCode === 0 ? '<span class="pill ok">passed</span>' : String(j.error || '').startsWith('released') ? '<span class="pill warn">given back</span>' : `<span class="pill bad" title="${esc(j.error)}">${j.phase === 'run' ? 'failed' : `${esc(j.phase)} error`}</span>`}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No jobs yet.</td></tr>';
+  $('machine').innerHTML = `${esc(i.os)} ${esc(i.arch)} · ${i.cpus} CPUs · ${i.memGB} GB RAM · load ${i.load1} · disk free ${i.diskFreeGB} GB · power ${esc(i.power || '?')}${i.userIdleMin != null ? ` · idle ${i.userIdleMin} min` : ''}<br>Docker ${i.docker?.ok ? esc(i.docker.version) : `<span class="err">✖ ${esc(i.docker?.error)}</span>`} · Node ${esc(i.node)} · worker code ${esc(String(i.version || '').slice(0, 8))}${st.hqVersion && st.hqVersion !== i.version ? ` (HQ has ${esc(st.hqVersion.slice(0, 8))})` : ''}<br><span class="muted">code: ${esc(st.repo)} · state: ${esc(st.home)}</span>`;
+}
+
+$('pairForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('pairBtn').disabled = true; $('pairErr').textContent = '';
+  try { const r = await post('/api/pair', { hq: $('hq').value, key: $('key').value, name: $('name').value, headers: $('headers').value }); $('key').value = ''; if (r.warning) alert(r.warning); formFilled = false; await load(); }
+  catch (err) { $('pairErr').textContent = err.message; } finally { $('pairBtn').disabled = false; }
+});
+$('pauseBtn').addEventListener('click', async () => { await post('/api/pause', { paused: !st.cfg.paused }); load(); });
+$('saveBtn').addEventListener('click', async () => {
+  await post('/api/settings', { lendCi: $('lendCi').checked, onlyOnPower: $('onlyOnPower').checked, onlyWhenIdle: $('onlyWhenIdle').checked, autoUpdate: $('autoUpdate').checked, agent: $('agent').checked, slots: $('slots').value, maxCpus: $('maxCpus').value || 0 });
+  $('saved').textContent = 'Saved'; setTimeout(() => { $('saved').textContent = ''; }, 2000); formFilled = false; load();
+});
+$('msgForm').addEventListener('submit', async (e) => { e.preventDefault(); const t = $('msg').value.trim(); if (!t) return; await post('/api/message', { text: t }); $('msg').value = ''; load(); });
+$('diagBtn').addEventListener('click', async () => { $('diag').hidden = false; $('diag').textContent = 'running…'; $('diag').textContent = (await post('/api/diag')).text; });
+$('unpairBtn').addEventListener('click', async () => { if (!confirm('Disconnect this machine from the HQ? Running jobs go back to the factory. You need a new pairing key to connect again.')) return; await post('/api/unpair'); load(); });
+load(); setInterval(load, 2000);
+</script>
+</body>
+</html>

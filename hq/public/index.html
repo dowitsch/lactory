@@ -15,6 +15,7 @@
       <div class="brand"><img src="icon.svg" alt="" width="28" height="28"><div><strong>agent-factory</strong><span>HQ</span></div></div>
       <a class="nav-item" href="#/overview" data-nav="overview"><span class="ic">▦</span><span class="label">Overview</span></a>
       <a class="nav-item" href="#/chief" data-nav="chief"><span class="ic">🧹</span><span class="label">Chief Janitor<span class="sub2" id="chiefRailSub"></span></span><span class="dot" id="chiefDot"></span></a>
+      <a class="nav-item" href="#/workers" data-nav="workers"><span class="ic">🤝</span><span class="label">Workers<span class="sub2" id="workersRailSub"></span></span><span class="dot" id="workersDot"></span></a>
       <div id="railDirs" class="rail-dirs"></div>
       <div class="rail-head">Factories <span class="hint">1–9</span></div>
       <div id="factoryList" class="factory-list" role="list"></div>
@@ -66,6 +67,24 @@
           </aside>
         </div>
       </section>
+      <section id="view-workers" class="view workers" hidden>
+        <header class="view-head row">
+          <div><h1>🤝 Workers</h1><p class="sub" id="wSub">Other machines lending their CPU. CI steps run there; when a machine goes away, the factories run them here again.</p></div>
+          <div class="actions"><button type="button" class="primary" id="wAdd">＋ Add worker</button></div>
+        </header>
+        <div id="wIssues"></div>
+        <div id="wTotals" class="w-totals"></div>
+        <div id="wList" class="w-list"></div>
+        <div class="d-cols">
+          <section class="panel"><div class="panel-head"><h2>Jobs now</h2></div><div id="wActive"></div>
+            <div class="panel-head" style="margin-top:14px"><h2>Recent jobs</h2><span class="muted small">every attempt, incl. ones handed back</span></div><div id="wRecent"></div></section>
+          <section class="panel"><div class="panel-head"><h2>💬 Conversation</h2><select id="wMsgTo" aria-label="Worker"></select></div>
+            <div id="wMsgs" class="w-msgs"></div>
+            <form id="wMsgForm" class="dir-form"><label class="sr" for="wMsgText">Message to the worker</label><textarea id="wMsgText" rows="2" placeholder="Ask the worker (its agent answers if enabled on that machine)"></textarea>
+              <div class="actions"><button type="button" class="ghost" id="wDiag">Ask for diagnostics</button><button type="button" class="ghost" id="wUpdate">Update its code</button><button class="primary" type="submit">Send</button></div></form>
+          </section>
+        </div>
+      </section>
       <section id="view-directive" class="view" hidden>
         <header class="view-head row">
           <div><p class="crumb"><a href="#/chief">← Chief</a></p><h1 id="dTitle"></h1><p class="sub" id="dSub"></p></div>
@@ -94,6 +113,21 @@
       <label>Production URL <span class="muted">(optional — empty = no deploys, approved cards merge to main)</span><input name="prodUrl" type="url" placeholder="https://recipes.example.com"></label>
       <pre id="newLog" class="log" hidden></pre>
       <div class="actions"><button type="button" class="ghost" id="newCancel">Close</button><button class="primary" type="submit" id="newSubmit">Create factory</button></div>
+    </form>
+  </dialog>
+  <dialog id="pairDialog" aria-labelledby="pairTitle">
+    <form id="pairForm" method="dialog">
+      <h2 id="pairTitle">Add a worker</h2>
+      <p class="sub">Any Mac or Linux machine with Docker, git and Node 22+ can lend its CPU. It connects out to this HQ, so it works from anywhere.</p>
+      <label>Name (optional)<input name="name" maxlength="40" placeholder="e.g. MacBook" autocomplete="off"></label>
+      <div id="pairOut" hidden>
+        <p><b>On that machine:</b></p>
+        <pre class="log" id="pairCmd"></pre>
+        <p class="small muted">Then open <code>http://127.0.0.1:4400</code> there, paste this HQ's URL and the key below — or run the one-liner above. The key works once, for 30 minutes.</p>
+        <label>Pairing key<input id="pairKey" readonly></label>
+        <p class="small muted" id="pairNote"></p>
+      </div>
+      <div class="actions"><button type="button" class="ghost" id="pairClose">Close</button><button class="primary" type="submit" id="pairGo">Create pairing key</button></div>
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>

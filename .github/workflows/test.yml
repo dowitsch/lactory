@@ -21,3 +21,12 @@ jobs:
         run: docker build -t agent-factory:ci --build-arg AF_UID=1001 --build-arg AF_GID=1001 --build-arg AF_HOME_DIR=/home/runner .
       - name: tools inside the image
         run: docker run --rm agent-factory:ci bash -c 'node -v && git --version && docker --version && docker compose version && claude --version && make -v | head -1 && jq --version'
+  worker-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: real HQ + worker + jobs (pair, run, fail, stop, kill, fallback)
+        run: bash test/worker-e2e.sh

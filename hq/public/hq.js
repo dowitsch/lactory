@@ -1,5 +1,5 @@
-// agent-factory HQ client — hash routes: #/overview · #/chief · #/f/<slug>. No build step, no dependencies.
-import { esc, md, ago, boardChips, route, dur, chatItems, spark, paceLabel } from './hq-logic.js';
+// agent-factory HQ client — hash routes: #/overview · #/chief · #/workers · #/f/<slug>. No build step, no dependencies.
+import { esc, md, ago, boardChips, route, dur, chatItems, spark, paceLabel, workerState, jobCls } from './hq-logic.js';
 
 const $ = (id) => document.getElementById(id);
 let projects = [];
@@ -8,6 +8,8 @@ let current = route(location.hash);
 let chiefData = null;
 let dirData = null;
 let hostData = null;
+let wData = null;
+let wMsgTo = '';
 let pending = null;
 let feedKey = '';
 let stickBottom = true; // true while the reader is at the bottom of the chat // optimistic human message until the server echoes it
@@ -248,8 +250,56 @@ function renderDirective() {
     </div>`;
 }
 
+// ---------- 🤝 workers ----------
+async function loadWorkers() {
+  try { wData = await (await fetch('/api/workers')).json(); renderWorkersRail(); if (current.view === 'workers') renderWorkers(); } catch {}
+}
+function renderWorkersRail() {
+  const live = (wData?.workers || []).filter((w) => !w.revoked);
+  const on = live.filter((w) => w.online).length; const busy = live.filter((w) => w.running.length).length;
+  const bad = (wData?.issues || []).some((i) => i.severity === 'bad');
+  $('workersDot').className = `dot ${bad ? 'red' : busy ? 'working' : on ? 'green' : 'idle'}`;
+  $('workersRailSub').textContent = live.length ? `${on}/${live.length} online${busy ? ` · ${busy} busy` : ''}` : 'none yet';
+}
+const phases = (p) => Object.entries(p || {}).map(([k, v]) => `${k} ${dur(v)}`).join(' · ');
+function renderWorkers() {
+  const d = wData; if (!d) return;
+  const live = d.workers.filter((w) => !w.revoked);
+  $('wIssues').innerHTML = d.issues.map((i) => `<div class="w-issue ${esc(i.severity)}"><b>${i.severity === 'bad' ? '🔴' : i.severity === 'warn' ? '🟡' : 'ℹ'} ${esc(i.text)}</b><span class="muted small">→ ${esc(i.hint)}</span></div>`).join('');
+  const t = d.totals;
+  $('wTotals').innerHTML = live.length ? `<span class="chip">24 h: ${t.jobs} jobs</span><span class="chip ok">✅ ${t.passed} passed</span><span class="chip">❌ ${t.failed} failed</span><span class="chip ${t.handedBack ? 'warn' : ''}">↩ ${t.handedBack} handed back</span><span class="chip">⏱ ${t.busyMin} min of work done remotely</span>` : '';
+  $('wList').innerHTML = live.length ? live.map((w) => {
+    const st = workerState(w); const i = w.info || {}; const day = w.day;
+    return `<article class="w-card">
+      <div class="card-top"><span class="dot ${st.cls === 'ok' ? (w.running.length ? 'working' : 'green') : st.cls === 'warn' ? 'yellow' : 'idle'}"></span><h2>${esc(w.name)}</h2><span class="pill ${esc(st.cls)}">${esc(st.text)}</span></div>
+      <div class="muted small">${esc(i.os || '?')} ${esc(i.arch || '')} · ${i.cpus || '?'} CPUs · ${i.memGB || '?'} GB · load ${i.load1 ?? '?'} · ${esc(i.power || '?')} · ${i.slots} slot${i.slots > 1 ? 's' : ''}${i.maxCpus ? ` · cap ${i.maxCpus} CPU` : ''} · Docker ${i.docker?.ok ? esc(i.docker.version) : '✖'} · ${w.online ? `seen ${ago(w.lastSeen)}` : `last seen ${ago(w.lastSeen)}`}</div>
+      ${w.running.map((r) => `<div class="w-run"><b>${esc(r.step)}</b> <span class="muted">${esc(r.factory)}/${esc(r.tree)}</span> <span class="pill">${esc(r.phase || 'starting')}</span> <span class="muted small">${dur(Date.now() - r.since)}</span>${r.tail.length ? `<pre class="w-tail">${esc(r.tail.join('\n'))}</pre>` : ''}</div>`).join('')}
+      <div class="chips">${day ? `<span class="chip">24 h ${day.jobs} jobs</span><span class="chip ok">✅ ${day.passed}</span>${day.failed ? `<span class="chip">❌ ${day.failed}</span>` : ''}${day.infra ? `<span class="chip warn">⚙ ${day.infra} infra</span>` : ''}${day.lost ? `<span class="chip warn">↩ ${day.lost} lost</span>` : ''}<span class="chip">⏱ ${Math.round(day.busyMs / 60000)} min</span>${Object.entries(day.steps).map(([k, v]) => `<span class="chip" title="p50 / max of ${v.n}">${esc(k)} ${v.p50}s${d.baseline && Object.keys(d.baseline).find((b) => b.endsWith('/' + k)) ? ` <span class="muted">(host ${d.baseline[Object.keys(d.baseline).find((b) => b.endsWith('/' + k))]}s)</span>` : ''}</span>`).join('')}` : '<span class="chip">no jobs in 24 h</span>'}
+        ${i.agent ? '<span class="chip">🤖 agent on</span>' : ''}${i.autoUpdate ? '<span class="chip">⬆ auto-update</span>' : ''}${d.hqVersion && i.version && i.version !== d.hqVersion ? `<span class="chip warn">code ${esc(String(i.version).slice(0, 7))} ≠ HQ ${esc(d.hqVersion.slice(0, 7))}</span>` : ''}</div>
+      <div class="actions"><button type="button" class="chip-btn" data-wtalk="${esc(w.id)}">💬 Talk</button><button type="button" class="chip-btn" data-wdiag="${esc(w.id)}">🩺 Diagnose</button><button type="button" class="chip-btn danger" data-wrevoke="${esc(w.id)}">Revoke</button></div>
+    </article>`;
+  }).join('') : `<div class="empty"><h2>No workers yet</h2><p>Lend CPU from your laptop or desktop: <b>＋ Add worker</b>, then run <code>./af worker</code> on that machine. Factories send their CI steps there and take them back automatically when the machine goes away.</p></div>`;
+  $('wActive').innerHTML = d.active.length ? `<ul class="cards-open">${d.active.map((j) => `<li><span class="pill ${j.status === 'queued' ? '' : 'ok'}">${esc(j.status)}</span> <b>${esc(j.step)}</b> ${esc(j.factory)}/${esc(j.tree)} <span class="muted small">${esc(j.worker || '')} ${esc(j.phase || '')} · ${ago(j.since)}</span></li>`).join('')}</ul>` : '<p class="muted small">Nothing running remotely right now.</p>';
+  $('wRecent').innerHTML = `<table class="w-jobs"><tbody>${d.recent.slice(0, 40).map((j) => `<tr><td class="muted small">${ago(j.endedAt)}</td><td><span class="pill ${jobCls(j.status)}">${esc(j.status)}</span></td><td><b>${esc(j.step)}</b> <span class="muted small">${esc(j.factory)}/${esc(j.tree)}</span></td><td class="small">${esc(j.workerName || '—')}</td><td class="muted small" title="${esc(j.error || '')}">${esc(phases(j.phases))}${j.error && j.status !== 'passed' && j.status !== 'failed' ? ` · ${esc(String(j.error).slice(0, 80))}` : ''}</td></tr>`).join('') || '<tr><td class="muted">no jobs yet</td></tr>'}</tbody></table>`;
+  const opts = live.map((w) => `<option value="${esc(w.id)}" ${w.id === wMsgTo ? 'selected' : ''}>${esc(w.name)}</option>`).join('');
+  if ($('wMsgTo').innerHTML !== opts) $('wMsgTo').innerHTML = opts;
+  if (!wMsgTo && live[0]) wMsgTo = live[0].id;
+  const msgs = d.messages.filter((m) => !wMsgTo || m.worker === wMsgTo).slice(-60);
+  const atBottom = $('wMsgs').scrollHeight - $('wMsgs').scrollTop - $('wMsgs').clientHeight < 40;
+  const html = msgs.map((m) => `<div class="w-msg from-${esc(m.from)}"><div class="meta"><span>${esc({ 'worker-agent': '🤖 worker agent', worker: '💻 worker', chief: '🧹 Chief', human: '🧑 you', hq: '🏢 HQ' }[m.from] || m.from)}${m.kind !== 'chat' ? ` · ${esc(m.kind)}` : ''}</span><span>${ago(m.ts)}</span></div>${md(m.text)}${m.data?.file ? `<div class="small muted">patch: <code>${esc(m.data.file)}</code> (${m.data.lines} lines) — the Chief reviews it</div>` : ''}</div>`).join('') || '<p class="muted small">No messages yet. The Chief talks to workers here when something looks wrong.</p>';
+  if ($('wMsgs').dataset.h !== html) { $('wMsgs').innerHTML = html; $('wMsgs').dataset.h = html; if (atBottom) $('wMsgs').scrollTop = $('wMsgs').scrollHeight; }
+}
+async function wSend(kind, text = '') {
+  if (!wMsgTo) return toast('No worker selected');
+  const r = await post(`/api/workers/${wMsgTo}/message`, { text, kind });
+  toast(r.ok ? (kind === 'diag' ? 'Asked for diagnostics — the answer appears here' : kind === 'update' ? 'Asked to update when idle' : 'Sent') : r.data.error || 'failed');
+  loadWorkers();
+}
+
 function show() {
   current = route(location.hash);
+  $('view-workers').hidden = current.view !== 'workers';
+  if (current.view === 'workers') { renderWorkers(); loadWorkers(); }
   for (const v of ['overview', 'chief', 'factory']) $(`view-${v}`).hidden = current.view !== v || (v === 'chief' && !!current.directive);
   $('view-directive').hidden = !(current.view === 'chief' && current.directive);
   renderRail();
@@ -268,6 +318,7 @@ document.addEventListener('keydown', (e) => {
   if (n >= 1 && n <= 9 && projects[n - 1]) location.hash = `#/f/${projects[n - 1].slug}`;
   if (e.key === '0') location.hash = '#/overview';
   if (e.key === 'c') location.hash = '#/chief';
+  if (e.key === 'w') location.hash = '#/workers';
 });
 const sendChief = async () => {
   const text = $('chiefInput').value.trim(); if (!text) return;
@@ -307,6 +358,32 @@ $('dBody').addEventListener('submit', async (e) => {
   toast(r.ok ? 'Logged and sent to the Chief' : r.data.error || 'failed'); loadDirs(); loadChief();
 });
 
+$('wMsgTo').addEventListener('change', (e) => { wMsgTo = e.target.value; renderWorkers(); });
+$('wMsgForm').addEventListener('submit', async (e) => { e.preventDefault(); const t = $('wMsgText').value.trim(); if (!t) return; $('wMsgText').value = ''; await wSend('chat', t); });
+$('wDiag').addEventListener('click', () => wSend('diag'));
+$('wUpdate').addEventListener('click', () => wSend('update'));
+$('wList').addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.wtalk) { wMsgTo = b.dataset.wtalk; renderWorkers(); $('wMsgText').focus(); }
+  if (b.dataset.wdiag) { wMsgTo = b.dataset.wdiag; await wSend('diag'); }
+  if (b.dataset.wrevoke) { if (!confirm('Revoke this worker? It is disconnected at once; its running jobs go back to the factories. It needs a new pairing key to come back.')) return; const r = await post(`/api/workers/${b.dataset.wrevoke}/revoke`); toast(r.ok ? 'Revoked' : r.data.error || 'failed'); loadWorkers(); }
+});
+const pdlg = $('pairDialog');
+$('wAdd').addEventListener('click', () => { $('pairForm').reset(); $('pairOut').hidden = true; $('pairGo').hidden = false; pdlg.showModal(); });
+$('pairClose').addEventListener('click', () => pdlg.close());
+$('pairForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = new FormData(e.target).get('name');
+  const r = await post('/api/workers/pair', { name });
+  if (!r.ok) return toast(r.data.error || 'failed');
+  const url = location.origin;
+  $('pairKey').value = r.data.code;
+  $('pairCmd').textContent = `git clone <your agent-factory repo> agent-factory && cd agent-factory\n./af worker --hq ${url} --key ${r.data.code}${name ? ` --name "${name}"` : ''}`;
+  $('pairNote').textContent = /^https:/.test(url) ? 'Behind Cloudflare Access or another login? Add its service-token headers on the worker page (or --header "Name: value").' : '⚠ This HQ is opened over plain http — for a worker outside your network, use the https address of your reverse proxy instead.';
+  $('pairOut').hidden = false; $('pairGo').hidden = true; $('pairKey').select();
+  loadWorkers();
+});
+
 const dlg = $('newDialog');
 let logTimer = null;
 const openNew = () => { $('newForm').reset(); $('newLog').hidden = true; $('newSubmit').disabled = false; dlg.showModal(); };
@@ -341,7 +418,8 @@ function notifyReport(c) {
   if (Notification.permission === 'granted') new Notification('🧹 Chief report', { body: String(r.text).split('\n')[0].slice(0, 180), tag: 'chief-report' });
 }
 document.addEventListener('click', () => { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });
-loadProjects(); loadChief(); loadDirs(); loadHost();
+loadProjects(); loadChief(); loadDirs(); loadHost(); loadWorkers();
+setInterval(() => { if (current.view === 'workers') loadWorkers(); else if (Date.now() % 15000 < 2000) loadWorkers(); }, 2000);
 setInterval(loadProjects, 5000);
 setInterval(loadChief, 60000);
 setInterval(() => { if (current.view === 'chief' || chiefData?.working) loadChief(); else if (Date.now() % 30000 < 5000) loadChief(); }, 2000);

@@ -10,12 +10,30 @@
 #   ./af shell           a shell inside the HQ container
 #   ./af install         put `af` on your PATH (~/.local/bin/af → this script)
 #   ./af migrate <slug> <unit> [--when-idle <tree>]   move a systemd-run console into its container (auto-rollback)
+#   ./af worker          on ANOTHER machine (Mac/Linux): lend its CPU to an HQ → page on http://127.0.0.1:4400
 set -euo pipefail
 SELF=$(readlink -f "${BASH_SOURCE[0]}")
 REPO=$(dirname "$SELF")
 cd "$REPO"
 # Inside an agent-factory container `af` is the node CLI (never re-enter docker from here).
 if [ -n "${AF_CONTAINER:-}" ]; then exec node "$REPO/bin/af" "$@"; fi
+# 🤝 Worker mode — lend THIS machine's CPU to an HQ elsewhere (macOS or Linux; needs Node 22+, git, Docker). Runs on the host,
+# not in a container. Exit code 75 = it updated itself from the HQ → start again.
+if [ "${1:-}" = worker ]; then
+  shift
+  command -v node >/dev/null || { echo "✖ Node.js 22+ is needed for the worker (macOS: brew install node)" >&2; exit 1; }
+  [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ] || { echo "✖ Node.js 22+ is needed (you have $(node --version))" >&2; exit 1; }
+  command -v git >/dev/null || { echo "✖ git is needed" >&2; exit 1; }
+  command -v docker >/dev/null || echo "⚠ Docker CLI not found — install Docker Desktop or OrbStack; the worker waits for it" >&2
+  keep=(); a=("$@"); i=0
+  while [ $i -lt ${#a[@]} ]; do case "${a[$i]}" in --port) keep+=(--port "${a[$((i+1))]:-}"); i=$((i+2));; --no-ui) keep+=(--no-ui); i=$((i+1));; *) i=$((i+1));; esac; done
+  while :; do
+    rc=0; node "$REPO/worker/worker.mjs" "$@" || rc=$?
+    [ "$rc" = 75 ] || exit "$rc"
+    set -- ${keep[@]+"${keep[@]}"} # never pair twice after an update; keep --port / --no-ui
+    echo "↻ restarting the worker on the updated code…"
+  done
+fi
 
 die() { echo "✖ $*" >&2; exit 1; }
 command -v docker >/dev/null || die "Docker is not installed — https://docs.docker.com/engine/install/"
@@ -80,7 +98,7 @@ case "$cmd" in
   migrate)
     shift; exec "$REPO/hq/migrate-systemd.sh" "$@" ;;
   help|-h|--help)
-    sed -n '2,12p' "$SELF" | sed 's/^# \{0,1\}//'
+    sed -n '2,13p' "$SELF" | sed 's/^# \{0,1\}//'
     hq_up && { echo; in_hq node "$REPO/bin/af" help | sed -n '3,40p'; } || echo "(HQ not running — ./af up)"
     ;;
   *)
