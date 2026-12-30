@@ -20,20 +20,26 @@ const factory = process.env.AF_FACTORY || project;
 const AF_HOME = process.env.AF_HOME || path.join(os.homedir(), '.agent-factory');
 const HQ = process.env.AF_HQ_URL || `http://127.0.0.1:${process.env.AF_HQ_PORT || 4300}`;
 const say = (t) => console.log(t);
-const back = (why) => { say(`↩ ${why}`); process.exit(LOCAL); };
-if (!step || !/^[a-z][a-z0-9-]*$/.test(step)) back('usage: remote-run.mjs <step> [project]');
-if (process.env.AF_REMOTE === '0') back('remote workers are off here (AF_REMOTE=0)');
+let reported = false;
+/** Hand the step back (make ci runs it here) — and tell the HQ why, so it can see demand the worker pool did not serve. */
+const back = async (why) => {
+  say(`↩ ${why}`);
+  if (!reported && key && step) { reported = true; try { await fetch(HQ + '/api/workers/local', { method: 'POST', headers: H, body: JSON.stringify({ factory, tree: path.basename(tree), step, reason: why }), signal: AbortSignal.timeout(1500) }); } catch {} }
+  process.exit(LOCAL);
+};
+if (!step || !/^[a-z][a-z0-9-]*$/.test(step)) { say('↩ usage: remote-run.mjs <step> [project]'); process.exit(LOCAL); }
+if (process.env.AF_REMOTE === '0') { say('↩ remote workers are off here (AF_REMOTE=0)'); process.exit(LOCAL); }
 
-let key; try { key = fs.readFileSync(path.join(AF_HOME, 'workers', 'submit.key'), 'utf8').trim(); } catch { back('no HQ worker pool on this host'); }
-const H = { 'content-type': 'application/json', 'x-factory-ui': '1', 'x-af-submit-key': key };
+var key; try { key = fs.readFileSync(path.join(AF_HOME, 'workers', 'submit.key'), 'utf8').trim(); } catch { say('↩ no HQ worker pool on this host'); process.exit(LOCAL); }
+var H = { 'content-type': 'application/json', 'x-factory-ui': '1', 'x-af-submit-key': key };
 const get = async (p, ms = 8000) => { const r = await fetch(HQ + p, { headers: H, signal: AbortSignal.timeout(ms) }); return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) }; };
 const post = async (p, b, ms = 15_000) => { const r = await fetch(HQ + p, { method: 'POST', headers: H, body: JSON.stringify(b || {}), signal: AbortSignal.timeout(ms) }); return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) }; };
 const git = (args, env = {}) => execFileSync('git', args, { cwd: tree, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 }).toString().trim();
 
 async function main() {
   // 1) anyone free? (cheap — no snapshot when nobody can take it)
-  try { const a = await get('/api/workers/available', 3000); if (!a.ok || !a.j.free) back(a.ok ? `no remote worker free (${a.j.online || 0} online)` : `HQ said ${a.status}`); }
-  catch { back('HQ not reachable'); }
+  try { const a = await get('/api/workers/available', 3000); if (!a.ok || !a.j.free) return back(a.ok ? `no remote worker free (${a.j.online || 0} online)` : `HQ said ${a.status}`); }
+  catch { return back('HQ not reachable'); }
 
   // 2) snapshot: a commit of the working tree as it is, made with a throwaway index
   const id = `${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`;
@@ -51,7 +57,7 @@ async function main() {
     const refs = [`${sha}:${ref}`];
     try { git(['rev-parse', '-q', '--verify', 'refs/heads/main']); refs.push('+refs/heads/main:refs/heads/main'); } catch {}
     git(['push', '-q', '--no-verify', bare, ...refs]);
-  } catch (e) { back(`snapshot failed: ${String(e.stderr || e.message).trim().split('\n').pop()}`); }
+  } catch (e) { return back(`snapshot failed: ${String(e.stderr || e.message).trim().split('\n').pop()}`); }
   finally { fs.rmSync(idx, { force: true }); }
 
   // 3) the job: what to prepare on the worker (each only when its key files changed there) and the step
@@ -61,8 +67,8 @@ async function main() {
     { name: 'deps', target: 'worker-deps', keyFiles: ['composer.lock', 'package-lock.json'].filter((f) => fs.existsSync(path.join(tree, f))) },
   ];
   let sub;
-  try { sub = await post('/api/workers/jobs', { factory, project, tree: path.basename(tree), step, ref, sha, prepare }); } catch { back('HQ not reachable'); }
-  if (!sub.ok) back(`HQ refused the job: ${sub.j.error || sub.status}`);
+  try { sub = await post('/api/workers/jobs', { factory, project, tree: path.basename(tree), step, ref, sha, prepare }); } catch { return back('HQ not reachable'); }
+  if (!sub.ok) return back(`HQ refused the job: ${sub.j.error || sub.status}`);
 
   // 4) follow it: stream the worker's log; any sign of trouble → hand back (make ci runs it here)
   let offset = 0; let unreachableSince = 0; let announced = false; let done = false;
@@ -72,8 +78,8 @@ async function main() {
     await new Promise((r) => setTimeout(r, 1500));
     let s;
     try { s = await get(`/api/workers/jobs/${id}?offset=${offset}`); unreachableSince = 0; }
-    catch { unreachableSince ||= Date.now(); if (Date.now() - unreachableSince > 30_000) { await cancel(); back('HQ unreachable for 30 s'); } continue; }
-    if (s.status === 404) back('the HQ lost the job (restarted?)');
+    catch { unreachableSince ||= Date.now(); if (Date.now() - unreachableSince > 30_000) { await cancel(); return back('HQ unreachable for 30 s'); } continue; }
+    if (s.status === 404) return back('the HQ lost the job (restarted?)');
     const j = s.j;
     if (j.log) { process.stdout.write(j.log); offset = j.offset; }
     if (!announced && j.worker && j.status !== 'queued') { announced = true; say(`🤝 ${step} runs on ${j.worker}`); }
@@ -83,7 +89,7 @@ async function main() {
       if (process.env.AF_REMOTE_OUT) fs.writeFileSync(process.env.AF_REMOTE_OUT, String(j.worker || 'remote').replace(/\s+/g, '-'));
       process.exit(j.verdict === 'pass' ? 0 : 1);
     }
-    back(`${j.status} on ${j.worker || 'the pool'}${j.error ? `: ${j.error}` : ''}`);
+    return back(`${j.status} on ${j.worker || 'the pool'}${j.error ? `: ${j.error}` : ''}`);
   }
 }
 main().catch((e) => back(`remote-run error: ${e.message}`));

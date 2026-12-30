@@ -28,14 +28,14 @@ const flags = (k) => args.flatMap((a, i) => (a === k ? [args[i + 1]] : [])).filt
 const PORT = Number(flag('--port') || process.env.AF_WORKER_PORT || 4400);
 fs.mkdirSync(HOME, { recursive: true, mode: 0o700 });
 
-const DEFAULTS = { hq: '', token: '', workerId: '', name: os.hostname().replace(/\.local$/, ''), headers: {}, slots: 1, maxCpus: null,
+const DEFAULTS = { hq: '', token: '', workerId: '', name: os.hostname().replace(/\.local$/, ''), headers: {}, slots: 1, slotsMode: 'auto', maxSlots: Math.max(1, Math.floor(os.cpus().length / 2)), maxCpus: null,
   lend: { ci: true, agents: false }, policy: { onlyOnPower: MAC, onlyWhenIdle: false, idleMin: 5 }, autoUpdate: true, agent: { enabled: false, model: 'sonnet' }, paused: false };
 let cfg = (() => { try { const c = JSON.parse(fs.readFileSync(CFG, 'utf8')); return { ...DEFAULTS, ...c, lend: { ...DEFAULTS.lend, ...c.lend }, policy: { ...DEFAULTS.policy, ...c.policy }, agent: { ...DEFAULTS.agent, ...c.agent } }; } catch { return { ...DEFAULTS }; } })();
 const saveCfg = () => { const t = `${CFG}.tmp`; fs.writeFileSync(t, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 }); fs.renameSync(t, CFG); };
 
 const S = { // live state for the local page
   conn: { ok: false, error: cfg.token ? 'connecting…' : 'not paired', lastOk: 0 }, hqVersion: '', issues: [], info: {}, blocked: '',
-  running: new Map(), recent: [], log: [], msgSince: Number(cfg.msgSince) || 0, agentBusy: false, seen: new Set(), wantUpdate: false, updateNote: '', stopping: false,
+  hqSlots: 1, capMode: '', running: new Map(), recent: [], log: [], msgSince: Number(cfg.msgSince) || 0, agentBusy: false, seen: new Set(), wantUpdate: false, updateNote: '', stopping: false,
 };
 const note = (text, kind = 'info') => { S.log.push({ ts: Date.now(), kind, text }); S.log = S.log.slice(-200); console.log(`${new Date().toISOString().slice(11, 19)} ${text}`); };
 const run = (cmd, a, o = {}) => new Promise((resolve) => execFile(cmd, a, { timeout: o.timeout || 30_000, maxBuffer: 16 << 20, cwd: o.cwd, env: o.env || process.env }, (e, out, err) => resolve({ ok: !e, out: String(out || '').trim(), err: String(err || e?.message || '').trim(), code: e?.code ?? 0 })));
@@ -65,14 +65,24 @@ async function power() {
   if (MAC) return parsePmset((await run('pmset', ['-g', 'batt'])).out);
   try { const d = '/sys/class/power_supply'; return linuxPower(fs.readdirSync(d).map((n) => ({ type: fs.readFileSync(path.join(d, n, 'type'), 'utf8').trim(), online: (() => { try { return fs.readFileSync(path.join(d, n, 'online'), 'utf8'); } catch { return '0'; } })() }))); } catch { return 'ac'; }
 }
+/** Free memory % — on macOS from vm_stat (free + inactive + speculative; os.freemem() counts the file cache as used). */
+async function memFreePct() {
+  if (!MAC) { try { const m = Object.fromEntries(fs.readFileSync('/proc/meminfo', 'utf8').split('\n').map((l) => l.split(/:\s+/)).filter((x) => x[1]).map(([k, v]) => [k, parseInt(v, 10)])); return Math.round((m.MemAvailable / m.MemTotal) * 100); } catch { return Math.round((os.freemem() / os.totalmem()) * 100); } }
+  const out = (await run('vm_stat', [])).out;
+  const page = Number((out.match(/page size of (\d+)/) || [])[1]) || 16384;
+  const n = (k) => Number((out.match(new RegExp(`${k}:\\s+(\\d+)`)) || [])[1]) || 0;
+  return Math.round(((n('Pages free') + n('Pages inactive') + n('Pages speculative')) * page / os.totalmem()) * 100);
+}
+/** How many jobs at once right now: the HQ's value in auto mode (inside the human's ceiling), else the human's fixed number. */
+const slotsNow = () => (cfg.slotsMode === 'auto' ? Math.max(1, Math.min(cfg.maxSlots, S.hqSlots || 1)) : cfg.slots);
 async function idleMin() { return MAC ? parseIoregIdle((await run('ioreg', ['-c', 'IOHIDSystem', '-d', '4'])).out) : null; }
 let versionCache = '';
 async function version() { const r = await run('git', ['-C', REPO, 'rev-parse', 'HEAD']); versionCache = r.ok ? r.out : ''; return versionCache; }
 async function info() {
-  const [d, p, idle, v] = await Promise.all([docker(), power(), idleMin(), version()]);
+  const [d, p, idle, v, mem] = await Promise.all([docker(), power(), idleMin(), version(), memFreePct()]);
   let disk = null; try { const s = fs.statfsSync(HOME); disk = Math.round((s.bavail * s.bsize) / 1e9); } catch {}
   const i = { hostname: os.hostname(), os: process.platform, arch: process.arch, cpus: os.cpus().length, memGB: Math.round(os.totalmem() / 1e9), load1: Math.round(os.loadavg()[0] * 10) / 10, diskFreeGB: disk,
-    power: p, userIdleMin: idle == null ? null : Math.round(idle * 10) / 10, version: v, node: process.version, slots: cfg.slots, maxCpus: cfg.maxCpus, paused: cfg.paused, autoUpdate: cfg.autoUpdate,
+    power: p, userIdleMin: idle == null ? null : Math.round(idle * 10) / 10, version: v, node: process.version, slots: slotsNow(), slotsMode: cfg.slotsMode, maxSlots: cfg.slotsMode === 'auto' ? cfg.maxSlots : cfg.slots, memFreePct: mem, maxCpus: cfg.maxCpus, paused: cfg.paused, autoUpdate: cfg.autoUpdate,
     agent: cfg.agent.enabled, lend: cfg.lend, docker: d, policy: cfg.policy };
   i.blocked = S.stopping ? 'shutting down' : blockedReason({ ...i, paused: cfg.paused });
   S.info = i; S.blocked = i.blocked;
@@ -89,6 +99,8 @@ async function heartbeat() {
     if (i.blocked && S.running.size) for (const r of S.running.values()) abort(r, `this machine stopped lending: ${i.blocked}`, true);
     const res = await hq('/worker/api/heartbeat', { info: i, running: runningList(), msgSince: S.msgSince });
     S.conn = { ok: true, error: '', lastOk: Date.now() }; S.hqVersion = res.hqVersion; S.issues = res.issues || [];
+    if (res.slots && res.slots !== S.hqSlots && cfg.slotsMode === 'auto') note(`📈 the HQ sets ${Math.min(res.slots, cfg.maxSlots)} job(s) at once (${res.capMode || 'auto'}; your ceiling ${cfg.maxSlots})`);
+    if (res.slots) S.hqSlots = res.slots; S.capMode = res.capMode || '';
     if (res.name && res.name !== cfg.name) { cfg.name = res.name; saveCfg(); }
     for (const id of res.cancel || []) { const r = S.running.get(id); if (r) abort(r, 'the HQ cancelled it (the factory stopped waiting or it was reassigned)'); }
     for (const m of res.messages || []) { S.msgSince = Math.max(S.msgSince, m.ts); if (S.seen.has(m.id)) continue; S.seen.add(m.id); onMessage(m); }
@@ -99,7 +111,7 @@ async function heartbeat() {
 async function pollLoop() {
   for (;;) {
     if (S.stopping) return;
-    if (!cfg.token || S.blocked || S.running.size >= cfg.slots || S.wantUpdate || !S.conn.ok) { await sleep(2000); continue; }
+    if (!cfg.token || S.blocked || S.running.size >= slotsNow() || S.wantUpdate || !S.conn.ok) { await sleep(2000); continue; }
     try {
       const res = await hq('/worker/api/next', { info: S.info, running: runningList(), waitMs: 25_000 }, 40_000);
       S.conn = { ok: true, error: '', lastOk: Date.now() };
@@ -255,7 +267,7 @@ async function diagnostics() {
   const fails = S.recent.filter((x) => x.exitCode).slice(0, 3);
   return [
     `WORKER ${cfg.name} · ${i.os} ${i.arch} · ${i.cpus} CPUs · ${i.memGB} GB · load ${i.load1} · disk free ${i.diskFreeGB} GB · power ${i.power} · idle ${i.userIdleMin ?? '?'} min`,
-    `blocked: ${i.blocked || 'no'} · paused ${cfg.paused} · slots ${cfg.slots} · maxCpus ${cfg.maxCpus || 'all'} · policy ${JSON.stringify(cfg.policy)} · autoUpdate ${cfg.autoUpdate} · agent ${cfg.agent.enabled}`,
+    `blocked: ${i.blocked || 'no'} · paused ${cfg.paused} · slots ${slotsNow()} (${cfg.slotsMode}${cfg.slotsMode === 'auto' ? `, HQ ${S.hqSlots} ${S.capMode}, ceiling ${cfg.maxSlots}` : ''}) · mem free ${i.memFreePct}% · maxCpus ${cfg.maxCpus || 'all'} · policy ${JSON.stringify(cfg.policy)} · autoUpdate ${cfg.autoUpdate} · agent ${cfg.agent.enabled}`,
     `docker: ${i.docker?.ok ? i.docker.version : `✖ ${i.docker?.error}`} · context ${dctx.out.trim() || '?'} · ${gitv.out} · node ${process.version} · worker code ${String(i.version).slice(0, 8)}${st.out ? ' (local changes!)' : ''} · HQ ${String(S.hqVersion).slice(0, 8)}`,
     `connection: ${S.conn.ok ? 'ok' : `✖ ${S.conn.error}`} · running ${S.running.size} · work dir ${prune.out.split('\t')[0] || '?'}`,
     `images:\n${imgs.out.split('\n').filter((l) => /af-runner|-app:dev/.test(l)).join('\n') || '(none of ours yet)'}`,
@@ -344,14 +356,16 @@ const server = http.createServer(async (req, res) => {
       const { token, ...safe } = cfg;
       return json(res, 200, { paired: !!token, cfg: { ...safe, hq: safe.hq.replace(/\/\/[^@/]+@/, '//•••@'), headers: Object.fromEntries(Object.keys(safe.headers || {}).map((k) => [k, '•••'])) }, conn: S.conn, info: S.info, blocked: S.blocked, hqVersion: S.hqVersion, issues: S.issues,
         running: [...S.running.values()].map((r) => ({ id: r.job.id, factory: r.job.factory, tree: r.job.tree, step: r.job.step, phase: r.phase, since: r.started, tail: r.buf.split('\n').filter(Boolean).slice(-4) })),
-        recent: S.recent, log: S.log.slice(-80), agentBusy: S.agentBusy, updateNote: S.updateNote, repo: REPO, home: HOME });
+        recent: S.recent, log: S.log.slice(-80), agentBusy: S.agentBusy, slotsNow: slotsNow(), hqSlots: S.hqSlots, capMode: S.capMode, updateNote: S.updateNote, repo: REPO, home: HOME });
     }
     if (req.method === 'POST') {
       if (req.headers['x-af-worker-ui'] !== '1') return json(res, 403, { error: 'missing ui header' });
       const b = await body(req);
       if (url.pathname === '/api/pair') return json(res, 200, await pair(b));
       if (url.pathname === '/api/settings') {
-        if (b.slots != null) cfg.slots = Math.max(1, Math.min(8, Number(b.slots) || 1));
+        if (b.slots != null) cfg.slots = Math.max(1, Math.min(16, Number(b.slots) || 1));
+        if (b.slotsMode != null) cfg.slotsMode = b.slotsMode === 'fixed' ? 'fixed' : 'auto';
+        if (b.maxSlots != null) cfg.maxSlots = Math.max(1, Math.min(os.cpus().length, Number(b.maxSlots) || 1));
         if (b.maxCpus !== undefined) cfg.maxCpus = Number(b.maxCpus) > 0 ? Math.min(os.cpus().length, Number(b.maxCpus)) : null;
         if (b.lendCi != null) cfg.lend.ci = !!b.lendCi;
         if (b.onlyOnPower != null) cfg.policy.onlyOnPower = !!b.onlyOnPower;

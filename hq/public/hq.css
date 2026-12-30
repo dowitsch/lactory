@@ -215,3 +215,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .w-jobs { width: 100%; border-collapse: collapse; } .w-jobs td { padding: 4px 6px; border-bottom: 1px solid var(--line, #2a2f3a); vertical-align: top; }
 .pill.off { opacity: .6; }
 .dot.green { background: var(--green); } .dot.red { background: var(--red); } .dot.yellow { background: var(--amber); }
+
+.w-cap { border-top: 1px solid var(--line, #2a2f3a); padding-top: 8px; display: grid; gap: 4px; }
+.w-spark { width: 100%; height: 36px; } .w-spark path { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.s-load, .k-load { stroke: #e0a83a; color: #e0a83a; } .s-mem, .k-mem { stroke: #6a8fd8; color: #6a8fd8; } .s-busy, .k-busy { stroke: #4cbf7a; color: #4cbf7a; }

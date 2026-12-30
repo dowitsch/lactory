@@ -168,3 +168,65 @@ test('HQ store end to end: pair → submit → long poll → events → passed; 
   assert.match(msgs.at(-1).text, /pruned/); assert.equal(msgs.at(-1).project, 'workers');
   assert.ok(W.snapshot().workers[0].day.jobs >= 3);
 });
+
+// ---------- 📈 capacity loop (pure) ----------
+const { slotsOf, capacityStep, probeVerdict, offload } = L;
+const W8 = (cap = {}, info = {}) => ({ id: 'w-a', info: { slotsMode: 'auto', maxSlots: 6, cpus: 12, slots: 1, ...info }, cap });
+const smp = (now, n, o = {}) => Array.from({ length: n }, (_, k) => ({ ts: now - k * 10_000, load1: 3, memFreePct: 50, holding: 1, ...o }));
+const jb = (now, k, o = {}) => ({ id: `j${k}`, workerId: 'w-a', step: 'test', status: 'passed', endedAt: now - 1000, concurrent: 1, phases: { run: 60_000 }, ...o });
+
+test('slotsOf: fixed mode = what the human set; auto = probe > pin > tuned, capped by the ceiling', () => {
+  assert.equal(slotsOf({ info: { slots: 3 } }), 3);
+  assert.equal(slotsOf(W8({ slots: 2 })), 2);
+  assert.equal(slotsOf(W8({ slots: 2, pin: 4 })), 4);
+  assert.equal(slotsOf(W8({ slots: 2, pin: 4, probeSlots: 5 })), 5);
+  assert.equal(slotsOf(W8({ slots: 9 })), 6, 'never past the ceiling');
+  assert.equal(slotsOf(W8({})), 1);
+});
+
+test('capacityStep: ramps up when busy with headroom, holds after a change, backs off at once on trouble', () => {
+  const now = 10 * 3600_000;
+  const w = W8({ slots: 1, mode: 'ramping', changedAt: now - 6 * 60_000 });
+  const up = capacityStep({ w, samples: smp(now, 30), history: [jb(now, 1), jb(now, 2)], now });
+  assert.equal(up.slots, 2); assert.equal(up.mode, 'ramping');
+  assert.equal(capacityStep({ w: W8({ slots: 1, changedAt: now - 60_000 }), samples: smp(now, 30), history: [jb(now, 1), jb(now, 2)], now }), null, 'hold time');
+  assert.equal(capacityStep({ w, samples: smp(now, 30, { holding: 0 }), history: [jb(now, 1), jb(now, 2)], now }), null, 'idle → no ramp');
+  assert.equal(capacityStep({ w, samples: smp(now, 30), history: [jb(now, 1)], now }), null, 'too few jobs at this level');
+  const hot = capacityStep({ w: W8({ slots: 3, changedAt: now - 60_000 }), samples: smp(now, 30, { load1: 20 }), history: [], now });
+  assert.equal(hot.slots, 2); assert.match(hot.why, /load/);
+  const oom = capacityStep({ w: W8({ slots: 3, changedAt: now - 60_000 }), samples: smp(now, 30, { memFreePct: 5 }), history: [], now });
+  assert.equal(oom.slots, 2); assert.match(oom.why, /memory/);
+  assert.equal(capacityStep({ w: W8({ slots: 2, changedAt: now - 60_000 }), samples: smp(now, 30), history: [jb(now, 1, { status: 'infra' })], now }).slots, 1);
+  assert.notEqual(capacityStep({ w: W8({ slots: 2, changedAt: now - 6 * 60_000 }), samples: smp(now, 30), history: [jb(now, 1, { status: 'lost', error: 'released: worker stopped' })], now })?.mode, 'backoff', 'a graceful hand-back is no trouble');
+  assert.equal(capacityStep({ w: W8({ slots: 2, pin: 2 }), samples: smp(now, 30, { load1: 50 }), history: [], now }), null, 'pinned → hands off');
+  assert.equal(capacityStep({ w: { id: 'w-a', info: { slotsMode: 'fixed', slots: 2 }, cap: {} }, samples: [], history: [], now }), null, 'fixed → hands off');
+});
+
+test('capacityStep: finds the knee (p50 ≥ 1.5× the level below) and does not ramp past it for 2 h', () => {
+  const now = 10 * 3600_000;
+  const hist = [jb(now, 1), jb(now, 2), jb(now, 3, { concurrent: 3, phases: { run: 100_000 } }), jb(now, 4, { concurrent: 3, phases: { run: 110_000 } })];
+  const k = capacityStep({ w: W8({ slots: 3, changedAt: now - 20 * 60_000 }), samples: smp(now, 30, { holding: 3 }), history: hist, now });
+  assert.equal(k.slots, 2); assert.equal(k.knee, 3); assert.equal(k.mode, 'stable');
+  const after = W8({ slots: 2, mode: 'stable', knee: 3, kneeAt: now - 3600_000, changedAt: now - 10 * 60_000 });
+  const h2 = [jb(now, 5, { concurrent: 2 }), jb(now, 6, { concurrent: 2 })];
+  assert.equal(capacityStep({ w: after, samples: smp(now, 30, { holding: 2 }), history: h2, now }), null);
+  assert.equal(capacityStep({ w: { ...after, cap: { ...after.cap, kneeAt: now - 3 * 3600_000 } }, samples: smp(now, 30, { holding: 2 }), history: h2, now })?.slots, 3, 'knee forgotten after 2 h → try again');
+});
+
+test('probeVerdict: highest level that still adds throughput without slowdown, overload or failures', () => {
+  const Lv = (k, s, o = {}) => ({ k, runMs: Array(k).fill(s * 1000), maxLoad: 0.4, minMem: 60, failed: 0, ...o });
+  assert.equal(probeVerdict([Lv(1, 60), Lv(2, 62), Lv(3, 66), Lv(4, 110)]).recommended, 3, '4 at once: p50 1.8× → stop');
+  assert.equal(probeVerdict([Lv(1, 60), Lv(2, 62), Lv(3, 64, { maxLoad: 1.9 })]).recommended, 2);
+  assert.equal(probeVerdict([Lv(1, 60), Lv(2, 62, { failed: 1 })]).recommended, 1);
+  assert.equal(probeVerdict([Lv(1, 60), Lv(2, 62), Lv(3, 80)]).levels.at(-1).stop, null, '3× at 1.33× still adds 16 % throughput');
+  const flat = probeVerdict([Lv(1, 60), Lv(2, 115)]);
+  assert.equal(flat.recommended, 1); assert.ok(flat.levels[1].stop);
+  assert.equal(probeVerdict([]).recommended, 1);
+});
+
+test('offload: remote share per factory and why steps ran locally; probes do not count', () => {
+  const now = Date.now();
+  const o = offload([{ factory: 'foli', status: 'passed', endedAt: now }, { factory: 'foli', status: 'failed', endedAt: now }, { factory: 'foli', status: 'infra', endedAt: now }, { factory: 'foli', status: 'passed', endedAt: now, probe: 'pr-1' }],
+    [{ ts: now, factory: 'foli', reason: 'no-worker' }, { ts: now - 2 * 86400_000, factory: 'foli', reason: 'old' }], now);
+  assert.deepEqual(o.foli, { remote: 2, local: 1, reasons: { 'no-worker': 1 }, share: 67 });
+});

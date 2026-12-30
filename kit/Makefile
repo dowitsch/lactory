@@ -48,7 +48,7 @@ endif
 CI_STEPS ?= lint types test test-timeshift test-redis test-js assets smoke-built factory-selftest
 # Steps make ci may send to a remote worker (HQ → 🤝 Workers). Each falls back to running here when no worker is free, the
 # worker vanishes, or anything else goes wrong (remote-run exit 75) — CI never waits on a machine that is gone. AF_REMOTE=0: off.
-CI_REMOTE ?= lint types test test-timeshift test-redis test-js
+CI_REMOTE ?= lint types test test-affected test-timeshift test-redis test-js
 PEST_LOCK ?= scripts/pest-lock.sh
 # Host-wide: one heavy step (PHPStan / Pest) at a time across all lanes + loops (foli 2026-12-29: 2 overlapping phpstan
 # 1.3+1.0 GB, swap 4/4 GB, load 80 on 4 CPUs — every run got slower). Waiters queue on the lock (max 30 min, then run anyway).

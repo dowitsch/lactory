@@ -114,9 +114,12 @@ async function workersHqApi(req, res, url) {
     const s = workers.status(jm[1], { offset: Number(url.searchParams.get('offset')) || 0, submitter: isFactory(req) });
     return s ? json(res, 200, s) : json(res, 404, { error: 'no such job (the HQ restarted?)', verdict: 'local' });
   }
+  if (p === '/api/workers/local' && req.method === 'POST') { if (!isFactory(req)) return json(res, 403, { error: 'submit key missing' }); workers.localRun(await readBody(req)); return json(res, 200, { ok: true }); }
   if (p === '/api/workers/pair' && req.method === 'POST') { const b = await readBody(req); version++; return json(res, 200, workers.pairNew(String(b.name || '').trim())); }
-  const wm = p.match(/^\/api\/workers\/(w-[a-z0-9]+)\/(revoke|forget|message)$/);
+  const wm = p.match(/^\/api\/workers\/(w-[a-z0-9]+)\/(revoke|forget|message|capacity|probe)$/);
   if (wm && req.method === 'POST') {
+    if (wm[2] === 'capacity') { const b = await readBody(req); version++; return json(res, 200, workers.setCapacity(wm[1], { pin: b.auto ? null : b.pin, by: b.by === 'chief' ? 'chief' : 'human', why: String(b.why || '').slice(0, 300) })); }
+    if (wm[2] === 'probe') { const b = await readBody(req); version++; return json(res, 200, await workers.probe(wm[1], { factory: b.factory, steps: Array.isArray(b.steps) && b.steps.length ? b.steps.map(String).filter((x) => /^[a-z][a-z0-9-]{0,40}$/.test(x)).slice(0, 4) : undefined, max: Number(b.max) || 0, by: b.by === 'chief' ? 'chief' : 'human' })); }
     if (wm[2] === 'revoke') workers.revoke(wm[1]);
     if (wm[2] === 'forget') workers.forget(wm[1]);
     if (wm[2] === 'message') {

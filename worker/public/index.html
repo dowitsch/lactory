@@ -82,8 +82,10 @@
         <label class="toggle"><input type="checkbox" id="autoUpdate"><span>Update myself from the HQ<small>when idle — the Chief's fixes reach this worker</small></span></label>
         <label class="toggle"><input type="checkbox" id="agent"><span>Let my agent answer the Chief<small>uses Claude Code on this machine (claude login); fixes go to the HQ as patches</small></span></label>
       </div>
+      <p class="small muted" id="capNow"></p>
       <div class="grid2" style="margin-top:6px">
-        <div><label for="slots">Jobs at the same time</label><input id="slots" type="number" min="1" max="8"></div>
+        <div><label for="slotsMode">Jobs at the same time</label><select id="slotsMode" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit"><option value="auto">Auto — the HQ tunes it, up to my ceiling</option><option value="fixed">Fixed number</option></select></div>
+        <div><label for="slots" id="slotsLabel">Ceiling (most jobs at once)</label><input id="slots" type="number" min="1" max="16"></div>
         <div><label for="maxCpus">CPU cap per job (empty = all cores)</label><input id="maxCpus" type="number" min="1" step="1"></div>
       </div>
       <div class="row" style="margin-top:10px"><button type="button" id="saveBtn">Save</button><span class="small muted" id="saved"></span></div>
@@ -132,8 +134,10 @@ async function load() {
     : `<p class="muted">${st.blocked ? `Nothing runs here while: ${esc(st.blocked)}.` : 'Idle. A job arrives within seconds when a factory runs CI.'}${st.agentBusy ? ' · 🤖 the agent is answering a message' : ''}</p>`;
   if (!formFilled) {
     $('lendCi').checked = c.lend.ci; $('onlyOnPower').checked = c.policy.onlyOnPower; $('onlyWhenIdle').checked = c.policy.onlyWhenIdle; $('autoUpdate').checked = c.autoUpdate; $('agent').checked = c.agent.enabled;
-    $('slots').value = c.slots; $('maxCpus').value = c.maxCpus || ''; $('maxCpus').max = i.cpus || 64; formFilled = true;
+    $('slotsMode').value = c.slotsMode || 'auto'; $('slots').value = c.slotsMode === 'auto' ? c.maxSlots : c.slots; $('slots').max = i.cpus || 16; $('slotsLabel').textContent = c.slotsMode === 'auto' ? 'Ceiling (most jobs at once)' : 'Jobs at once';
+    $('maxCpus').value = c.maxCpus || ''; $('maxCpus').max = i.cpus || 64; formFilled = true;
   }
+  $('capNow').textContent = c.slotsMode === 'auto' ? `Now ${st.slotsNow} at once — set by the HQ (${st.capMode || 'auto'}), never more than your ceiling of ${c.maxSlots}. Free memory ${i.memFreePct ?? '?'}%.` : `Fixed: ${c.slots} at once.`;
   $('log').innerHTML = st.log.slice(-25).reverse().map((l) => `<div class="${l.kind === 'msg' ? 'msg' : ''}"><span class="muted small">${new Date(l.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> ${esc(l.full || l.text)}</div>`).join('') || '<p class="muted small">Nothing yet.</p>';
   $('recent').innerHTML = st.recent.map((j) => `<tr><td>${ago(j.ts)}</td><td>${esc(j.step)}</td><td class="muted">${esc(j.factory)}/${esc(j.tree)}</td><td>${secs(j.ms)}</td><td>${j.exitCode === 0 ? '<span class="pill ok">passed</span>' : String(j.error || '').startsWith('released') ? '<span class="pill warn">given back</span>' : `<span class="pill bad" title="${esc(j.error)}">${j.phase === 'run' ? 'failed' : `${esc(j.phase)} error`}</span>`}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No jobs yet.</td></tr>';
   $('machine').innerHTML = `${esc(i.os)} ${esc(i.arch)} · ${i.cpus} CPUs · ${i.memGB} GB RAM · load ${i.load1} · disk free ${i.diskFreeGB} GB · power ${esc(i.power || '?')}${i.userIdleMin != null ? ` · idle ${i.userIdleMin} min` : ''}<br>Docker ${i.docker?.ok ? esc(i.docker.version) : `<span class="err">✖ ${esc(i.docker?.error)}</span>`} · Node ${esc(i.node)} · worker code ${esc(String(i.version || '').slice(0, 8))}${st.hqVersion && st.hqVersion !== i.version ? ` (HQ has ${esc(st.hqVersion.slice(0, 8))})` : ''}<br><span class="muted">code: ${esc(st.repo)} · state: ${esc(st.home)}</span>`;
@@ -145,8 +149,9 @@ $('pairForm').addEventListener('submit', async (e) => {
   catch (err) { $('pairErr').textContent = err.message; } finally { $('pairBtn').disabled = false; }
 });
 $('pauseBtn').addEventListener('click', async () => { await post('/api/pause', { paused: !st.cfg.paused }); load(); });
+$('slotsMode').addEventListener('change', () => { $('slotsLabel').textContent = $('slotsMode').value === 'auto' ? 'Ceiling (most jobs at once)' : 'Jobs at once'; });
 $('saveBtn').addEventListener('click', async () => {
-  await post('/api/settings', { lendCi: $('lendCi').checked, onlyOnPower: $('onlyOnPower').checked, onlyWhenIdle: $('onlyWhenIdle').checked, autoUpdate: $('autoUpdate').checked, agent: $('agent').checked, slots: $('slots').value, maxCpus: $('maxCpus').value || 0 });
+  await post('/api/settings', { lendCi: $('lendCi').checked, onlyOnPower: $('onlyOnPower').checked, onlyWhenIdle: $('onlyWhenIdle').checked, autoUpdate: $('autoUpdate').checked, agent: $('agent').checked, slotsMode: $('slotsMode').value, ...($('slotsMode').value === 'auto' ? { maxSlots: $('slots').value } : { slots: $('slots').value }), maxCpus: $('maxCpus').value || 0 });
   $('saved').textContent = 'Saved'; setTimeout(() => { $('saved').textContent = ''; }, 2000); formFilled = false; load();
 });
 $('msgForm').addEventListener('submit', async (e) => { e.preventDefault(); const t = $('msg').value.trim(); if (!t) return; await post('/api/message', { text: t }); $('msg').value = ''; load(); });

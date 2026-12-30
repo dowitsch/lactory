@@ -9,6 +9,10 @@
 //   node hq/workers.mjs diag <w-…> [--wait 90]     ask the worker for a diagnostic report (docker, disk, caches, last errors)
 //   node hq/workers.mjs messages [<w-…>] [--n 20]  the conversation with a worker (incl. its agent's answers and proposed patches)
 //   node hq/workers.mjs update <w-…>               ask the worker to update its agent-factory code from this HQ (when idle)
+//   node hq/workers.mjs capacity [<w-…> auto|<n> ["why"]]   jobs at once: the HQ's auto tuning log, or pin n (≤ the human's ceiling) / back to auto
+//   node hq/workers.mjs probe <w-…> [--factory slug] [--steps types,test-js] [--max n] [--wait]   load test: real CI steps at 1, 2, 3 … at once
+//   node hq/workers.mjs probes                     past probes: per level p50, jobs/min, load, where it stopped, the recommendation
+//   node hq/workers.mjs offload                    per factory: steps done remotely vs locally (and why locally) in 24 h
 //
 // Patches a worker's agent proposes land in AF_HOME/workers/patches/<id>.patch: review, apply in your kit tree, verify, commit,
 // bash hq/chief-apply.sh — the workers then update themselves from the HQ (auto-update) and the issue should disappear.
@@ -31,11 +35,38 @@ async function main() {
       const i = w.info || {};
       console.log(`\n${w.online ? (w.reason ? '🟡' : '🟢') : '⚪'} ${w.name} (${w.id}) — ${w.online ? (w.reason || 'free') : `offline, last seen ${ago(w.lastSeen)}`}`);
       console.log(`   ${i.os || '?'} ${i.arch || ''} · ${i.cpus || '?'} CPUs · ${i.memGB || '?'} GB · load ${i.load1 ?? '?'} · disk free ${i.diskFreeGB ?? '?'} GB · power ${i.power || '?'} · slots ${i.slots} · docker ${i.docker?.ok ? i.docker.version : `✖ ${i.docker?.error || '?'}`} · worker ${String(i.version || '?').slice(0, 8)}${i.autoUpdate ? ' (auto-update)' : ''} · agent ${i.agent ? 'on' : 'off'} · connects 24h ${w.connects}`);
+      if (w.cap || i.slotsMode) console.log(`   📈 ${w.slots} at once · ${i.slotsMode === 'auto' ? `auto (${w.cap?.probeSlots ? 'probing' : w.cap?.pin ? `pinned ${w.cap.pin}` : w.cap?.mode || 'ramping'}) · ceiling ${i.maxSlots}${w.cap?.knee ? ` · knee ${w.cap.knee}` : ''}` : 'fixed by the human'} · mem free ${i.memFreePct ?? '?'}%${w.capLog?.[0] ? ` · last change ${ago(w.capLog[0].ts)}: ${w.capLog[0].why}` : ''}`);
       if (w.day) console.log(`   24 h: ${w.day.jobs} jobs · ✅ ${w.day.passed} ❌ ${w.day.failed} ⚙ infra ${w.day.infra} · lost ${w.day.lost} · busy ${Math.round(w.day.busyMs / 60000)} min · ${Object.entries(w.day.steps).map(([k, v]) => `${k} p50 ${v.p50}s (n ${v.n})`).join(', ')}`);
       for (const r of w.running) console.log(`   ▶ ${r.factory}/${r.tree} ${r.step} · ${r.phase || 'starting'} · ${ago(r.since)} · ${r.id}`);
     }
     if (s.active.filter((j) => j.status === 'queued').length) console.log(`\n⏳ queued: ${s.active.filter((j) => j.status === 'queued').map((j) => `${j.factory}/${j.tree} ${j.step}`).join(', ')}`);
+    for (const [f, o] of Object.entries(s.offload || {})) console.log(`\n🏭 ${f}: ${o.share}% of CI steps remote in 24 h (${o.remote} remote, ${o.local} local${Object.keys(o.reasons).length ? ` — local because: ${Object.entries(o.reasons).map(([k, v]) => `${k} ×${v}`).join(', ')}` : ''})`);
+    if (s.probing) console.log(`\n🔬 probe running: ${s.probing.id} on ${s.probing.name} — ${s.probing.log.at(-1)?.text || ''}`);
     printIssues(s.issues);
+  } else if (cmd === 'capacity') {
+    const id = args[1];
+    if (/^w-/.test(id || '') && args[2]) {
+      const v = args[2]; const why = args.slice(3).join(' ');
+      const r = await post(`/api/workers/${id}/capacity`, v === 'auto' ? { auto: true, by: by(), why } : { pin: Number(v), by: by(), why });
+      console.log(`→ ${id}: ${r.slots} at once${r.pin ? ` (pinned ${r.pin})` : ' (auto)'}`);
+    } else {
+      const s = await get('/api/workers');
+      for (const w of s.workers.filter((x) => !x.revoked && (!id || x.id === id))) {
+        console.log(`\n${w.name} (${w.id}): ${w.slots} at once · ${w.info?.slotsMode} · ceiling ${w.info?.maxSlots} · ${w.cap?.pin ? `pinned ${w.cap.pin}` : w.cap?.mode || ''}${w.cap?.knee ? ` · knee ${w.cap.knee} (${ago(w.cap.kneeAt)})` : ''}`);
+        const ld = (w.load || []).slice(-30); if (ld.length) console.log(`   load/CPU last ${Math.round((Date.now() - ld[0].ts) / 60000)} min: ${ld.map((x) => (x.load1 / (w.info?.cpus || 1)).toFixed(1)).join(' ')} · mem free min ${Math.min(...ld.map((x) => x.mem ?? 100))}% · busy ${ld.filter((x) => x.holding >= w.slots).length}/${ld.length}`);
+        for (const e of w.capLog || []) console.log(`   ${new Date(e.ts).toISOString().slice(5, 16)} ${e.from}→${e.to} ${e.mode} (${e.by}) — ${e.why}`);
+      }
+    }
+  } else if (cmd === 'probe') {
+    const id = args[1]; if (!/^w-/.test(id || '')) throw new Error('usage: probe <w-id> [--factory slug] [--steps types,test-js] [--max n] [--wait]');
+    const r = await post(`/api/workers/${id}/probe`, { factory: opt('--factory'), steps: opt('--steps') ? opt('--steps').split(',') : undefined, max: Number(opt('--max', 0)), by: by() });
+    console.log(`🔬 probe ${r.id} started — levels ${r.levels.join(', ')}. Each new level warms its workdirs first (not measured). Follow: node hq/workers.mjs status · result: node hq/workers.mjs probes (also lands in the Chief's inbox)`);
+    if (args.includes('--wait')) { for (;;) { await new Promise((ok) => setTimeout(ok, 15_000)); const s = await get('/api/workers'); if (!s.probing || s.probing.id !== r.id) { printProbe(s.probes.find((p) => p.id === r.id)); break; } console.log(`… ${s.probing.log.at(-1)?.text || ''}`); } }
+  } else if (cmd === 'probes') {
+    for (const p of (await get('/api/workers')).probes) printProbe(p);
+  } else if (cmd === 'offload') {
+    const s = await get('/api/workers');
+    for (const [f, o] of Object.entries(s.offload || {})) console.log(`${f}: ${o.share}% remote · ${o.remote} remote · ${o.local} local · ${JSON.stringify(o.reasons)}`);
   } else if (cmd === 'issues') {
     printIssues((await get('/api/workers')).issues, true);
   } else if (cmd === 'jobs') {
@@ -77,6 +108,13 @@ async function main() {
     const fs = await import('node:fs');
     console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 14).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   }
+}
+function by() { return process.env.FACTORY_AGENT === 'chief-janitor' ? 'chief' : 'human'; }
+function printProbe(p) {
+  if (!p) return;
+  console.log(`\n🔬 ${p.id} · ${p.name} · ${p.factory} ${p.steps.join('+')} · ${p.status}${p.error ? ` (${p.error})` : ''} · ${new Date(p.startedAt).toISOString().slice(5, 16)} · by ${p.by}`);
+  for (const l of p.verdict?.levels || []) console.log(`   ${String(l.k).padStart(2)} at once: p50 ${l.p50s}s · ${l.perMin} jobs/min · load ${l.maxLoad}/CPU · mem ${l.minMem ?? '?'}%${l.stop ? `  ✋ ${l.stop}` : ''}`);
+  if (p.verdict) console.log(`   → recommended ${p.verdict.recommended} at once`);
 }
 function printIssues(issues, verbose = false) {
   if (!issues.length) { console.log('\n✅ no worker issues'); return; }

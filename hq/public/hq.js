@@ -261,13 +261,25 @@ function renderWorkersRail() {
   $('workersDot').className = `dot ${bad ? 'red' : busy ? 'working' : on ? 'green' : 'idle'}`;
   $('workersRailSub').textContent = live.length ? `${on}/${live.length} online${busy ? ` · ${busy} busy` : ''}` : 'none yet';
 }
+function capBlock(w, d) {
+  const i = w.info || {}; const c = w.cap || {}; const ld = (w.load || []).slice(-60);
+  const mode = i.slotsMode !== 'auto' ? 'fixed on the machine' : d.probing?.worker === w.id ? '🔬 load test running' : c.pin ? `pinned by ${c.pinBy || '?'}` : c.mode === 'stable' ? `stable${c.knee ? ` · knee at ${c.knee}` : ''}` : c.mode || 'ramping';
+  const loads = ld.map((x) => x.load1 / (i.cpus || 1)); const mem = ld.map((x) => 100 - (x.mem ?? 100)); const busy = ld.map((x) => x.holding);
+  const pr = (d.probes || []).find((p) => p.worker === w.id && p.verdict);
+  return `<div class="w-cap">
+    <div><b>📈 ${w.slots ?? i.slots} at once</b> <span class="muted small">of max ${i.maxSlots ?? i.slots} · ${esc(mode)}${i.memFreePct != null ? ` · mem free ${i.memFreePct}%` : ''}</span></div>
+    ${ld.length > 1 ? `<svg class="w-spark" viewBox="0 0 240 36" preserveAspectRatio="none" aria-label="load per CPU, memory used, jobs running — last ${Math.round((Date.now() - ld[0].ts) / 60000)} min"><path d="${spark(mem, 240, 36, 100)}" class="s-mem"/><path d="${spark(loads, 240, 36, 1.5)}" class="s-load"/><path d="${spark(busy, 240, 36, Math.max(1, i.maxSlots || 1))}" class="s-busy"/></svg><div class="muted small"><span class="k-load">load/CPU</span> · <span class="k-mem">memory used</span> · <span class="k-busy">jobs running</span> — last ${Math.round((Date.now() - ld[0].ts) / 60000)} min</div>` : ''}
+    ${(w.capLog || []).slice(0, 3).map((e) => `<div class="muted small">${ago(e.ts)}: ${e.from} → ${e.to} (${esc(e.by)}) — ${esc(e.why)}</div>`).join('')}
+    ${pr ? `<div class="small">🔬 last load test ${ago(pr.endedAt || pr.startedAt)}: ${pr.verdict.levels.map((l) => `<span class="chip ${l.stop ? 'warn' : ''}" title="${esc(l.stop || '')}">${l.k}× ${l.p50s}s · ${l.perMin}/min</span>`).join('')} → <b>${pr.verdict.recommended}</b></div>` : ''}
+  </div>`;
+}
 const phases = (p) => Object.entries(p || {}).map(([k, v]) => `${k} ${dur(v)}`).join(' · ');
 function renderWorkers() {
   const d = wData; if (!d) return;
   const live = d.workers.filter((w) => !w.revoked);
   $('wIssues').innerHTML = d.issues.map((i) => `<div class="w-issue ${esc(i.severity)}"><b>${i.severity === 'bad' ? '🔴' : i.severity === 'warn' ? '🟡' : 'ℹ'} ${esc(i.text)}</b><span class="muted small">→ ${esc(i.hint)}</span></div>`).join('');
   const t = d.totals;
-  $('wTotals').innerHTML = live.length ? `<span class="chip">24 h: ${t.jobs} jobs</span><span class="chip ok">✅ ${t.passed} passed</span><span class="chip">❌ ${t.failed} failed</span><span class="chip ${t.handedBack ? 'warn' : ''}">↩ ${t.handedBack} handed back</span><span class="chip">⏱ ${t.busyMin} min of work done remotely</span>` : '';
+  $('wTotals').innerHTML = live.length ? `<span class="chip">24 h: ${t.jobs} jobs</span><span class="chip ok">✅ ${t.passed} passed</span><span class="chip">❌ ${t.failed} failed</span><span class="chip ${t.handedBack ? 'warn' : ''}">↩ ${t.handedBack} handed back</span><span class="chip">⏱ ${t.busyMin} min of work done remotely</span>${Object.entries(d.offload || {}).map(([f, o]) => `<span class="chip" title="local because: ${esc(Object.entries(o.reasons).map(([k, v]) => `${k} ×${v}`).join(', ') || '—')}">🏭 ${esc(f)} ${o.share}% remote</span>`).join('')}${d.probing ? `<span class="chip warn">🔬 ${esc(d.probing.log.at(-1)?.text || 'load test running')}</span>` : ''}` : '';
   $('wList').innerHTML = live.length ? live.map((w) => {
     const st = workerState(w); const i = w.info || {}; const day = w.day;
     return `<article class="w-card">
@@ -276,7 +288,8 @@ function renderWorkers() {
       ${w.running.map((r) => `<div class="w-run"><b>${esc(r.step)}</b> <span class="muted">${esc(r.factory)}/${esc(r.tree)}</span> <span class="pill">${esc(r.phase || 'starting')}</span> <span class="muted small">${dur(Date.now() - r.since)}</span>${r.tail.length ? `<pre class="w-tail">${esc(r.tail.join('\n'))}</pre>` : ''}</div>`).join('')}
       <div class="chips">${day ? `<span class="chip">24 h ${day.jobs} jobs</span><span class="chip ok">✅ ${day.passed}</span>${day.failed ? `<span class="chip">❌ ${day.failed}</span>` : ''}${day.infra ? `<span class="chip warn">⚙ ${day.infra} infra</span>` : ''}${day.lost ? `<span class="chip warn">↩ ${day.lost} lost</span>` : ''}<span class="chip">⏱ ${Math.round(day.busyMs / 60000)} min</span>${Object.entries(day.steps).map(([k, v]) => `<span class="chip" title="p50 / max of ${v.n}">${esc(k)} ${v.p50}s${d.baseline && Object.keys(d.baseline).find((b) => b.endsWith('/' + k)) ? ` <span class="muted">(host ${d.baseline[Object.keys(d.baseline).find((b) => b.endsWith('/' + k))]}s)</span>` : ''}</span>`).join('')}` : '<span class="chip">no jobs in 24 h</span>'}
         ${i.agent ? '<span class="chip">🤖 agent on</span>' : ''}${i.autoUpdate ? '<span class="chip">⬆ auto-update</span>' : ''}${d.hqVersion && i.version && i.version !== d.hqVersion ? `<span class="chip warn">code ${esc(String(i.version).slice(0, 7))} ≠ HQ ${esc(d.hqVersion.slice(0, 7))}</span>` : ''}</div>
-      <div class="actions"><button type="button" class="chip-btn" data-wtalk="${esc(w.id)}">💬 Talk</button><button type="button" class="chip-btn" data-wdiag="${esc(w.id)}">🩺 Diagnose</button><button type="button" class="chip-btn danger" data-wrevoke="${esc(w.id)}">Revoke</button></div>
+      ${capBlock(w, d)}
+      <div class="actions"><button type="button" class="chip-btn" data-wtalk="${esc(w.id)}">💬 Talk</button><button type="button" class="chip-btn" data-wdiag="${esc(w.id)}">🩺 Diagnose</button><button type="button" class="chip-btn" data-wprobe="${esc(w.id)}" ${d.probing || !w.online ? 'disabled' : ''} title="Load test: real CI steps at 1, 2, 3 … at once, finds how much this machine takes">🔬 Load test</button>${w.cap?.pin ? `<button type="button" class="chip-btn" data-wauto="${esc(w.id)}">↺ Auto</button>` : ''}<button type="button" class="chip-btn danger" data-wrevoke="${esc(w.id)}">Revoke</button></div>
     </article>`;
   }).join('') : `<div class="empty"><h2>No workers yet</h2><p>Lend CPU from your laptop or desktop: <b>＋ Add worker</b>, then run <code>./af worker</code> on that machine. Factories send their CI steps there and take them back automatically when the machine goes away.</p></div>`;
   $('wActive').innerHTML = d.active.length ? `<ul class="cards-open">${d.active.map((j) => `<li><span class="pill ${j.status === 'queued' ? '' : 'ok'}">${esc(j.status)}</span> <b>${esc(j.step)}</b> ${esc(j.factory)}/${esc(j.tree)} <span class="muted small">${esc(j.worker || '')} ${esc(j.phase || '')} · ${ago(j.since)}</span></li>`).join('')}</ul>` : '<p class="muted small">Nothing running remotely right now.</p>';
@@ -365,6 +378,8 @@ $('wUpdate').addEventListener('click', () => wSend('update'));
 $('wList').addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.wtalk) { wMsgTo = b.dataset.wtalk; renderWorkers(); $('wMsgText').focus(); }
+  if (b.dataset.wprobe) { if (!confirm('Run a load test on this worker? It runs the factory\'s real CI steps at 1, 2, 3 … at once for ~10–20 min, then sets how many jobs it takes at once.')) return; const r = await post(`/api/workers/${b.dataset.wprobe}/probe`, { by: 'human' }); toast(r.ok ? `Load test started (levels ${r.data.levels.join(', ')})` : r.data.error || 'failed'); loadWorkers(); }
+  if (b.dataset.wauto) { const r = await post(`/api/workers/${b.dataset.wauto}/capacity`, { auto: true, by: 'human' }); toast(r.ok ? 'Back to auto' : r.data.error || 'failed'); loadWorkers(); }
   if (b.dataset.wdiag) { wMsgTo = b.dataset.wdiag; await wSend('diag'); }
   if (b.dataset.wrevoke) { if (!confirm('Revoke this worker? It is disconnected at once; its running jobs go back to the factories. It needs a new pairing key to come back.')) return; const r = await post(`/api/workers/${b.dataset.wrevoke}/revoke`); toast(r.ok ? 'Revoked' : r.data.error || 'failed'); loadWorkers(); }
 });
