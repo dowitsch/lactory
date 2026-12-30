@@ -36,6 +36,9 @@ if (s) {
     if (!r) continue;
     const mine = open.filter((t) => (t.lane || 'A') === lane && ['building', 'review', 'changes'].includes(t.status));
     const idle = !r.working && r.status !== 'busy' && !(r.background || []).length;
+    // idle WITH its own card in progress (foli 2026-12-30: lane B idle 45 min on T-504 building, nothing woke it)
+    const idleMin = r.idleSince ? (now - r.idleSince) / 60000 : 0;
+    if (idle && mine.length && idleMin > 15) bad.push(`FLOW: lane ${lane} idle ${Math.round(idleMin)} min while its card ${mine[0].id} is ${mine[0].status} — wake its foreman (continue ${mine[0].id})`);
     if (idle && !mine.length && startable.length) {
       // drop the "🛤 lane B: you work ONLY in …" banner, it hid the verdict from the regex (false ⚠ 16:02 + 17:0x)
       const nx = (sh(`cd ${ROOT} && FACTORY_LANE=${lane} node factory/bin/factory.mjs next 2>&1 | grep -v '^🛤' | head -2`) || '').trim();
@@ -143,7 +146,7 @@ try {
   else if (swapUsed > 0.75) warn.push(`HOST: swap ${Math.round(swapUsed * 100)}% used (RAM free ${Math.round(memAvail * 100)}%)`);
   const load = os.loadavg()[0], cpus = os.cpus().length;
   if (load > 3 * cpus) warn.push(`HOST: load ${load.toFixed(0)} on ${cpus} CPUs (> 3×) — lanes slow each other down`);
-  const heavy = Number(sh(`pgrep -fc 'phpstan analyse|pest --parallel|playwright test'`) || 0);
+  const heavy = Number(sh(`pgrep -fc 'phpsta[n] analyse|pes[t] --parallel|playwrigh[t] test'`) || 0);
   if (heavy > 2) warn.push(`HOST: ${heavy} heavy test/analysis processes at once (phpstan/pest/playwright) — serialize them`);
 } catch { /* no /proc */ }
 if (!sh(`getent hosts api.anthropic.com`)) bad.push('host cannot resolve api.anthropic.com (DNS down → every agent fails)');

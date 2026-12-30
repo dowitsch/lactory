@@ -21,7 +21,11 @@ BLOCK=$(node -e 'import(process.argv[1]).then(({board,trainBefore})=>{const b=bo
 [ -n "$BLOCK" ] && { [ "$STATUS" = waiting ] || $CLI task move "$ID" waiting --note "Not shipped yet: cards in front of it in the train are not ready: $BLOCK" >/dev/null; echo "✖ train not ready: $BLOCK"; exit 6; }
 BR=$(echo "$TASK" | jq -r '.branch // empty'); BR=${BR:-feat/$ID}
 TITLE=$(echo "$TASK" | jq -r .title)
-log() { echo "▶ $*"; }
+# ⏱ step timings in every ship log (foli 2026-12-30: tests were 90–96 % of a 20–46 min ship — the split shows the lever)
+T0=$(date +%s); ST=""; STT=$T0; STEPS=""
+step_end() { [ -n "$ST" ] && { d=$(( $(date +%s) - STT )); STEPS="$STEPS $ST=${d}s"; echo "⏱ $ST ${d}s"; }; }
+log() { step_end; ST=$(echo "$1" | awk '{print $1}'); STT=$(date +%s); echo "▶ $*"; }
+trap 'rc=$?; step_end; echo "⏱ ship $ID total=$(( $(date +%s) - T0 ))s ·$STEPS · exit $rc"' EXIT
 back() { # card goes back to the team with the reason
   $CLI task move "$ID" changes --note "Ship failed: $1" >/dev/null
   node -e 'import("'"$DEV"'/factory/lib/store.mjs").then(({withLock,board,writeJSON,paths})=>withLock("board",()=>{const b=board();const t=b.tasks.find(x=>x.id===process.argv[1]);t.feedback.push({at:new Date().toISOString(),text:process.argv[2]});writeJSON(paths.board,b)}))' "$ID" "SHIP FAILED (console): $1" 2>/dev/null

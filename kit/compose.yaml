@@ -45,7 +45,10 @@ services:
 
   queue:
     <<: *app
-    command: ["php", "artisan", "queue:listen", "--tries=1"]
+    # --timeout=300: queue:listen EXITS when one job passes its timeout (default 60 s) — under host load slow jobs passed 60 s
+    # and the dev queue died twice (foli 2026-12-29/30). restart: never stay down silently.
+    command: ["php", "artisan", "queue:listen", "--tries=1", "--timeout=300"]
+    restart: unless-stopped
     stop_signal: SIGTERM
     healthcheck:
       test: ["CMD", "pgrep", "-f", "queue:listen"]
