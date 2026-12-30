@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Start lactory on this computer (macOS or Linux). Safe to run again: it continues or updates.
-#   bash install.sh          everything goes into ~/Lactory (AF_DIR changes it, AF_SOURCE the repo to install from)
+#   bash install.sh          everything goes into ~/LactoryHome (AF_DIR changes it, AF_SOURCE the repo to install from)
 set -euo pipefail
 main() {
-  local dir=${AF_DIR:-$HOME/Lactory} src=${AF_SOURCE:-https://github.com/dowitsch/lactory.git} port=${AF_HQ_PORT:-4300} mac='' free
+  local dir=${AF_DIR:-$HOME/LactoryHome} src=${AF_SOURCE:-https://github.com/dowitsch/lactory.git} port=${AF_HQ_PORT:-4300} mac='' free
   [ "$(uname -s)" = Darwin ] && mac=1
   say() { printf '  %s\n' "$*"; }
   stop() { printf '\n  ✖ %s\n' "$*" >&2; exit 1; }
@@ -24,7 +24,7 @@ main() {
   free=$(df -Pk "$HOME" | awk 'NR==2{print int($4/1048576)}')
   [ "$free" -ge 20 ] || say "⚠ Only $free GB of disk space is free. 20 GB is recommended."
 
-  [ ! -e "$dir/.git" ] || stop "$dir is a code checkout. Choose another folder: AF_DIR=~/MyLactory bash install.sh"
+  [ ! -e "$dir/.git" ] || stop "$dir is a code checkout. Choose another folder: AF_DIR=~/OtherFolder bash install.sh"
   mkdir -p "$dir"
   if [ -d "$dir/repo/.git" ]; then
     git -C "$dir/repo" pull -q --ff-only 2>/dev/null && say "✓ Factory is up to date" || say "⚠ Couldn't update. Continuing with the version you have."

@@ -76,7 +76,7 @@ For trying it out or building on your own Mac or Linux machine. You need Docker 
 git clone https://github.com/dowitsch/lactory && bash lactory/install.sh
 ```
 
-It installs into `~/Lactory`, opens Claude Code's own sign-in, then opens http://localhost:4300. Describe your app there.
+It installs into `~/LactoryHome`, opens Claude Code's own sign-in, then opens http://localhost:4300. Describe your app there.
 **Preview** shows a proposed change, **Live** shows what you approved; both run on `localhost` and are closed to your network.
 Work pauses while the computer sleeps. The rest of this README is about a server that runs day and night.
 
