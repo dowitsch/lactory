@@ -3,6 +3,7 @@
 import { laneState, laneCard, laneSnapOf, statusSentence, lastReportLine } from './logic.js';
 
 const plain = (t) => String(t ?? '').replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
+const upper = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const newest = (a, b) => (Date.parse(b.updated) || 0) - (Date.parse(a.updated) || 0);
 
 /** What one team does right now: { state, line, card, with }. `with` = agents it is waiting for. */
@@ -11,7 +12,7 @@ export function teamNow(s, id, now = Date.now()) {
   const busy = state === 'working' || state === 'needs';
   return {
     state, card: c && !['done', 'dropped'].includes(c.status) ? { id: c.id, title: c.title } : null,
-    line: busy ? statusSentence(s, id, now) : plain(lastReportLine(s, id)),
+    line: busy ? upper(statusSentence(s, id, now).replace(/^needs you · /, 'waiting for: ')) : plain(lastReportLine(s, id)),
     with: [...new Set((r?.background || []).map((b) => b.who).filter(Boolean))],
   };
 }

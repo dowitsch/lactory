@@ -35,6 +35,8 @@ const watching = () => ctx?.view === 'factory';
 const inView = () => ctx?.view === 'factory' || ctx?.view === 'designer';
 /** What is on the map: Edit shows your draft, Watch the factory as it is saved. */
 const shown = () => (watching() ? D.normalize(JSON.parse(base)) : draft);
+/** The tour lights the arrows between its cards; with one card, all of that card's. */
+const onTour = (e) => { const { ids } = tour.steps[tour.i]; return ids.length > 1 ? ids.includes(e.from) && ids.includes(e.to) : ids.includes(e.from) || ids.includes(e.to); };
 const onMap = ['team', 'file', 'board', 'you', 'live'];
 let loading = false; let failed = ''; let saving = false; let zoom = 0; let drag = null; let line = null; let timer = null; let lastLive = '';
 
@@ -181,8 +183,8 @@ function route(a, b, n = 0) {
 }
 function arrows(focus = null) {
   const id = tour ? null : focus || (onMap.includes(sel.kind) ? sel.id || sel.kind : null); const old = watching() && past; const pair = {};
-  const list = edges().map((e) => { const a = box(e.from); const b = box(e.to); if (!a || !b) return ''; const k = [e.from, e.to].sort().join('|'); pair[k] = (pair[k] ?? -1) + 1; const r = route(a, b, pair[k]); const hot = id && (e.from === id || e.to === id); return { hot, html: `<g class="dz-edge dz-edge--${e.kind}${old && !e.n ? ' is-unused' : ''}${id ? (hot ? ' is-hot' : ' is-dim') : ''}"><path${old && e.n ? ` style="stroke-width:${Math.min(6, 1.5 + Math.sqrt(e.n))};opacity:.95"` : ''} d="${r.d}" marker-end="url(#dz-${e.kind})"/>${hot || (old && e.n && !id) ? `<text x="${r.m[0]}" y="${r.m[1] - 6 + 17 * pair[k]}" text-anchor="middle">${esc(e.text)}</text>` : ''}</g>` }; }).filter(Boolean);
-  $('dzArrows').innerHTML = `<defs>${['talk', 'work', 'board', 'write', 'read'].map((k) => `<marker id="dz-${k}" class="dz-edge--${k}" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z"/></marker>`).join('')}</defs>${list.sort((a, b) => a.hot - b.hot).map((e) => e.html).join('')}${line ? `<path class="dz-line" d="M${line[0]} ${line[1]} L${line[2]} ${line[3]}"/>` : ''}`;
+  const list = edges().map((e) => { const a = box(e.from); const b = box(e.to); if (!a || !b) return ''; const k = [e.from, e.to].sort().join('|'); pair[k] = (pair[k] ?? -1) + 1; const r = route(a, b, pair[k]); const hot = id && (e.from === id || e.to === id); return { hot, html: `<g class="dz-edge dz-edge--${e.kind}${old && !e.n ? ' is-unused' : ''}${id ? (hot ? ' is-hot' : ' is-dim') : tour && !onTour(e) ? ' is-dim' : ''}"><path${old && e.n ? ` style="stroke-width:${Math.min(6, 1.5 + Math.sqrt(e.n))};opacity:.95"` : ''} d="${r.d}" marker-end="url(#dz-${e.kind})"/>${hot || (old && e.n && !id) ? `<text x="${r.m[0]}" y="${r.m[1] - 6 + 17 * pair[k]}" text-anchor="middle">${esc(e.text)}</text>` : ''}</g>` }; }).filter(Boolean);
+  $('dzArrows').innerHTML = `<defs>${['talk', 'work', 'board', 'write', 'read'].map((k) => `<marker id="dz-${k}" class="dz-edge--${k}" viewBox="0 0 8 8" refX="6" refY="4" markerUnits="userSpaceOnUse" markerWidth="11.2" markerHeight="11.2" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z"/></marker>`).join('')}</defs>${list.sort((a, b) => a.hot - b.hot).map((e) => e.html).join('')}${line ? `<path class="dz-line" d="M${line[0]} ${line[1]} L${line[2]} ${line[3]}"/>` : ''}`;
 }
 
 // ---------- inspector ----------

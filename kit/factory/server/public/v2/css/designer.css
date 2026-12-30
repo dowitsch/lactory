@@ -86,3 +86,4 @@
 .dz-edge.is-unused path { opacity: .16; stroke-dasharray: 2 5; }
 #dzTourText small { color: var(--ink-3); font-size: var(--t-meta); } #dzTourText span { white-space: normal; font-size: var(--t-ui); }
 @media (max-width: 1023px) { #dzTour { flex-wrap: wrap; } #dzTour > div { flex-basis: 100%; } #dzTour .btn { flex: 1; } }
+.dz-card .btn { min-height: 44px; }

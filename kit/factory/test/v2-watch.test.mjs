@@ -10,6 +10,7 @@ test('teamNow: a busy team shows its card and sentence, a free one its last repo
   const s = { board: { tasks: [{ id: 'T-2', title: 'Reminders', status: 'building' }, { id: 'T-1', title: 'Old', status: 'done' }] }, gates: [], lanes: { A: { stage: 'build', stageTask: 'T-2' } }, runner: { status: 'busy', working: true, background: [{ who: 'code-reviewer' }, { who: 'code-reviewer' }], pending: [] }, product: { status: 'idle', pending: [] }, timeline: [{ ts: 1, type: 'turn', lane: 'product', text: '**Two cards** are ready' }] };
   const a = teamNow(s, 'foreman'); assert.equal(a.state, 'working'); assert.deepEqual(a.card, { id: 'T-2', title: 'Reminders' }); assert.match(a.line, /T-2 Reminders/); assert.deepEqual(a.with, ['code-reviewer']);
   const p = teamNow(s, 'product'); assert.deepEqual([p.state, p.card], ['idle', null]); assert.match(p.line, /Two cards/); assert.ok(!p.line.includes('**'));
+  const n = teamNow({ ...s, gates: [{ id: 'g1', status: 'open', task: 'T-2', lane: 'foreman', title: 'Which login?' }] }, 'foreman'); assert.equal(n.state, 'needs'); assert.ok(!/^needs you/i.test(n.line), n.line); // the card already says so
   s.lanes.A.stageTask = 'T-1'; assert.equal(teamNow(s, 'foreman').card, null); // a finished card is not "now"
 });
 
