@@ -109,6 +109,20 @@ const commands = {
           console.log(`${d.id} → delivered to the UX team (no preview, no ship). End your turn.`);
           break;
         }
+        // A branch that conflicts with main is a sure ship-fail (foli 2026-12-30: 6 ship-fails in 3 h, all merge conflicts in one
+        // area three lanes worked in). Cars riding in a train (after=) are checked by the ship itself; standalone cards must merge cleanly.
+        if (status === 'waiting' && !process.env.AF_SKIP_CONFLICT_CHECK) {
+          const t0 = findTask(board(), id);
+          const br = t0.branch || `feat/${t0.id}`;
+          if (!t0.after && !t0.uxOrder) {
+            try { execFileSync('git', ['merge-tree', '--write-tree', '--name-only', 'main', br], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) {
+              if (e.status === 1) {
+                const files = String(e.stdout || '').split('\n').slice(1).filter((x) => x && !/^(Auto-merging|CONFLICT)/.test(x)).slice(0, 8);
+                die(`${br} conflicts with main in: ${files.join(' ') || '(git merge-tree main ' + br + ')'} — rebase onto main, resolve, make ci, then move it to waiting (it would fail at ship)`);
+              }
+            }
+          }
+        }
         const full = status === 'waiting' && fullSend() && !findTask(board(), id).manualApprove;
         if (full) status = 'approved'; // 🚀 FULL SEND: nobody reviews — finished = approved = ships now
         const lane = process.env.FACTORY_LANE || 'A';
