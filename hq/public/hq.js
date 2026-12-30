@@ -8,7 +8,9 @@ let current = route(location.hash);
 let chiefData = null;
 let dirData = null;
 let hostData = null;
-let pending = null; // optimistic human message until the server echoes it
+let pending = null;
+let feedKey = '';
+let stickBottom = true; // true while the reader is at the bottom of the chat // optimistic human message until the server echoes it
 let frameSlug = null;
 
 const toast = (t) => { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 3500); };
@@ -106,7 +108,7 @@ function runHtml(r) {
     : texts.map((t) => `<div class="msg"><div class="meta"><span>Chief</span><span>${ago(t.ts)}</span></div>${md(t.text)}</div>`).join('');
   const running = !r.end;
   return `<div class="run ${running ? 'running' : ''}"><div class="run-head"><span>${head}</span><span class="muted">${running ? '<span class="dot working"></span> ' : ''}${stats} · ${ago(r.ts)}</span></div>
-    ${r.tools.length ? (running ? `<div class="tools-live">${r.tools.length > 3 ? `<div class="tool muted">… ${r.tools.length - 3} earlier steps</div>` : ''}${lastTools}</div>` : `<details class="tools"><summary>${r.tools.length} steps</summary>${tools}</details>`) : ''}
+    ${r.tools.length ? (running ? `<div class="tools-live">${r.tools.length > 3 ? `<div class="tool muted">… ${r.tools.length - 3} earlier steps</div>` : ''}${lastTools}</div>` : `<details class="tools" data-k="${esc(r.msgId || r.ts)}"><summary>${r.tools.length} steps</summary>${tools}</details>`) : ''}
     ${body}${running ? '<div class="typing" aria-label="Chief is working"><span></span><span></span><span></span></div>' : ''}</div>`;
 }
 function renderChief() {
@@ -118,7 +120,14 @@ function renderChief() {
   $('chiefStop').disabled = !c.working && !c.queued;
   $('chiefNew').disabled = !!c.working;
   const feed = $('feed');
-  const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
+  // Redraw only when something changed (new event, run phase/tool, your pending message, or the minute for "x min ago").
+  // A redraw every 2 s reset open <details> and moved the text under the reader (the human, 2026-12-30: "it jumps around").
+  const lastEv = c.events.at(-1);
+  const key = [c.events.length, lastEv?.ts, c.live?.phase, c.live?.tools, pending?.ts, Math.floor(Date.now() / 60000)].join('|');
+  if (key === feedKey && feed.childElementCount) { renderSide(); return; }
+  feedKey = key;
+  const prevTop = feed.scrollTop;
+  const open = new Set([...feed.querySelectorAll('details[open][data-k]')].map((d) => d.dataset.k));
   const items = chatItems(c.events, c.live);
   if (pending && !items.some((i) => i.kind === 'human' && i.text === pending.text && i.ts >= pending.ts - 5000)) items.push({ kind: 'human', ts: pending.ts, text: pending.text, state: 'pending' });
   else pending = null;
@@ -130,7 +139,8 @@ function renderChief() {
     if (it.kind === 'report') return `<div class="msg report"><div class="meta"><span>Chief report${it.reason === 'hourly' ? ' · hourly' : ''}${it.cost ? ` · $${Number(it.cost).toFixed(2)}` : ''}</span><span>${ago(it.ts)}</span></div>${md(it.text)}</div>`;
     return `<div class="sys ${esc(it.sub)}">${esc(it.text)} <span class="muted">· ${ago(it.ts)}</span></div>`;
   }).join('') || '<p class="muted">No runs yet. The Chief checks every factory once an hour — or press “Run check now”.</p>';
-  if (atBottom) feed.scrollTop = feed.scrollHeight;
+  for (const d of feed.querySelectorAll('details[data-k]')) if (open.has(d.dataset.k)) d.open = true;
+  feed.scrollTop = stickBottom ? feed.scrollHeight : prevTop; // follow new messages only while you are at the bottom
   renderSide();
 }
 
@@ -262,13 +272,14 @@ document.addEventListener('keydown', (e) => {
 const sendChief = async () => {
   const text = $('chiefInput').value.trim(); if (!text) return;
   pending = { text, ts: Date.now() }; $('chiefInput').value = ''; $('chiefSend').disabled = true;
-  renderChief(); $('feed').scrollTop = $('feed').scrollHeight;
+  stickBottom = true; renderChief(); $('feed').scrollTop = $('feed').scrollHeight;
   const r = await post('/api/chief/prompt', { text });
   $('chiefSend').disabled = false;
   if (!r.ok) { pending = null; $('chiefInput').value = text; renderChief(); return toast(r.data.error || 'not sent'); }
   toast(r.data.queued ? 'Queued — the Chief finishes its current run first' : 'Sent — the Chief is on it');
   loadChief();
 };
+$('feed').addEventListener('scroll', () => { const f = $('feed'); stickBottom = f.scrollHeight - f.scrollTop - f.clientHeight < 40; }, { passive: true });
 $('chiefForm').addEventListener('submit', (e) => { e.preventDefault(); sendChief(); });
 $('chiefInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChief(); } });
 $('chiefRun').addEventListener('click', async () => { await post('/api/chief/run'); toast(chiefData?.working ? 'Queued: hourly check after the current run' : 'Chief is checking every factory'); loadChief(); });

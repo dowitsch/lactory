@@ -194,3 +194,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 [hidden] { display: none !important; }
 .nav-item .sub2 { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .rail-dir span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* one fixed-height line: the live bar ticks every second and must never push the chat up/down */
+.live-bar { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; height: 44px; flex: none; }
+.live-bar > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.feed { overflow-anchor: auto; }
