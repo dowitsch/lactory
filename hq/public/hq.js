@@ -265,7 +265,7 @@ function capBlock(w, d) {
   const i = w.info || {}; const c = w.cap || {}; const ld = (w.load || []).slice(-60);
   const mode = i.slotsMode !== 'auto' ? 'fixed on the machine' : d.probing?.worker === w.id ? '🔬 load test running' : c.pin ? `pinned by ${c.pinBy || '?'}` : c.mode === 'stable' ? `stable${c.knee ? ` · knee at ${c.knee}` : ''}` : c.mode || 'ramping';
   const loads = ld.map((x) => x.load1 / (i.cpus || 1)); const mem = ld.map((x) => 100 - (x.mem ?? 100)); const busy = ld.map((x) => x.holding);
-  const pr = (d.probes || []).find((p) => p.worker === w.id && p.verdict);
+  const pr = (d.probes || []).find((p) => p.worker === w.id && p.status === 'done');
   return `<div class="w-cap">
     <div><b>📈 ${w.slots ?? i.slots} at once</b> <span class="muted small">of max ${i.maxSlots ?? i.slots} · ${esc(mode)}${i.memFreePct != null ? ` · mem free ${i.memFreePct}%` : ''}</span></div>
     ${ld.length > 1 ? `<svg class="w-spark" viewBox="0 0 240 36" preserveAspectRatio="none" aria-label="load per CPU, memory used, jobs running — last ${Math.round((Date.now() - ld[0].ts) / 60000)} min"><path d="${spark(mem, 240, 36, 100)}" class="s-mem"/><path d="${spark(loads, 240, 36, 1.5)}" class="s-load"/><path d="${spark(busy, 240, 36, Math.max(1, i.maxSlots || 1))}" class="s-busy"/></svg><div class="muted small"><span class="k-load">load/CPU</span> · <span class="k-mem">memory used</span> · <span class="k-busy">jobs running</span> — last ${Math.round((Date.now() - ld[0].ts) / 60000)} min</div>` : ''}
