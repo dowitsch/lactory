@@ -22,6 +22,7 @@ import { linkifyIds } from './links.js';
 import { initPalette, togglePalette, refreshPalette } from './palette.js';
 import { initVoice, voiceOnState } from './voice.js';
 import { initViewport } from './viewport.js';
+import { initSimple, renderSimple, simpleOn } from './simple.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -175,9 +176,10 @@ function render(next) {
   const s = ctx.S;
   renderBanners(ctx);
   if (!s) return;
+  ctx.simple = simpleOn(s);
   if (!ctx.booted) {
     document.body.classList.remove('is-loading');
-    if (!ctx.laneFromHash) ctx.lane = defaultLane(s, { stored: ctx.lane });
+    if (!ctx.laneFromHash) ctx.lane = defaultLane(s, { stored: simpleOn(s) && visibleLanes(s).includes('product') ? 'product' : ctx.lane });
     writeHash();
   }
   if (ctx.view === 'lane' && !visibleLanes(s).includes(ctx.lane) && !ctx.laneFromHash) ctx.lane = 'foreman';
@@ -190,6 +192,8 @@ function render(next) {
   $('settingsView').hidden = ctx.view !== 'settings';
   $('floorView').hidden = ctx.view !== 'floor';
   safe(syncFloor, ctx); // pauses the scene when hidden, resizes it on show
+  safe(renderSimple, ctx);
+  $('laneView').dataset.lane = ctx.lane;
   safe(renderRail, ctx);
   safe(renderTopbar, ctx);
   safe(renderSignals, ctx);
@@ -242,6 +246,7 @@ initArchPanel(ctx);
 initPulse(ctx);
 initJanitor(ctx);
 initSettings(ctx);
+initSimple(ctx);
 initFloor(ctx);
 initPalette(ctx);
 // ⌘K / Ctrl+K toggles the palette (never on top of another open sheet)

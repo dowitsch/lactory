@@ -1234,3 +1234,18 @@ a.lane-row { color: var(--ink); text-decoration: none; }
 .ap__err { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .ap__retry { min-height: var(--touch); }
 .ap__skel { display: flex; flex-direction: column; }
+
+/* ---------- simple view (simple.js): Chat · Board · Preview · Live ---------- */
+body:not(.is-simple) .simple-only, .is-simple [data-adv] { display: none; }
+.is-simple { --rail: 88px; }
+.is-simple .rail__item { width: 76px; height: 58px; grid-auto-rows: min-content; align-content: center; gap: 3px; }
+.is-simple .rail__tip { position: static; transform: none; padding: 0; border: 0; background: none; box-shadow: none; opacity: 1; color: inherit; font-weight: 550; }
+.is-simple .rail__tip small { display: none; }
+.is-simple .rail__item[aria-current="page"]::before { left: -6px; }
+.is-simple .rail__count { right: 14px; }
+.rail__item[aria-disabled="true"], .tab[aria-disabled="true"] { opacity: .45; cursor: default; }
+@media (max-width: 1023px) { .is-simple .tabs { grid-template-columns: repeat(5, 1fr); } }
+.first-change { margin: 16px 0; padding: 20px; border: 1px solid var(--line-strong); border-radius: var(--r-card); background: var(--raised); display: grid; gap: 10px; justify-items: start; max-width: 560px; }
+.first-change[hidden], .lane:not([data-lane="product"]) .first-change { display: none; }
+.first-change h2, .first-change p { margin: 0; }
+.first-change p { color: var(--ink-2); } .first-change .first-change__k { font-size: var(--t-meta); font-weight: 600; }

@@ -21,12 +21,14 @@ import { contextRoute, CONTEXT_NOTE } from './context.mjs';
 import { janitorStats, recordHealth } from '../lib/janitor-stats.mjs';
 import { staticTarget } from './static.mjs';
 import { project, prompt, fill } from '../lib/project.mjs';
+import { firstChange } from '../lib/first-change.mjs';
 
 const PORT = Number(process.env.FACTORY_PORT || project.consolePort);
 const BIND = (process.env.FACTORY_BIND || '0.0.0.0').split(',');
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ROOT_DIR_TEAM = process.env.FACTORY_ROOT || project.dirs.team; // the team's tree (PROJECT_HOME/app)
+const LOCAL = !!process.env.AF_LOCAL; // installed on someone's own computer (install.sh / macOS)
 const ACTIVITY_MAX = 120;
 const TIMELINE_MAX = 300;
 const WINDOW_MIN = 60;
@@ -584,7 +586,8 @@ function snapshot() {
     stageTask: top.stageTask,
     lanes,
     cycle: s.cycle || 0,
-    project: { slug: project.slug, title: project.title, hqUrl: project.hqUrl, appUrl: project.appUrl, prodUrl: project.prodUrl },
+    project: { slug: project.slug, title: project.title, hqUrl: project.hqUrl, appUrl: project.appUrl, prodUrl: project.prodUrl, local: LOCAL },
+    firstChange: suggestedChange(),
     autonomy: cfg.autonomy,
     contextWindow: cfg.contextWindow || 200000,
     agents: Object.values(agents),
@@ -633,6 +636,17 @@ function closeGate(id, verdict, note) {
     appendEvent({ type: 'gate', agent: 'you', action: verdict, gate: g.id, task: g.task, detail: g.question + (note ? ` — ${note}` : '') });
     return g;
   });
+}
+
+// ---------- the suggested first change of a new local app ----------
+const suggestedChange = () => firstChange({ local: LOCAL, runner: !!runner, tasks: board().tasks, title: project.title });
+/** Puts it on the board through the CLI (one place that numbers cards). Synchronous, so a double click finds a non-empty board. */
+function addFirstChange() {
+  const c = suggestedChange();
+  if (!c) return { error: 'the board already has cards' };
+  execFileSync(process.execPath, [path.join(ROOT_DIR, 'factory/bin/factory.mjs'), 'task', 'add', c.title, '--size', 'S', '--why', c.why], { cwd: ROOT_DIR, env: { ...process.env, FACTORY_ROOT: ROOT_DIR_TEAM } });
+  dirty = true;
+  return { ok: true };
 }
 
 // ---------- kanban actions from the UI ----------
@@ -802,6 +816,7 @@ async function api(req, res, url) {
   if (url.pathname === '/api/janitor') { if (!janitor) return json(res, 409, { error: 'janitor disabled' }); jan.lastRun = 0; wakeJanitor('human asked for a check-up'); return json(res, 200, { ok: true }); }
   if (url.pathname === '/api/stop') { laneRunner(b.lane).stop(); return json(res, 200, { ok: true }); }
   if (url.pathname === '/api/new-session') { laneRunner(b.lane).newSession(); return json(res, 200, { ok: true }); }
+  if (url.pathname === '/api/first-change') { const r = addFirstChange(); return json(res, r.error ? 409 : 200, r); }
   if (url.pathname === '/api/task') { const r = kanban(b); return json(res, r.error ? 400 : 200, r); }
   return json(res, 404, { error: 'unknown' });
 }

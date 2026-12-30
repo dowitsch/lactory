@@ -2,6 +2,7 @@
 import { esc, laneSnap, LANE_INFO, clock } from '../../js/model.js';
 import { LANE_NAME, laneState, laneWord, laneLine, visibleLanes, unread, fullSendState, boardBadge, titleText } from './logic.js';
 import { icon } from './icons.js';
+import { railLanes } from './simple-logic.js';
 
 const $ = (id) => document.getElementById(id);
 const STATE_WORD = { needs: 'needs you', working: 'working', idle: 'idle', offline: 'offline' };
@@ -29,17 +30,18 @@ export function hydrateIcons(root = document) {
 let railSig = '';
 export function renderRail(ctx) {
   const s = ctx.S;
-  const lanes = visibleLanes(s);
+  const lanes = railLanes(visibleLanes(s), ctx.simple, (l) => l === ctx.lane && ctx.view === 'lane' || laneState(s, l) === 'needs');
+  const name = (l) => (ctx.simple && l === 'product' ? 'Chat' : LANE_NAME[l]);
   const rows = lanes.map((l) => [l, laneState(s, l), l !== ctx.lane && unread(s, l, ctx.readMap)]);
   const count = ctx.openItems().length;
-  const sig = JSON.stringify([rows, ctx.lane, ctx.view, count, !!ctx.portraitSVG]);
+  const sig = JSON.stringify([rows, ctx.lane, ctx.view, count, !!ctx.portraitSVG, ctx.simple]);
   if (sig === railSig) return;
   railSig = sig;
   $('railLanes').innerHTML = rows.map(([l, st, un]) => {
     const cur = ctx.view === 'lane' && l === ctx.lane;
     return `<li><button type="button" class="rail__item" data-lane="${esc(l)}"${cur ? ' aria-current="page"' : ''}
-      aria-label="${esc(LANE_NAME[l])} — ${STATE_WORD[st]}${un ? ', new reply' : ''}">${avatar(ctx, l, { state: st })}
-      <span class="rail__tip" aria-hidden="true">${esc(LANE_NAME[l])}<small>${STATE_WORD[st]}</small></span></button></li>`;
+      aria-label="${esc(name(l))} — ${STATE_WORD[st]}${un ? ', new reply' : ''}">${avatar(ctx, l, { state: st })}
+      <span class="rail__tip" aria-hidden="true">${esc(name(l))}<small>${STATE_WORD[st]}</small></span></button></li>`;
   }).join('');
   const inbox = $('railInbox');
   if (ctx.view === 'inbox') inbox.setAttribute('aria-current', 'page'); else inbox.removeAttribute('aria-current');
@@ -186,7 +188,7 @@ export function initShell(ctx) {
   $('moreTab').addEventListener('click', () => {
     if (typeof more.showModal !== 'function') { more.setAttribute('open', ''); return; }
     if (!more.open) more.showModal();
-    (more.querySelector('[data-go="janitor"]'))?.focus();
+    [...more.querySelectorAll('.more-row')].find((b) => b.offsetParent)?.focus();
   });
   more.addEventListener('click', (e) => {
     if (e.target === more || e.target.closest('[data-close]')) { more.close(); return; }

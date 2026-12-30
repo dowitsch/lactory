@@ -43,14 +43,16 @@
         <span class="rail__tip" aria-hidden="true">Inbox</span>
       </button>
       <button type="button" class="rail__item rail__fs" id="fsChip" data-go="settings" hidden><span class="rail__glyph" aria-hidden="true">🚀</span><span class="rail__tip" aria-hidden="true">Full send is on<small>every finished card ships</small></span></button>
-      <div class="rail__sep" role="presentation"></div>
+      <div class="rail__sep" role="presentation" data-adv></div>
       <ul class="rail__lanes" id="railLanes" aria-label="Lanes"></ul>
-      <div class="rail__spacer"></div>
+      <a class="rail__item simple-only" id="railPreview" target="_blank" rel="noopener"><span class="rail__icon" data-icon="eye"></span><span class="rail__tip">Preview</span></a>
+      <a class="rail__item simple-only" id="railLive" target="_blank" rel="noopener"><span class="rail__icon" data-icon="globe"></span><span class="rail__tip">Live</span></a>
+      <div class="rail__spacer" id="railSpacer"></div>
       <button type="button" class="rail__item" id="railBoard" data-go="board" aria-label="Board"><span class="rail__icon" data-icon="board"></span><span class="rail__count" id="railBoardCount" hidden></span><span class="rail__tip" aria-hidden="true">Board</span></button>
-      <button type="button" class="rail__item" id="railPulse" data-go="pulse" aria-label="Pulse"><span class="rail__icon" data-icon="pulse"></span><span class="rail__tip" aria-hidden="true">Pulse</span></button>
-      <button type="button" class="rail__item" id="railJanitor" data-go="janitor" aria-label="Janitor"><span class="rail__icon" data-icon="broom"></span><span class="rail__tip" aria-hidden="true">Janitor</span></button>
+      <button type="button" class="rail__item" id="railPulse" data-adv data-go="pulse" aria-label="Pulse"><span class="rail__icon" data-icon="pulse"></span><span class="rail__tip" aria-hidden="true">Pulse</span></button>
+      <button type="button" class="rail__item" id="railJanitor" data-adv data-go="janitor" aria-label="Janitor"><span class="rail__icon" data-icon="broom"></span><span class="rail__tip" aria-hidden="true">Janitor</span></button>
       <button type="button" class="rail__item" id="railFloor" data-go="floor" aria-label="Floor"><span class="rail__icon" data-icon="grid"></span><span class="rail__tip" aria-hidden="true">Floor</span></button>
-      <button type="button" class="rail__item" id="railPalette" aria-label="Commands (⌘K)" aria-keyshortcuts="Meta+K Control+K" aria-haspopup="dialog" aria-controls="palette"><span class="rail__icon" data-icon="search"></span><span class="rail__tip" aria-hidden="true">Commands<small>⌘K</small></span></button>
+      <button type="button" class="rail__item" id="railPalette" data-adv aria-label="Commands (⌘K)" aria-keyshortcuts="Meta+K Control+K" aria-haspopup="dialog" aria-controls="palette"><span class="rail__icon" data-icon="search"></span><span class="rail__tip" aria-hidden="true">Commands<small>⌘K</small></span></button>
       <button type="button" class="rail__item" id="railSettings" data-go="settings" aria-label="Settings"><span class="rail__icon" data-icon="settings"></span><span class="rail__tip" aria-hidden="true">Settings</span></button>
     </nav>
 
@@ -90,6 +92,7 @@
               <div class="skel skel--msg"></div><div class="skel skel--msg skel--me"></div><div class="skel skel--msg skel--long"></div>
             </div>
             <ol class="timeline" id="timeline" aria-label="Conversation"></ol>
+            <div class="first-change" hidden></div>
             <div class="actions" id="laneNeeds" aria-label="Needs you"></div>
           </div>
         </div>
@@ -136,6 +139,7 @@
         </header>
         <div class="seg" id="boardSeg" role="tablist" aria-label="Board column"></div>
         <div class="scroller board__scroll" id="boardScroll">
+          <div class="first-change" hidden></div>
           <div class="cols" id="boardCols"></div>
         </div>
       </section>
@@ -213,7 +217,9 @@
     <nav class="tabs" id="tabs" aria-label="Sections">
       <button type="button" class="tab" data-go="chat" aria-current="page"><span data-icon="chat"></span><span>Chat</span></button>
       <button type="button" class="tab" id="boardTab" data-go="board"><span class="tab__ico"><span data-icon="board"></span><span class="tab__count" id="tabBoardCount" hidden></span></span><span>Board</span></button>
-      <button type="button" class="tab" data-go="pulse"><span data-icon="pulse"></span><span>Pulse</span></button>
+      <a class="tab simple-only" id="tabPreview" target="_blank" rel="noopener"><span data-icon="eye"></span><span>Preview</span></a>
+      <a class="tab simple-only" id="tabLive" target="_blank" rel="noopener"><span data-icon="globe"></span><span>Live</span></a>
+      <button type="button" class="tab" data-go="pulse" data-adv><span data-icon="pulse"></span><span>Pulse</span></button>
       <button type="button" class="tab" id="moreTab" aria-haspopup="dialog" aria-controls="moreSheet"><span data-icon="more"></span><span>More</span></button>
     </nav>
   </div>
@@ -226,10 +232,10 @@
   <dialog class="sheet" id="moreSheet" aria-labelledby="moreSheetTitle">
     <div class="sheet__head"><h2 id="moreSheetTitle">More</h2><button type="button" class="icon-btn" data-close aria-label="Close"><span data-icon="x"></span></button></div>
     <ul class="lane-list">
-      <li><button type="button" class="lane-row more-row" data-go="janitor"><span class="more-row__icon" data-icon="broom"></span><span><span class="lane-row__name">Janitor</span><span class="lane-row__line">Health, tunings, incidents, agents, changes</span></span></button></li>
+      <li data-adv><button type="button" class="lane-row more-row" data-go="janitor"><span class="more-row__icon" data-icon="broom"></span><span><span class="lane-row__name">Janitor</span><span class="lane-row__line">Health, tunings, incidents, agents, changes</span></span></button></li>
       <li><button type="button" class="lane-row more-row" data-go="floor"><span class="more-row__icon" data-icon="grid"></span><span><span class="lane-row__name">Floor</span><span class="lane-row__line">Pixel factory scene</span></span></button></li>
       <li><button type="button" class="lane-row more-row" data-go="settings"><span class="more-row__icon" data-icon="settings"></span><span><span class="lane-row__name">Settings</span><span class="lane-row__line">Full send, notifications, usage</span></span></button></li>
-      <li><button type="button" class="lane-row more-row" data-palette aria-haspopup="dialog" aria-controls="palette"><span class="more-row__icon" data-icon="search"></span><span><span class="lane-row__name">Commands</span><span class="lane-row__line">Go to, cards, switches</span></span></button></li>
+      <li data-adv><button type="button" class="lane-row more-row" data-palette aria-haspopup="dialog" aria-controls="palette"><span class="more-row__icon" data-icon="search"></span><span><span class="lane-row__name">Commands</span><span class="lane-row__line">Go to, cards, switches</span></span></button></li>
     </ul>
   </dialog>
 
