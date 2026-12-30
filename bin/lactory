@@ -36,8 +36,8 @@ const targets = () => (opt.all ? load().projects.filter(runs) : [need(pos[0])]);
 const commands = {
   async new() {
     const name = pos.join(' ').trim();
-    if (!name) die('usage: lactory new "My App" [--pitch "what it does"] [--prod-url https://app.example.com] [--prod-ssh user@host] [--preview-domain preview.example.com] [--proxy-network caddy] [--host <name>] [--language English]');
-    await create({ name, title: opt.title || name, pitch: opt.pitch, prodUrl: opt.prodUrl, prodSsh: opt.prodSsh, previewDomain: opt.previewDomain, proxyNetwork: opt.proxyNetwork, hostName: opt.host, language: opt.language });
+    if (!name) die('usage: lactory new "My App" [--pitch "what it does"] [--design standard|mini|<saved>] [--prod-url https://app.example.com] [--prod-ssh user@host] [--preview-domain preview.example.com] [--proxy-network caddy] [--host <name>] [--language English]');
+    await create({ name, title: opt.title || name, pitch: opt.pitch, design: opt.design, prodUrl: opt.prodUrl, prodSsh: opt.prodSsh, previewDomain: opt.previewDomain, proxyNetwork: opt.proxyNetwork, hostName: opt.host, language: opt.language });
   },
 
   link() {

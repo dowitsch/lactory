@@ -1,0 +1,266 @@
+{
+ "version": 1,
+ "name": "Mini",
+ "description": "Small and light on your Claude plan: one builder with two engineers and a reviewer.",
+ "teams": [
+  {
+   "id": "product",
+   "name": "Product",
+   "job": "",
+   "members": [
+    {
+     "agent": "requirements-engineer",
+     "step": "Spec"
+    }
+   ],
+   "steps": [
+    "Spec"
+   ],
+   "triggers": []
+  },
+  {
+   "id": "foreman",
+   "name": "Builder",
+   "job": "Keep cards small. Plan yourself in a few lines, no separate spec or plan document.",
+   "leader": {
+    "model": "sonnet"
+   },
+   "members": [
+    {
+     "agent": "laravel-engineer",
+     "step": "Build"
+    },
+    {
+     "agent": "vue-engineer",
+     "step": "Build"
+    },
+    {
+     "agent": "code-reviewer",
+     "step": "Review"
+    }
+   ],
+   "steps": [
+    "Build",
+    "Review"
+   ],
+   "triggers": []
+  },
+  {
+   "id": "foreman-b",
+   "name": "Second builder",
+   "enabled": false,
+   "job": "",
+   "members": [
+    {
+     "agent": "laravel-engineer",
+     "step": "Build"
+    },
+    {
+     "agent": "vue-engineer",
+     "step": "Build"
+    },
+    {
+     "agent": "code-reviewer",
+     "step": "Review"
+    }
+   ],
+   "steps": [
+    "Build",
+    "Review"
+   ],
+   "triggers": []
+  },
+  {
+   "id": "quick",
+   "name": "Quick dev",
+   "job": "",
+   "leader": {
+    "model": "sonnet"
+   },
+   "members": [],
+   "triggers": []
+  },
+  {
+   "id": "ux",
+   "name": "UX",
+   "enabled": false,
+   "job": "",
+   "members": [],
+   "triggers": []
+  },
+  {
+   "id": "janitor",
+   "name": "Janitor",
+   "job": "",
+   "leader": {
+    "model": "sonnet"
+   },
+   "members": [],
+   "triggers": []
+  },
+  {
+   "id": "bob",
+   "name": "Support (Bob)",
+   "enabled": false,
+   "job": "",
+   "members": [],
+   "triggers": []
+  }
+ ],
+ "files": [
+  {
+   "id": "vision",
+   "path": "factory/vision.md",
+   "about": "what the app is for and how it should feel",
+   "write": [
+    "product",
+    "foreman",
+    "janitor"
+   ],
+   "read": "*"
+  },
+  {
+   "id": "learnings",
+   "path": "factory/learnings.md",
+   "about": "rules the factory learned",
+   "write": "*",
+   "read": "*"
+  },
+  {
+   "id": "janitor-notes",
+   "path": "factory/state/janitor-notes.md",
+   "about": "the Janitor's memory",
+   "write": [
+    "janitor"
+   ],
+   "read": "*"
+  }
+ ],
+ "links": [
+  {
+   "from": "product",
+   "to": "foreman",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "foreman",
+   "to": "janitor",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "foreman",
+   "to": "product",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "quick",
+   "to": "janitor",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "janitor",
+   "to": "foreman",
+   "rights": [
+    "talk",
+    "work",
+    "return"
+   ]
+  },
+  {
+   "from": "janitor",
+   "to": "product",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "janitor",
+   "to": "quick",
+   "rights": [
+    "talk",
+    "work"
+   ]
+  }
+ ],
+ "board": {
+  "add": [
+   "product",
+   "foreman",
+   "quick"
+  ],
+  "take": [
+   "foreman"
+  ],
+  "return": [
+   "foreman"
+  ],
+  "approve": [
+   "quick"
+  ]
+ },
+ "checks": {
+  "tests": true,
+  "briefs": true,
+  "format": true,
+  "custom": []
+ },
+ "mcp": {},
+ "layout": {
+  "you": [
+   40,
+   260
+  ],
+  "product": [
+   260,
+   60
+  ],
+  "quick": [
+   260,
+   470
+  ],
+  "board": [
+   590,
+   60
+  ],
+  "foreman": [
+   880,
+   60
+  ],
+  "foreman-b": [
+   1200,
+   60
+  ],
+  "ux": [
+   880,
+   470
+  ],
+  "janitor": [
+   590,
+   470
+  ],
+  "bob": [
+   260,
+   300
+  ],
+  "vision": [
+   590,
+   330
+  ],
+  "learnings": [
+   1200,
+   420
+  ],
+  "janitor-notes": [
+   590,
+   700
+  ]
+ }
+}

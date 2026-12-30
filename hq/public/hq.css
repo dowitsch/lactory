@@ -230,3 +230,11 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) { .steps .now span { animation: none; } }
 button.f-item { width: 100%; text-align: left; background: none; border: 0; cursor: pointer; font: inherit; color: inherit; }
 dialog summary { cursor: pointer; color: var(--muted); }
+
+/* which factory builds the app */
+.designs { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
+.designs legend { padding: 0; margin-bottom: 6px; }
+.designs .design { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 10px 12px; border: 1px solid var(--line, #2a2f3a); border-radius: 8px; cursor: pointer; }
+.designs .design:has(input:checked) { border-color: currentColor; }
+.designs input { width: auto; margin: 3px 0 0; }
+.designs small { display: block; opacity: .75; font-weight: 400; }

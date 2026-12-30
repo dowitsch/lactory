@@ -10,6 +10,8 @@ import {
 } from '../lib/store.mjs';
 import * as bobStore from '../lib/bob.mjs';
 import { project, previewUrl, chiefInbox } from '../lib/project.mjs';
+import { activeDesign } from '../lib/design-store.mjs';
+import { boardRight, linkRight, customTeams, BUILTIN } from '../lib/design.mjs';
 
 const [cmd, sub, ...rest] = process.argv.slice(2);
 const args = [sub, ...rest].filter((a) => a !== undefined);
@@ -28,6 +30,10 @@ function flags(list) {
 }
 
 const agent = process.env.FACTORY_AGENT || 'foreman';
+// 🧩 rights from the factory design: only for sessions the console started, and only once a design was saved
+const ROLE = process.env.FACTORY_ROLE || '';
+const ACTIVE = ROLE ? activeDesign() : { custom: false };
+const mayBoard = (right, what) => { if (ACTIVE.custom && !boardRight(ACTIVE.design, ROLE, right)) die(`the factory design doesn't let ${ROLE} ${what}`); };
 const die = (msg) => { console.error(`✖ ${msg}`); process.exit(1); };
 // 🛤 thrown inside the board lock (finally releases it), reported by the top-level catch below
 const laneTaken = (id, task) => { throw Object.assign(new Error(`🛤 ${id} is lane ${task.lane}'s card (${task.status}) — not yours. Leave it and run: node factory/bin/factory.mjs next`), { laneTaken: true }); };
@@ -86,6 +92,7 @@ const commands = {
     const { pos, opt } = flags(rest);
     switch (sub) {
       case 'add': {
+        mayBoard('add', 'add cards');
         const title = pos.join(' ');
         if (!title) die('usage: task add "title" [--size S|M|L] [--why "..."] [--status backlog] [--spec-file path] [--top] [--bob B-n]');
         if (opt.bob !== undefined && !bobStore.TICKET_ID.test(String(opt.bob).toUpperCase())) die('--bob needs a ticket id like B-7');
@@ -96,6 +103,9 @@ const commands = {
       case 'move': {
         let [id, status] = pos;
         if (!STATUSES.includes(status)) die(`status must be one of: ${STATUSES.join(', ')}`);
+        if (status === 'approved') mayBoard('approve', 'approve cards');
+        else if (status === 'changes') { if (ACTIVE.custom && !['return', 'take'].some((r) => boardRight(ACTIVE.design, ROLE, r))) mayBoard('return', 'send cards back'); } else mayBoard('take', 'move cards');
+        const bounce = status === 'changes' && opt.note && !/^foreman/.test(agent) && ACTIVE.custom; // sent back by another team: the note is the feedback the builder works through
         // 🎨 manualApprove cards (the UX release candidate) always wait for the human's Approve, even under full send
         // 🎨 UX orders never ship on their own: finished = delivered to the UX branch (the UX lead merges it next round)
         if (status === 'waiting' && findTask(board(), id).uxOrder) {
@@ -127,7 +137,7 @@ const commands = {
         const full = status === 'waiting' && fullSend() && !findTask(board(), id).manualApprove;
         if (full) status = 'approved'; // 🚀 FULL SEND: nobody reviews — finished = approved = ships now
         const lane = process.env.FACTORY_LANE || 'A';
-        const claims = ['building', 'review', 'changes'].includes(status) && /^foreman/.test(agent); // 🛤 a foreman starting/continuing a card owns it
+        const claims = ['building', 'review', 'changes'].includes(status) && (/^foreman/.test(agent) || (ROLE && !BUILTIN.includes(ROLE) && status !== 'changes')); // 🛤 a foreman starting/continuing a card owns it
         const t = saveBoard((b) => {
           const task = findTask(b, id);
           if (claims) {
@@ -140,6 +150,7 @@ const commands = {
           task.updated = now();
           if (status === 'waiting') for (const f of task.feedback || []) f.done ??= now(); // feedback addressed
           if (opt.note) task.notes.push({ at: now(), by: agent, text: opt.note });
+          if (bounce) (task.feedback ||= []).push({ at: now(), by: ROLE, text: String(opt.note) });
           return task;
         });
         appendEvent({ type: 'task', agent, action: status, task: t.id, detail: t.title });
@@ -172,7 +183,7 @@ const commands = {
         if (opt.model !== undefined && !['fable', 'opus', 'sonnet', 'none'].includes(opt.model)) die('--model must be fable|opus|sonnet|none (none = default)');
         const t = saveBoard((b) => {
           const task = findTask(b, id);
-          if (opt.branch && opt.branch !== 'none' && /^foreman/.test(agent)) { // 🛤 setting the branch = this lane owns the card
+          if (opt.branch && opt.branch !== 'none' && (/^foreman/.test(agent) || (ROLE && !BUILTIN.includes(ROLE)))) { // 🛤 setting the branch = this lane owns the card
             const lane = process.env.FACTORY_LANE || 'A';
             if (task.lane && task.lane !== lane && ['building', 'review', 'changes'].includes(task.status)) laneTaken(id, task);
             task.lane = lane;
@@ -338,11 +349,15 @@ const commands = {
 
   /** Message another agent's chat through the console: tell foreman "…" (janitor → foreman, etc.) */
   async tell() {
-    const [lane, ...words] = args;
+    const kind = args.includes('--work') ? 'work' : args.includes('--return') ? 'return' : 'talk';
+    const [lane, ...words] = args.filter((a) => a !== '--work' && a !== '--return');
     const text = words.join(' ').trim();
-    if (!['foreman', 'foreman-b', 'product', 'janitor', 'ux'].includes(lane) || !text) die('usage: tell <foreman|foreman-b|product|janitor|ux> "text"');
+    const lanes = ['foreman', 'foreman-b', 'product', 'janitor', 'ux', 'quick', ...customTeams(activeDesign().design).map((t) => t.id)];
+    if (!lanes.includes(lane) || !text) die(`usage: tell [--work|--return] <${lanes.join('|')}> "text"`);
+    if (ACTIVE.custom && !linkRight(ACTIVE.design, ROLE, lane, kind)) die(`the factory design doesn't let ${ROLE} ${{ talk: 'message', work: 'give work to', return: 'send work back to' }[kind]} ${lane}`);
+    const head = { talk: `[from ${agent}]`, work: `[WORK from ${agent}: do this]`, return: `[SENT BACK by ${agent}: fix this]` }[kind];
     const url = process.env.FACTORY_URL || `http://127.0.0.1:${process.env.FACTORY_PORT || project.consolePort}`;
-    const res = await fetch(`${url}/api/prompt`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-factory-ui': '1' }, body: JSON.stringify({ lane, text: `[from ${agent}] ${text}`, from: agent }) }).catch((e) => ({ ok: false, statusText: e.message }));
+    const res = await fetch(`${url}/api/prompt`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-factory-ui': '1' }, body: JSON.stringify({ lane, text: `${head} ${text}`, from: ROLE || agent, kind }) }).catch((e) => ({ ok: false, statusText: e.message }));
     if (!res.ok) die(`console not reachable: ${res.statusText}`);
     console.log(`→ ${lane}`);
   },

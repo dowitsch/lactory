@@ -40,10 +40,12 @@
     ],
     "PreToolUse": [
       { "matcher": "Bash|Edit|Write|NotebookEdit", "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.mjs", "timeout": 5 } ] },
+      { "matcher": "Bash|Edit|Write|NotebookEdit|Read|Grep|Glob|Agent|Task", "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/design-gate.mjs", "timeout": 5 } ] },
       { "matcher": "Agent|Task", "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/brief-gate.mjs", "timeout": 5 } ] },
       { "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/factory-event.mjs", "timeout": 5 } ] }
     ],
     "PostToolUse": [
+      { "matcher": "Bash|Edit|Write", "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/design-gate.mjs", "timeout": 5 } ] },
       { "matcher": "Edit|Write", "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/format.mjs", "timeout": 25, "async": true } ] },
       { "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/factory-event.mjs", "timeout": 5 } ] }
     ],
@@ -62,6 +64,7 @@
     "Stop": [
       { "hooks": [
         { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop-gate.mjs", "timeout": 5 },
+        { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/design-checks.mjs", "timeout": 600 },
         { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/factory-event.mjs", "timeout": 5 }
       ] }
     ],

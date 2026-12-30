@@ -6,7 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { nextWork, claimLane, trainBefore, autoApprove, autoApprovePath, fullSendState, paths, board, gates, session, config, agentRoster, writeJSON, readJSON, withLock, appendEvent, STATE, drainPath } from '../lib/store.mjs';
+import { nextWork, draining, claimLane, trainBefore, autoApprove, autoApprovePath, fullSendState, paths, board, gates, session, config, agentRoster, writeJSON, readJSON, withLock, appendEvent, STATE, drainPath } from '../lib/store.mjs';
 import { createRunner } from './runner.mjs';
 import { hqDirectives, hostLine, underPressure } from '../lib/hq-link.mjs';
 import { execFileSync, execFile } from 'node:child_process';
@@ -22,6 +22,9 @@ import { janitorStats, recordHealth } from '../lib/janitor-stats.mjs';
 import { staticTarget } from './static.mjs';
 import { project, prompt, fill } from '../lib/project.mjs';
 import { firstChange } from '../lib/first-change.mjs';
+import { activeDesign, ensureShared, mcpServers, saveDesign, undo, saveAs, savedDesign, savedDesigns, saveToLibrary, library, skills, catalog, history, revision, applying } from '../lib/design-store.mjs';
+import { isOn, team as designTeam, teamBrief, linkRight, normalize as normalizeDesign, BUILTIN } from '../lib/design.mjs';
+import { createTeams, teamsTick } from './teams.mjs';
 
 const PORT = Number(process.env.FACTORY_PORT || project.consolePort);
 const BIND = (process.env.FACTORY_BIND || '0.0.0.0').split(',');
@@ -235,22 +238,31 @@ let dirty = true;
 const PRODUCT_PROMPT = () => prompt('product');
 const onChange = () => { dirty = true; };
 const enabled = process.env.FACTORY_RUNNER === '1';
+// 🧩 The design this console runs (read once: a saved change restarts the console when everyone is idle)
+const DESIGN = activeDesign(); const D = DESIGN.design;
+if (DESIGN.custom) try { ensureShared(D); } catch (e) { console.error(`design files: ${e.message}`); }
+if (DESIGN.broken) console.error('factory/design.json is not readable: running the Standard design');
+const teamOn = (id, fallback = true) => (DESIGN.custom ? isOn(D, id, fallback) : fallback);
+const brief = (id) => (DESIGN.custom ? `\n\n${teamBrief(D, id, ROOT_DIR_TEAM)}` : '');
+/** Leader model + tools from the design for a built-in team; `own` = what config.json says. */
+const leadArgs = (id, own) => { const m = (DESIGN.custom && designTeam(D, id)?.leader.model) || own; return m && m !== 'inherit' ? ['--model', m] : []; };
+const tools = (id) => (DESIGN.custom ? { mcpServers: () => mcpServers(D, id) } : {});
 // 📘 foreman playbook: factory/foreman.md (moved out of CLAUDE.md 2026-12-25 so subagents don't load it) — re-read at every session start
 const FOREMAN_PLAYBOOK = () => { try { return fill(fs.readFileSync(path.join(ROOT_DIR_TEAM, 'factory/foreman.md'), 'utf8')); } catch { return 'Read factory/foreman.md — your foreman playbook — before anything else.'; } };
-const runner = enabled ? createRunner({ port: PORT, onChange, appendSystemPrompt: FOREMAN_PLAYBOOK }) : null;
-const product = enabled ? createRunner({ port: PORT, onChange, name: 'product', appendSystemPrompt: () => `${PRODUCT_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}`, extraArgs: config().runner?.productModel ? ['--model', config().runner.productModel] : [] }) : null;
+const runner = enabled ? createRunner({ port: PORT, onChange, appendSystemPrompt: () => FOREMAN_PLAYBOOK() + brief('foreman'), extraArgs: leadArgs('foreman'), ...tools('foreman') }) : null;
+const product = enabled && teamOn('product') ? createRunner({ port: PORT, onChange, name: 'product', appendSystemPrompt: () => `${PRODUCT_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}${brief('product')}`, extraArgs: leadArgs('product', config().runner?.productModel), ...tools('product') }) : null;
 const JANITOR_DIR = project.dirs.janitor;
 const JANITOR_PROMPT = () => prompt('janitor');
 const janitorCfg = () => ({ model: 'opus', everyMinutes: 0, enabled: true, ...(config().janitor || {}) });
-const janitor = enabled && janitorCfg().enabled ? createRunner({
-  port: PORT, onChange, name: 'janitor', appendSystemPrompt: JANITOR_PROMPT, extraArgs: ['--model', janitorCfg().model], cwd: JANITOR_DIR,
+const janitor = enabled && teamOn('janitor', !!janitorCfg().enabled) ? createRunner({
+  port: PORT, onChange, name: 'janitor', appendSystemPrompt: () => JANITOR_PROMPT() + brief('janitor'), extraArgs: leadArgs('janitor', janitorCfg().model), ...tools('janitor'), cwd: JANITOR_DIR,
   prepare: () => { if (!fs.existsSync(JANITOR_DIR)) execFileSync('git', ['-C', ROOT_DIR_TEAM, 'worktree', 'add', '-q', '--detach', JANITOR_DIR, 'main']); },
 }) : null;
 const QUICK_DIR = project.dirs.quick;
 const QUICK_PROMPT = () => prompt('quick');
-const quick = enabled ? createRunner({
-  port: PORT, onChange, name: 'quick', appendSystemPrompt: () => `${QUICK_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}`, cwd: QUICK_DIR,
-  extraArgs: config().runner?.quickModel ? ['--model', config().runner.quickModel] : [],
+const quick = enabled && teamOn('quick') ? createRunner({
+  port: PORT, onChange, name: 'quick', appendSystemPrompt: () => `${QUICK_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}${brief('quick')}`, cwd: QUICK_DIR,
+  extraArgs: leadArgs('quick', config().runner?.quickModel), ...tools('quick'),
   prepare: () => { if (!fs.existsSync(QUICK_DIR)) execFileSync('git', ['-C', ROOT_DIR_TEAM, 'worktree', 'add', '-q', '--detach', QUICK_DIR, 'main']); },
 }) : null;
 // 🛟 Bob: first-level support for the app's users (off by default). Read-only, enforced 3× (--tools/--disallowedTools, the bob-guard
@@ -269,10 +281,10 @@ const BOB_DENY = ['Edit', 'Write', 'NotebookEdit', 'Agent', 'Task', 'WebFetch', 
     'node factory/bin/factory.mjs task move', 'node factory/bin/factory.mjs task add', 'node factory/bin/factory.mjs tell', 'node factory/bin/factory.mjs gate', 'node factory/bin/factory.mjs bob reply',
   ].map((c) => `Bash(${c}:*)`)];
 const BOB_HOOKS = JSON.stringify({ permissions: { deny: BOB_DENY }, hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: `"${process.execPath}" "${path.join(ROOT_DIR, 'factory/runner/bob-guard.mjs')}"`, timeout: 5 }] }] } });
-const bob = enabled && bobCfg().enabled ? createRunner({
+const bob = enabled && teamOn('bob', !!bobCfg().enabled) ? createRunner({
   port: PORT, onChange, name: 'bob', appendSystemPrompt: BOB_PROMPT, cwd: BOB_DIR, env: { FACTORY_BOB_DIR: BOB_DIR },
   extraArgs: [
-    '--model', bobCfg().model,
+    ...leadArgs('bob', bobCfg().model),
     '--permission-mode', 'default', // overrides runner.permissionMode (bypass): no hook allow → no tool (fail closed)
     '--tools', 'Read,Grep,Glob,Bash',
     '--disallowedTools', 'Edit,Write,NotebookEdit,Agent,Task,WebFetch,WebSearch',
@@ -286,16 +298,19 @@ try { ensureToken(BOB_TOKEN_FILE); } catch (e) { console.error(`bob token: ${e.m
 // 🛤 Lane B: a second foreman in its own worktree, building an independent merge train in parallel (only under 🚀 full send).
 const LANE_B_DIR = project.dirs.laneB;
 const LANE_B_PROMPT = () => prompt('lane-b');
-const laneB = enabled && Number(config().team?.lanes || 1) >= 2 ? createRunner({
-  port: PORT, onChange, name: 'foreman-b', appendSystemPrompt: () => `${FOREMAN_PLAYBOOK()}\n\n${LANE_B_PROMPT()}`, cwd: LANE_B_DIR, env: { FACTORY_LANE: 'B' },
+const laneB = enabled && teamOn('foreman-b', Number(config().team?.lanes || 1) >= 2) ? createRunner({
+  port: PORT, onChange, name: 'foreman-b', appendSystemPrompt: () => `${FOREMAN_PLAYBOOK()}\n\n${LANE_B_PROMPT()}${brief('foreman-b')}`, extraArgs: leadArgs('foreman-b'), ...tools('foreman-b'), cwd: LANE_B_DIR, env: { FACTORY_LANE: 'B' },
   prepare: () => { if (!fs.existsSync(LANE_B_DIR)) execFileSync('git', ['-C', ROOT_DIR_TEAM, 'worktree', 'add', '-q', '--detach', LANE_B_DIR, 'main']); },
 }) : null;
 // 🎨 UX lane: chat with the human (vision) + night loop (uxTick) on ux/main in PROJECT_HOME/lane-ux.
-const ux = enabled && config().ux?.enabled !== false ? createRunner({
-  port: PORT, onChange, name: 'ux', appendSystemPrompt: () => `${UX_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}`, extraArgs: ['--model', uxCfg().model], cwd: UX_DIR, env: { FACTORY_LANE: 'UX' }, prepare: uxPrepare,
+const ux = enabled && teamOn('ux', config().ux?.enabled !== false) ? createRunner({
+  port: PORT, onChange, name: 'ux', appendSystemPrompt: () => `${UX_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}${brief('ux')}`, extraArgs: leadArgs('ux', uxCfg().model), ...tools('ux'), cwd: UX_DIR, env: { FACTORY_LANE: 'UX' }, prepare: uxPrepare,
 }) : null;
-const runners = [runner, product, janitor, quick, laneB, bob, ux].filter(Boolean);
-const laneRunner = (lane) => ({ product, janitor, quick, bob, 'foreman-b': laneB, ux }[lane] || runner);
+const teams = enabled && DESIGN.custom ? createTeams({ port: PORT, onChange, design: D, playbook: FOREMAN_PLAYBOOK, note: CONTEXT_NOTE(ROOT_DIR_TEAM), root: ROOT_DIR }) : {}; // 🧩 the human's own teams
+const runners = [runner, product, janitor, quick, laneB, bob, ux, ...Object.values(teams)].filter(Boolean);
+const BY_LANE = { foreman: teamOn('foreman') ? runner : null, product, janitor, quick, bob, 'foreman-b': laneB, ux, ...teams };
+const laneRunner = (lane) => BY_LANE[lane] || (lane && lane !== 'foreman' ? null : runner);
+const designInfo = () => ({ name: D.name, custom: DESIGN.custom, broken: !!DESIGN.broken, applying: applying.busy, error: applying.error, teams: D.teams.map((t) => ({ id: t.id, name: t.name, on: BY_LANE[t.id] !== null && !!BY_LANE[t.id], own: !BUILTIN.includes(t.id), about: t.job })) });
 
 
 // ---------- 🌙 night mode: the human is away → decide alone, keep going until the board is done ----------
@@ -410,13 +425,14 @@ function makeCiRunning(dir) {
   return best;
 }
 function teamNudge() {
-  teamNudgeLane('A', runner);
+  if (teamOn('foreman')) teamNudgeLane('A', runner);
+  for (const [id, rn] of Object.entries(teams)) if (D.board.take.includes(id)) teamNudgeLane(id, rn); // 🧩 own teams that build cards
   if (laneB && night.on) teamNudgeLane('B', laneB);
 }
 function teamNudgeLane(lane, rn) {
   if (!rn) return;
   const st = (nudgeState[lane] ||= { last: 0, key: '', repeats: 0 });
-  const who = lane === 'A' ? 'foreman' : `foreman-${lane.toLowerCase()}`;
+  const who = lane === 'A' ? 'foreman' : lane === 'B' ? 'foreman-b' : lane;
   const auto = config().team?.auto !== false;
   if (!auto && !night.on) return;
   const r = rn.snapshot();
@@ -431,7 +447,7 @@ function teamNudgeLane(lane, rn) {
   const upd = Date.parse(n.task.updated || '') || 0;
   // make ci is judged by its OWN age (< 30 min), not the card's: a 2nd/3rd CI run after a fix starts > 45 min after the last
   // board change (T-210 2026-12-24 05:36: 17.5-min re-test began 41 min after the last update → false stuck alarm).
-  const ciAge = makeCiRunning(lane === 'A' ? ROOT_DIR_TEAM : LANE_B_DIR);
+  const ciAge = makeCiRunning(lane === 'A' ? ROOT_DIR_TEAM : lane === 'B' ? LANE_B_DIR : path.join(project.home, `lane-${lane}`));
   // 60 min: with 3 lanes on 4 cores one make ci took 36+ min (T-202 2026-12-24 12:38 → false stuck alarm at the old 30-min cap).
   // While a CI runs the repeat counter resets, so the loop never stays paused after the CI ends.
   if ((n.action === 'continue' || n.action === 'fix') && ciAge && ciAge < 60 * 60_000) { st.repeats = 0; st.key = ''; return; }
@@ -612,6 +628,8 @@ function snapshot() {
     night: { on: false, since: 0 },
     fullSend: { on: night.on, since: night.since },
     readOnly: READ_ONLY,
+    teams: Object.fromEntries(Object.entries(teams).map(([id, r]) => [id, r.snapshot()])),
+    design: designInfo(),
   };
   // 🏗 architecture model (two layers) for the Floor's big picture — derived from the fields above, no extra I/O
   out.architecture = layers({ ...out, lanes, runner: run, layerCfg: cfg.layers, janitorEvery: Number(janitorCfg().everyMinutes) || 0, product: out.product, ux: out.ux && { ...ux.snapshot(), run: out.ux.run, card: out.ux.card } });
@@ -739,7 +757,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 function body(req) {
   return new Promise((resolve, reject) => {
     let data = '';
-    req.on('data', (c) => { data += c; if (data.length > 200_000) req.destroy(); });
+    req.on('data', (c) => { data += c; if (data.length > 1_000_000) req.destroy(); });
     req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
@@ -754,6 +772,23 @@ function janitorStatsCached(hours) {
   return data;
 }
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+
+// ---------- 🧩 designer ----------
+const designGet = () => { const a = activeDesign(); return { design: a.design, custom: a.custom, broken: !!a.broken, rev: revision(), agents: catalog(), library: library(), skills: skills(), saved: savedDesigns(), history: history(), applying: applying.busy, error: applying.error }; };
+async function designPost(what, b) {
+  try {
+    const wait = async (r) => { // quick in the normal case; behind a running ship it can take a while → the page keeps polling
+      dirty = true; r.done.then(() => { dirty = true; });
+      const why = await Promise.race([r.done, new Promise((ok) => setTimeout(() => ok(null), 20_000))]);
+      return why ? { error: why } : { ok: true, nothing: !!r.nothing, pending: why === null };
+    };
+    if (what === '') return await wait(saveDesign(b));
+    if (what === '/undo') return await wait(undo(b.commit));
+    if (what === '/save-as') return { ok: true, ...saveAs(b) };
+    if (what === '/library') { saveToLibrary(b.id); return { ok: true }; }
+    return { error: 'unknown' };
+  } catch (e) { return { error: String(e.message || e).split('\n')[0].slice(0, 400) }; }
+}
 
 async function api(req, res, url) {
   // Permission requests come from the local MCP helper (shared secret), not from browsers.
@@ -781,11 +816,14 @@ async function api(req, res, url) {
     if (runner) runner.prompt(`[Gate ${g.id}${g.task ? ` · ${g.task}` : ''}] "${g.question}" → ${g.status.toUpperCase()}${b.note ? `. Human note: ${b.note}` : ''}. Continue the pipeline accordingly.`, { fromHuman: false });
     return json(res, 200, { ok: true });
   }
+  if (url.pathname.startsWith('/api/design')) { const r = await designPost(url.pathname.slice(11), b); return json(res, r.error ? 400 : 200, r); }
   if (!runner) return json(res, 409, { error: 'runner is not enabled on this host' });
   if (url.pathname === '/api/prompt') {
     const text = String(b.text || '').trim();
     if (!text) return json(res, 400, { error: 'empty' });
     const lr = laneRunner(b.lane);
+    if (!lr) return json(res, 409, { error: 'this team is switched off or doesn’t exist' });
+    if (b.from && DESIGN.custom && designTeam(D, b.from) && !linkRight(D, b.from, b.lane, b.kind || 'talk')) return json(res, 403, { error: 'the factory design doesn’t allow that' });
     // 🧽 Product chat never reset: 195k avg / 367k max context, $34/h (2026-12-22). Specs + cards hold its memory →
     // a human message after ≥ 20 min idle with ≥ 120k context starts a fresh session.
     // Same for the janitor and quick chats (janitor avg 186k, quick avg 120k, 2026-12-22): their memory = notes file / git.
@@ -815,6 +853,7 @@ async function api(req, res, url) {
   }
   if (url.pathname === '/api/fullsend' || url.pathname === '/api/autoapprove' || url.pathname === '/api/night') { setNight(b.on); return json(res, 200, { ok: true, on: night.on }); }
   if (url.pathname === '/api/janitor') { if (!janitor) return json(res, 409, { error: 'janitor disabled' }); jan.lastRun = 0; wakeJanitor('human asked for a check-up'); return json(res, 200, { ok: true }); }
+  if (['/api/stop', '/api/new-session'].includes(url.pathname) && !laneRunner(b.lane)) return json(res, 409, { error: 'this team is switched off' });
   if (url.pathname === '/api/stop') { laneRunner(b.lane).stop(); return json(res, 200, { ok: true }); }
   if (url.pathname === '/api/new-session') { laneRunner(b.lane).newSession(); return json(res, 200, { ok: true }); }
   if (url.pathname === '/api/first-change') { const r = addFirstChange(); return json(res, r.error ? 409 : 200, r); }
@@ -839,6 +878,8 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (url.pathname === '/api/state') return json(res, 200, snapshot());
+    if (url.pathname === '/api/design' && req.method === 'GET') return json(res, 200, designGet());
+    if (url.pathname.startsWith('/api/design/saved/') && req.method === 'GET') { const d = savedDesign(url.pathname.slice(18)); return d ? json(res, 200, d) : json(res, 404, { error: 'no such design' }); }
     // 🗺 explainable factory (Floor deep dive): overview + per-agent depth, read-only (factory/lib/architecture.mjs)
     if (url.pathname === '/api/architecture') return json(res, 200, { ...archOverview(ROOT_DIR_TEAM, paths.events, Number(url.searchParams.get('hours')) || 24), live: snapshot().architecture });
     if (url.pathname.startsWith('/api/architecture/agent/')) { const d = archAgent(ROOT_DIR_TEAM, paths.events, decodeURIComponent(url.pathname.slice(24)), Number(url.searchParams.get('hours')) || 24); return d ? json(res, 200, d) : json(res, 404, { error: 'unknown agent' }); }
@@ -871,6 +912,7 @@ for (const host of BIND) {
 initialLoad();
 
 const watched = {};
+let teamsErr = '';
 let bobTickErr = ''; // log a failing bob tick once, not every 300 ms
 setInterval(() => {
   if (consoleStopping) return;
@@ -885,6 +927,7 @@ setInterval(() => {
   // 🖥 UX rounds are an optional loop: they wait while the host is under pressure or an HQ directive is open (2 build lanes, not 3)
   try { if (!underPressure() && !hqDirectives() && uxTick({ ux, fresh: freshThenPrompt, board: board(), ciAge: makeCiRunning(UX_DIR) })) dirty = true; } catch (e) { appendEvent({ type: 'runner', agent: 'ux', detail: `ux tick failed: ${String(e.message || e).slice(0, 120)}` }); }
   watchdog();
+  try { if (DESIGN.custom && enabled && teamsTick({ design: D, runners: BY_LANE, fresh: freshThenPrompt, paused: draining() || underPressure() })) dirty = true; } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== teamsErr) { teamsErr = m; appendEvent({ type: 'runner', agent: 'janitor', detail: `team wake-up failed: ${m}` }); } }
   try { // 🛟 deliver handoffs, report finished cards, wake Bob (cheap: plain reads unless something is pending)
     const r = bobTick({ bob, lanes: { janitor, quick, foreman: runner }, timeline, board: board(), fresh: freshThenPrompt, bobDir: BOB_DIR });
     if (r.delivered || r.woke) dirty = true;

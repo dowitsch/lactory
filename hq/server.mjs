@@ -9,6 +9,7 @@
 //   /api/workers[...]      remote workers: pool, pairing keys, messages; jobs from the factories (submit key)
 //   /worker/api/…          the workers' own API (token header) · /worker/git/<repo>/… read-only git for them
 import { retryRequest } from '../lib/new-request.mjs';
+import { savedDesigns, savedDesign } from '../kit/factory/lib/design-store.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -243,9 +244,9 @@ function startNew(req) {
   const fd = fs.openSync(log, 'w');
   const reqFile = path.join(LOGS, `new-${slug}.json`); // for "Try again" after a page reload
   let saved = null; try { saved = JSON.parse(fs.readFileSync(reqFile, 'utf8')); } catch {}
-  const { name, pitch, prodUrl } = retryRequest(slug, req, saved, find(slug));
-  fs.writeFileSync(reqFile, JSON.stringify({ name, pitch, prodUrl }));
-  const args = [path.join(HERE, '../bin/lactory'), 'new', name, ...(pitch ? ['--pitch', pitch] : []), ...(prodUrl ? ['--prod-url', prodUrl] : [])];
+  const { name, pitch, prodUrl, design } = retryRequest(slug, req, saved, find(slug));
+  fs.writeFileSync(reqFile, JSON.stringify({ name, pitch, prodUrl, design }));
+  const args = [path.join(HERE, '../bin/lactory'), 'new', name, ...(pitch ? ['--pitch', pitch] : []), ...(prodUrl ? ['--prod-url', prodUrl] : []), ...(design ? ['--design', design] : [])];
   const proc = spawn(process.execPath, args, { stdio: ['ignore', fd, fd], env: { ...process.env, FORCE_COLOR: '0' } });
   creating.set(slug, { proc, log });
   proc.on('close', (code) => { fs.appendFileSync(log, `\n[lactory new exited ${code}]\n`); creating.delete(slug); if (code === 0) fs.rmSync(reqFile, { force: true }); version++; });
@@ -319,9 +320,9 @@ const server = http.createServer(async (req, res) => {
       }
       if (url.pathname === '/api/new' && req.method === 'POST') {
         const b = await readBody(req);
-        return json(res, 200, startNew({ name: String(b.name || '').trim(), pitch: String(b.pitch || '').trim().slice(0, 2000), prodUrl: /^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(b.prodUrl || '') ? b.prodUrl : '' }));
+        return json(res, 200, startNew({ name: String(b.name || '').trim(), pitch: String(b.pitch || '').trim().slice(0, 2000), prodUrl: /^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(b.prodUrl || '') ? b.prodUrl : '', design: savedDesign(String(b.design || '')) ? b.design : '' }));
       }
-      if (url.pathname === '/api/setup') return json(res, 200, { claude: claudeConnected(), login: `${path.resolve(HERE, '..')}/lactory login` });
+      if (url.pathname === '/api/setup') return json(res, 200, { designs: savedDesigns(), claude: claudeConnected(), login: `${path.resolve(HERE, '..')}/lactory login` });
       const sm = url.pathname.match(/^\/api\/factory\/([a-z0-9-]+)\/start$/);
       if (sm && req.method === 'POST') {
         if (!find(sm[1])) return json(res, 404, { error: 'no such factory' });

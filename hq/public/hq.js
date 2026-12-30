@@ -418,9 +418,14 @@ const openNew = () => {
   clearInterval(logTimer); making = null;
   $('newForm').reset(); $('newForm').noValidate = false; $('newAsk').hidden = false; $('newProgress').hidden = true;
   $('newSubmit').hidden = false; $('newSubmit').disabled = false; $('newSubmit').textContent = 'Create my app';
-  fetch('/api/setup').then((r) => r.json()).then((d) => { $('newClaude').hidden = d.claude; $('newLogin').textContent = d.login; }).catch(() => {});
+  fetch('/api/setup').then((r) => r.json()).then((d) => { $('newClaude').hidden = d.claude; $('newLogin').textContent = d.login; renderDesigns(d.designs || []); }).catch(() => {});
   if (!dlg.open) dlg.showModal();
 };
+// 🧩 which factory builds this app: the built-in designs and the ones saved in a factory's Designer
+function renderDesigns(list) {
+  $('newDesigns').hidden = list.length < 2;
+  $('newDesigns').innerHTML = `<legend>Factory</legend>${list.map((d, i) => `<label class="design"><input type="radio" name="design" value="${esc(d.id)}" ${i ? '' : 'checked'}><span><b>${esc(d.name)}</b>${d.own ? ' <span class="chip">yours</span>' : ''}<small>${esc(d.description || `${d.teams} teams`)}</small></span></label>`).join('')}`;
+}
 const ICON = { done: '✓', now: '●', todo: '○', failed: '✕' };
 async function pollNew() {
   const d = await fetch(`/api/new/${making.slug}/log`).then((r) => r.json()).catch(() => null);
@@ -463,7 +468,7 @@ $('newForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
   const feel = String(f.get('feel') || '').trim();
-  const body = making?.body || { name: f.get('name'), pitch: `${f.get('pitch') || ''}${feel ? `\n\nLook and feel: ${feel}` : ''}`.trim(), prodUrl: f.get('prodUrl') };
+  const body = making?.body || { name: f.get('name'), pitch: `${f.get('pitch') || ''}${feel ? `\n\nLook and feel: ${feel}` : ''}`.trim(), prodUrl: f.get('prodUrl'), design: f.get('design') || '' };
   $('newSubmit').disabled = true;
   const r = await post('/api/new', body);
   if (!r.ok) { $('newSubmit').disabled = false; return toast(r.data.error || 'failed'); }
