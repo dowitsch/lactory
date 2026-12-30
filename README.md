@@ -23,6 +23,7 @@ Open the HQ, click **＋ New factory**, give it a name and one paragraph about t
 - [Start on this computer](#start-on-this-computer)
 - [Quick start (server)](#quick-start-server)
 - [Your first feature](#your-first-feature)
+- [Design your factory](#design-your-factory)
 - [Day to day](#day-to-day)
 - [What you get in every factory](#what-you-get-in-every-factory)
 - [The Chief Janitor](#the-chief-janitor)
@@ -121,6 +122,21 @@ The login lives in your `~/.claude` and the token in `~/.lactory/claude-token`. 
 6. The shipper merges, deploys (if you configured production) and smoke-tests it. Done.
 
 Turn on **🚀 full send** in the console settings and approved-by-default cards ship without waiting for you.
+
+## Design your factory
+
+Open **Designer** in the console. It shows your factory as a map: teams, their agents, shared files, the board, and arrows for who may do what.
+
+- **Change it:** click a card, or drag its dot onto another card to connect them. Nothing changes until you press **Save**; it starts when your teams are free.
+- **Teams:** add your own with a leader, agents, a model, and what wakes them up (a schedule, a changed file, a card on the board).
+- **Rights:** for each team, choose who it may message, give work to or send work back to, and which files it may read or write. From your first save on, these rules are enforced, not just suggested.
+- **Agents:** edit them or make new ones, and keep them for your other factories.
+- **History:** every change to the factory is listed, also the ones the Janitor makes on its own. Each has an **Undo**.
+- **Save as:** keep a design and pick it for a new app. **Standard** and **Mini** are built in. In the terminal: `./lactory new "My App" --design mini`.
+
+Outside tools (MCP) that need a key read it from `secrets/mcp.env` in the factory's folder, never from the design.
+
+One limit: file rights cover the normal ways to read and write. A write from a script is noticed and put back, but a script that hides which file it reads can't be stopped, so don't use this to keep secrets from an agent.
 
 ## Day to day
 

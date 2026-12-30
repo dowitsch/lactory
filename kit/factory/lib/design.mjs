@@ -172,7 +172,8 @@ export function describeChanges(before, after) {
   if (j(a.board) !== j(b.board)) out.push('Board rights changed');
   if (j(a.checks) !== j(b.checks)) out.push('Checks changed');
   if (j(a.mcp) !== j(b.mcp)) out.push('Tools (MCP) changed');
-  return out;
+  const big = (l) => (/^(Team|File) .* (added|removed)$/.test(l) ? 0 : 1); // the headline of the change comes first
+  return out.sort((x, y) => big(x) - big(y));
 }
 export function describeAgent(id, before, after) {
   if (!before) return [`Agent ${id} added`]; if (!after) return [`Agent ${id} removed`];
