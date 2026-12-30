@@ -125,7 +125,7 @@ Turn on **🚀 full send** in the console settings and approved-by-default cards
 
 ## Design your factory
 
-Open **Designer** in the console. It shows your factory as a map: teams, their agents, shared files, the board, and arrows for who may do what.
+Open **Factory** in the console. **Watch** shows what every team does right now, **Edit** lets you change it. You see your factory as a map: teams, their agents, shared files, the board, and arrows for who may do what.
 
 - **Change it:** click a card, or drag its dot onto another card to connect them. Nothing changes until you press **Save**; it starts when your teams are free.
 - **Teams:** add your own with a leader, agents, a model, and what wakes them up (a schedule, a changed file, a card on the board).
@@ -183,7 +183,7 @@ lactory remove <slug> --yes                            lactory doctor
   - reviewing: code-reviewer, security-auditor, quality-auditor, browser-qa
   - UX loop: ux-critic, ux-qa
   - other: devops-engineer, retro-coach
-- **The console:** a zero-dependency Node server with a pixel-art factory floor. It has:
+- **The console:** a zero-dependency Node server. It has:
   - a Kanban board and the lanes: Foreman (builds cards), Product (your chat), Quick (small fixes), Janitor (hourly upkeep), the UX loop and an optional Bob (user support)
   - gates, previews, push notifications, voice and full-send mode
 - **Guard rails that are code, not wishes:**

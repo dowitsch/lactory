@@ -1,7 +1,7 @@
 {
   "name": "Lactory",
   "short_name": "Factory",
-  "description": "The software factory floor: agents, board and talk.",
+  "description": "Your software factory: teams, board and chat.",
   "start_url": "/v2/",
   "scope": "/",
   "display": "standalone",

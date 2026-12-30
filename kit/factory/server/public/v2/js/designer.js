@@ -1,10 +1,13 @@
-// 🧩 Designer: the factory as a map you can change. Teams, agents, shared files, the board and who may do what (lib/design.mjs).
+// The factory page. Watch (#factory): what happens right now. Edit (#designer): the same map, and you can change it. Teams, agents, shared files, the board and who may do what (lib/design.mjs).
 // Everything edits a draft; Save turns it into one commit that the factory then runs from. Nothing here is decoration:
 // each switch is a rule the hooks and the console enforce.
 import { esc } from '../../js/model.js';
 import { icon } from './icons.js';
-import { hydrateIcons } from './shell.js';
-import { laneState } from './logic.js';
+import { hydrateIcons, avatar } from './shell.js';
+import { laneState, agoText, isLane } from './logic.js';
+import { getArchitecture } from './api.js';
+import { panelPush } from './panel.js';
+import { teamNow, boardNow, liveNow, usage, tourSteps } from './watch-logic.js';
 import * as D from '../../lib/design.mjs';
 import { movePlan, choose } from '../../lib/move.mjs';
 
@@ -27,6 +30,12 @@ let info = null; // last GET /api/design
 let draft = null; let base = ''; let edits = {}; // edits: agent id → { description, model, tools, skills, body } | null
 let sel = { kind: 'home' };
 let show = { talk: true, files: true, board: true };
+let arch = null; let past = false; let tour = null; let sideHtml = ''; // Watch: last 24 h, the arrows show it, the running tour { i, steps }
+const watching = () => ctx?.view === 'factory';
+const inView = () => ctx?.view === 'factory' || ctx?.view === 'designer';
+/** What is on the map: Edit shows your draft, Watch the factory as it is saved. */
+const shown = () => (watching() ? D.normalize(JSON.parse(base)) : draft);
+const onMap = ['team', 'file', 'board', 'you', 'live'];
 let loading = false; let failed = ''; let saving = false; let zoom = 0; let drag = null; let line = null; let timer = null; let lastLive = '';
 
 const dirty = () => !!draft && (JSON.stringify(draft) !== base || Object.keys(edits).length > 0);
@@ -37,7 +46,7 @@ const agents = () => {
 };
 const agent = (id) => agents().find((a) => a.id === id);
 const teamOf = (id) => D.team(draft, id);
-const nameOf = (id) => (id === 'you' ? 'You' : id === 'board' ? 'Board' : teamOf(id)?.name || id);
+const nameOf = (id) => (id === 'you' ? 'You' : id === 'board' ? 'Board' : id === 'live' ? 'Live' : teamOf(id)?.name || id);
 const isOn = (t, s) => (typeof t.enabled === 'boolean' ? t.enabled : s?.design?.custom === false || t.id !== 'foreman' ? s?.design?.teams?.find((x) => x.id === t.id)?.on !== false : true);
 const problems = () => D.validate(draft, agents().map((a) => a.id));
 const changes = () => {
@@ -59,7 +68,11 @@ async function load({ keep = false } = {}) {
 }
 
 // ---------- map ----------
-const pos = (id, i = 0) => { const p = draft.layout[id]; return Array.isArray(p) ? p : [260 + (i % 4) * 310, 760 + Math.floor(i / 4) * 230]; };
+const pos = (id, i = 0) => {
+  const p = draft.layout[id]; if (Array.isArray(p)) return p;
+  if (id === 'live') { const all = nodes().filter((n) => n.id !== 'live').map((n) => draft.layout[n.id]).filter(Array.isArray); const x = Math.max(40, ...all.map((a) => a[0])); return [x, Math.max(40, ...all.filter((a) => a[0] === x).map((a) => a[1])) + 200]; } // the end of the line: right, below the last team
+  return [260 + (i % 4) * 310, 760 + Math.floor(i / 4) * 230];
+};
 /** First free place in the visible part of the map, else below everything. */
 function freeSpot() {
   const c = $('dzCanvas'); const z = zoom || 1; const all = nodes().map((n) => box(n.id)).filter(Boolean); const [x0, y0, x1] = [c.scrollLeft / z + 40, c.scrollTop / z + 40, (c.scrollLeft + c.clientWidth) / z - W - 20];
@@ -67,20 +80,26 @@ function freeSpot() {
   return [40, Math.round(Math.max(0, ...all.map((b) => b.y + b.h)) / 10) * 10 + 40];
 }
 function nodes() {
-  return [{ id: 'you', kind: 'you' }, { id: 'board', kind: 'board' }, ...draft.teams.map((t) => ({ id: t.id, kind: 'team', t })), ...draft.files.map((f) => ({ id: f.id, kind: 'file', f }))];
+  const m = shown(); const teams = watching() ? m.teams.filter((t) => isOn(t, ctx.S)) : m.teams; // Watch leaves out teams that are off
+  return [{ id: 'you', kind: 'you' }, { id: 'board', kind: 'board' }, { id: 'live', kind: 'live' }, ...teams.map((t) => ({ id: t.id, kind: 'team', t })), ...m.files.map((f) => ({ id: f.id, kind: 'file', f }))];
 }
 /** Every arrow is a right. from → to, `text` says it in words. */
 function edges() {
-  const out = []; const on = (id) => D.team(draft, id)?.enabled !== false;
-  if (show.talk) for (const l of draft.links) if (on(l.from) && on(l.to)) out.push({ from: l.from, to: l.to, kind: l.rights.some((r) => r !== 'talk') ? 'work' : 'talk', text: l.rights.map((r) => ({ talk: 'messages', work: 'gives work', return: 'sends back' }[r])).join(', ') });
-  if (show.talk) for (const id of ['product', 'quick']) if (teamOf(id) && on(id)) out.push({ from: 'you', to: id, kind: 'talk', text: 'you chat' });
-  if (show.board) for (const t of draft.teams) {
-    const r = D.BOARD_RIGHTS.filter((x) => draft.board[x].includes(t.id)); if (!r.length || !on(t.id)) continue;
+  const m = shown(); const out = []; const on = (id) => D.team(m, id)?.enabled !== false;
+  if (watching() && past) { // what really happened, over what is allowed
+    const u = usage(arch, nodes().map((n) => n.id)); const allowed = new Set([...m.links.filter((l) => on(l.from) && on(l.to)).map((l) => `${l.from}>${l.to}`), ...['product', 'quick'].map((id) => `you>${id}`), ...u.pairs.keys()]);
+    return [...allowed].map((k) => { const [from, to] = k.split('>'); const c = u.pairs.get(k); return { from, to, kind: 'talk', n: c?.count || 0, text: c ? `${c.count}×` : 'not used' }; });
+  }
+  out.push({ from: 'board', to: 'live', kind: 'board', text: 'after your OK' });
+  if (show.talk) for (const l of m.links) if (on(l.from) && on(l.to)) out.push({ from: l.from, to: l.to, kind: l.rights.some((r) => r !== 'talk') ? 'work' : 'talk', text: l.rights.map((r) => ({ talk: 'messages', work: 'gives work', return: 'sends back' }[r])).join(', ') });
+  if (show.talk) for (const id of ['product', 'quick']) if (D.team(m, id) && on(id)) out.push({ from: 'you', to: id, kind: 'talk', text: 'you chat' });
+  if (show.board) for (const t of m.teams) {
+    const r = D.BOARD_RIGHTS.filter((x) => m.board[x].includes(t.id)); if (!r.length || !on(t.id)) continue;
     const text = r.map((x) => ({ add: 'adds cards', take: 'builds cards', return: 'sends back', approve: 'approves' }[x])).join(', ');
     out.push(r.includes('take') ? { from: 'board', to: t.id, kind: 'board', text } : { from: t.id, to: 'board', kind: 'board', text });
   }
-  if (show.files) for (const f of draft.files) {
-    for (const t of draft.teams) {
+  if (show.files) for (const f of m.files) {
+    for (const t of m.teams) {
       if (!on(t.id)) continue;
       if (f.write !== '*' && f.write.includes(t.id)) out.push({ from: t.id, to: f.id, kind: 'write', text: 'writes' });
       else if (f.read !== '*' && f.read.includes(t.id)) out.push({ from: f.id, to: t.id, kind: 'read', text: 'reads' });
@@ -94,7 +113,21 @@ function memberGroups(t) {
   return g.map(([s, m]) => { const cut = m.length > SHOWN + 1 ? SHOWN : m.length; return `<div class="dz-step">${s ? `<span>${esc(s)}</span>` : ''}<div>${m.slice(0, cut).map((x) => chip(x.agent)).join('')}${cut < m.length ? `<span class="dz-more">+${m.length - cut}</span>` : ''}</div></div>`; }).join('');
 }
 const who = (list) => (list === '*' ? 'everyone' : list.length ? list.map(nameOf).join(', ') : 'nobody');
+const cardBtn = (c) => `<button type="button" class="dz-now" data-card="${esc(c.id)}"><b>${esc(c.id)}</b> ${esc(c.title)}</button>`;
+const STATE_WORD = { needs: 'needs you', working: 'working', idle: 'free' };
+/** Watch: who is it, what is it doing, on which card. */
+function liveCard(n, s) {
+  if (n.kind === 'you') { const c = ctx.openItems().length; return `<h3>You</h3><p>${c ? `${c} thing${c > 1 ? 's' : ''} waiting for you` : 'Nothing is waiting for you.'}</p>${c ? '<button type="button" class="btn btn--primary" data-act="go:inbox">Open inbox</button>' : ''}`; }
+  if (n.kind === 'board') return `<h3>Board</h3><ol class="dz-flow">${boardNow(s?.board?.tasks).slice(0, 3).map(([l, c]) => `<li><b>${c}</b> ${l}</li>`).join('')}</ol>`;
+  if (n.kind === 'live') { const l = liveNow(s, 1); return `<h3>Live</h3>${l.now ? `<p class="dz-state"><i class="dot dot--working"></i>publishing</p>${cardBtn({ id: l.now, title: s.board.tasks.find((t) => t.id === l.now)?.title || '' })}` : `<p>${l.last[0] ? `Last: ${esc(l.last[0].title)}, ${esc(agoText(Date.now() - l.last[0].at))}` : 'Nothing published yet.'}</p>`}`; }
+  if (n.kind === 'file') return `<h3>${esc(n.f.path.split('/').pop())}</h3><p>${esc(n.f.about)}</p>`;
+  const t = n.t; const w = teamNow(s, t.id); const u = past ? usage(arch, shown().teams.map((x) => x.id)).agents[t.id] || [] : [];
+  const chips = past ? u.slice(0, 6).map((a) => [a.id, `${a.count}×`]) : w.with.map((a) => [a, '']);
+  return `<h3 class="dz-who">${avatar(ctx, t.id, { sm: true })}${esc(t.name)}</h3><p class="dz-state">${w.state === 'offline' ? 'starting soon' : `<i class="dot dot--${w.state}"></i>${STATE_WORD[w.state]}`}</p>${w.card ? cardBtn(w.card) : ''}${!w.card && w.line ? `<p class="dz-last">${esc(w.line)}</p>` : ''}${chips.length ? `<div class="dz-step"><span>${past ? 'Agents used' : 'Working with'}</span><div>${chips.map(([a, c]) => `<button type="button" class="dz-chip" data-agent="${esc(a)}">${esc(a)}${c ? `<small>${c}</small>` : ''}</button>`).join('')}</div></div>` : ''}`;
+}
 function card(n, s) {
+  if (watching()) return liveCard(n, s);
+  if (n.kind === 'live') return '<h3>Live</h3><p>Your site. Cards arrive here after your OK and one last test run.</p>';
   if (n.kind === 'you') return '<h3>You</h3><p>Ideas in, previews out. You approve what goes live.</p>';
   if (n.kind === 'board') return `<h3>Board</h3><ol class="dz-flow"><li>Ideas</li><li>Building</li><li>Your review</li><li>Live</li></ol><p>${esc(`${who(draft.board.take)} build${draft.board.take.length === 1 ? 's' : ''} the cards.`)}</p>`;
   if (n.kind === 'file') return `<h3>${esc(n.f.path.split('/').pop())}</h3><p>${esc(n.f.about)}</p><p class="dz-rw"><b>Writes</b> ${esc(who(n.f.write))}</p><p class="dz-rw"><b>Reads</b> ${esc(who(n.f.read))}</p>`;
@@ -106,14 +139,14 @@ function card(n, s) {
 const trigText = (g) => (g.type === 'schedule' ? `every ${g.everyMinutes >= 60 && g.everyMinutes % 60 === 0 ? `${g.everyMinutes / 60} h` : `${g.everyMinutes} min`}` : g.type === 'file' ? `when ${draft.files.find((f) => f.id === g.file)?.path || '?'} changes` : `when a card ${STATE_NAME[g.status]}`);
 
 function paintMap(ctx) {
-  const s = ctx.S; const map = $('dzMap');
-  const list = nodes(); const selId = ['team', 'file', 'board', 'you'].includes(sel.kind) ? sel.id || sel.kind : '';
+  const s = ctx.S; const map = $('dzMap'); const focus = document.activeElement?.closest?.('#dzMap') && document.activeElement.closest('.dz-card')?.dataset.node;
+  const list = nodes(); const selId = onMap.includes(sel.kind) ? sel.id || sel.kind : '';
   map.querySelectorAll('.dz-card').forEach((c) => c.remove());
   map.insertAdjacentHTML('beforeend', list.map((n, i) => {
     const [x, y] = pos(n.id, i); const off = n.kind === 'team' && !isOn(n.t, s);
-    return `<article class="dz-card dz-card--${n.kind}${off ? ' is-off' : ''}${n.id === selId ? ' is-sel' : ''}" data-node="${esc(n.id)}" data-kind="${n.kind}" tabindex="0" role="button" aria-label="${esc(nameOf(n.id))}" style="left:${x}px;top:${y}px;width:${W}px">${card(n, s)}${n.kind === 'you' || s?.readOnly ? '' : '<button type="button" class="dz-plug" data-plug tabindex="-1" aria-hidden="true" title="Drag to another card to connect"></button>'}</article>`;
+    return `<article class="dz-card dz-card--${n.kind}${off ? ' is-off' : ''}${n.id === selId ? ' is-sel' : ''}${watching() && n.kind === 'team' ? ` st-${laneState(s, n.id)}` : ''}${tour && !tour.steps[tour.i].ids.includes(n.id) ? ' is-dimmed' : ''}" data-node="${esc(n.id)}" data-kind="${n.kind}" tabindex="0" role="button" aria-label="${esc(nameOf(n.id))}" style="left:${x}px;top:${y}px;width:${W}px">${card(n, s)}${n.kind === 'you' || n.kind === 'live' || watching() || s?.readOnly ? '' : '<button type="button" class="dz-plug" data-plug tabindex="-1" aria-hidden="true" title="Drag to another card to connect"></button>'}</article>`;
   }).join(''));
-  spread(); size(); arrows();
+  spread(); size(); arrows(); if (focus) map.querySelector(`[data-node="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
 /** Cards never cover each other: the lower one moves down (on screen only, the saved place stays). */
 function spread() {
@@ -147,8 +180,8 @@ function route(a, b, n = 0) {
   return { d: `M${x1} ${y1} C${x1} ${y1 + d * c} ${x2} ${y2 - d * c} ${x2} ${y2}`, m: [(x1 + x2) / 2, (y1 + y2) / 2] };
 }
 function arrows(focus = null) {
-  const id = focus || (['team', 'file', 'board', 'you'].includes(sel.kind) ? sel.id || sel.kind : null); const pair = {};
-  const list = edges().map((e) => { const a = box(e.from); const b = box(e.to); if (!a || !b) return ''; const k = [e.from, e.to].sort().join('|'); pair[k] = (pair[k] ?? -1) + 1; const r = route(a, b, pair[k]); const hot = id && (e.from === id || e.to === id); return { hot, html: `<g class="dz-edge dz-edge--${e.kind}${id ? (hot ? ' is-hot' : ' is-dim') : ''}"><path d="${r.d}" marker-end="url(#dz-${e.kind})"/>${hot ? `<text x="${r.m[0]}" y="${r.m[1] - 6 + 17 * pair[k]}" text-anchor="middle">${esc(e.text)}</text>` : ''}</g>` }; }).filter(Boolean);
+  const id = tour ? null : focus || (onMap.includes(sel.kind) ? sel.id || sel.kind : null); const old = watching() && past; const pair = {};
+  const list = edges().map((e) => { const a = box(e.from); const b = box(e.to); if (!a || !b) return ''; const k = [e.from, e.to].sort().join('|'); pair[k] = (pair[k] ?? -1) + 1; const r = route(a, b, pair[k]); const hot = id && (e.from === id || e.to === id); return { hot, html: `<g class="dz-edge dz-edge--${e.kind}${old && !e.n ? ' is-unused' : ''}${id ? (hot ? ' is-hot' : ' is-dim') : ''}"><path${old && e.n ? ` style="stroke-width:${Math.min(6, 1.5 + Math.sqrt(e.n))};opacity:.95"` : ''} d="${r.d}" marker-end="url(#dz-${e.kind})"/>${hot || (old && e.n && !id) ? `<text x="${r.m[0]}" y="${r.m[1] - 6 + 17 * pair[k]}" text-anchor="middle">${esc(e.text)}</text>` : ''}</g>` }; }).filter(Boolean);
   $('dzArrows').innerHTML = `<defs>${['talk', 'work', 'board', 'write', 'read'].map((k) => `<marker id="dz-${k}" class="dz-edge--${k}" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z"/></marker>`).join('')}</defs>${list.sort((a, b) => a.hot - b.hot).map((e) => e.html).join('')}${line ? `<path class="dz-line" d="M${line[0]} ${line[1]} L${line[2]} ${line[3]}"/>` : ''}`;
 }
 
@@ -224,6 +257,27 @@ const homePanel = () => `<p>Click a card to change it. Drag its dot onto another
   <div class="dz-btns" role="group" aria-label="Arrows on the map">${[['talk', 'Messages'], ['board', 'Board'], ['files', 'Files']].map(([k, l]) => `<button type="button" class="btn" data-show="${k}" aria-pressed="${show[k]}">${l}</button>`).join('')}</div>
   ${field('Name of this factory', `<input data-act="d-name" value="${esc(draft.name)}" maxlength="40">`)}${info.custom ? '' : '<p class="dz-note">This is the standard factory. From your first save on, the rules on this map are enforced.</p>'}`;
 
+/** Watch: the panel tells what is going on; changing something is one click away. */
+function watchPanel() {
+  const s = ctx.S; const m = shown(); const u = usage(arch, nodes().map((n) => n.id)); const line = (a, b, t) => `<li><span><b>${esc(nameOf(a))} → ${esc(nameOf(b))}</b><small>${esc(t)}</small></span></li>`;
+  const said = (id) => [...u.pairs.values()].filter((p) => !id || p.from === id || p.to === id).sort((a, b) => b.lastTs - a.lastTs).slice(0, 8);
+  const talk = (id) => `<ul class="dz-rows dz-rows--big">${said(id).map((p) => line(p.from, p.to, `${p.count}× · ${p.last}`)).join('') || `<li class="dz-none">${arch ? 'No messages.' : 'Loading…'}</li>`}</ul>`;
+  if (sel.kind === 'team') {
+    const t = D.team(m, sel.id); const w = teamNow(s, t.id); const a = u.agents[t.id] || []; const idle = t.members.filter((x) => !a.some((y) => y.id === x.agent));
+    return `<p class="dz-state">${w.state === 'offline' ? 'Starting soon' : `<i class="dot dot--${w.state}"></i>${STATE_WORD[w.state]}`}</p>${w.card ? cardBtn(w.card) : ''}${w.line ? `<p>${esc(w.line)}</p>` : ''}
+      <div class="dz-btns">${isLane(t.id) ? btn(`chat:${t.id}`, 'Open chat', 'btn--primary') : ''}${btn(`edit:team:${t.id}`, 'Change this team')}</div>
+      ${sect('Messages, last 24 h', talk(t.id))}
+      ${t.members.length ? sect('Agents, last 24 h', `<ul class="dz-rows">${a.map((x) => `<li><button type="button" class="dz-link" data-agent="${esc(x.id)}">${esc(x.id)}</button><b>${x.count}×</b></li>`).join('')}${idle.length ? `<li class="dz-none">Not used: ${esc(idle.map((x) => x.agent).join(', '))}</li>` : ''}</ul>`) : ''}`;
+  }
+  if (sel.kind === 'file') { const f = m.files.find((x) => x.id === sel.id); return `<p>${esc(f.about)}</p><p class="dz-rw"><b>Writes</b> ${esc(who(f.write))}</p><p class="dz-rw"><b>Reads</b> ${esc(who(f.read))}</p><div class="dz-btns">${btn(`edit:file:${f.id}`, 'Change who may use it')}</div>`; }
+  if (sel.kind === 'board') return `<ul class="dz-rows">${boardNow(s?.board?.tasks).map(([l, n]) => `<li><span>${l}</span><b>${n}</b></li>`).join('')}</ul><div class="dz-btns">${btn('go:board', 'Open board', 'btn--primary')}${btn('edit:board', 'Change who may do what')}</div>`;
+  if (sel.kind === 'live') { const l = liveNow(s); const url = s?.project?.prodUrl; return `<p>${l.now ? `Publishing ${esc(l.now)} now.` : 'Nothing is being published.'}${l.queue ? ` ${l.queue} more in line.` : ''}</p>${/^https?:/.test(url || '') ? `<div class="dz-btns"><a class="btn btn--primary" href="${esc(url)}" target="_blank" rel="noopener">Open your site</a></div>` : ''}${sect('Last published', `<ul class="dz-rows dz-rows--big">${l.last.map((c) => `<li><button type="button" class="dz-link" data-card="${esc(c.id)}"><b>${esc(c.title)}</b><small>${esc(c.id)} · ${esc(agoText(Date.now() - c.at))}</small></button></li>`).join('') || '<li class="dz-none">Nothing yet.</li>'}</ul>`)}`; }
+  if (sel.kind === 'you') return '<p>Write to any team in its chat. Teams come to you for approvals and questions.</p>';
+  const busy = m.teams.filter((t) => isOn(t, s)).map((t) => ({ t, w: teamNow(s, t.id) })).filter((x) => ['needs', 'working'].includes(x.w.state));
+  return `${busy.length ? `<ul class="dz-rows dz-rows--big">${busy.map(({ t, w }) => `<li><button type="button" class="dz-link" data-pick="team:${esc(t.id)}"><b>${esc(t.name)}</b><small>${esc(w.line || STATE_WORD[w.state])}</small></button></li>`).join('')}</ul>` : '<p>Everyone is free. Tell Product what you want next, or add a card to the board.</p>'}
+    ${past ? sect('Messages, last 24 h', talk(null), arch ? 'Thick arrows were used a lot. Faint ones are allowed, but nobody used them.' : '') : ''}`;
+}
+
 const plan = () => movePlan(JSON.parse(base), draft, ctx.S?.board?.tasks || [], (ctx.S?.design?.teams || []).filter((t) => t.on).map((t) => t.id));
 const CARD_STATE = { building: 'being built', review: 'being checked', changes: 'being reworked' };
 function movePanel() {
@@ -245,18 +299,25 @@ function paintMove() {
 }
 const moving = () => { const p = ctx.S?.design?.move?.phase; return !!p && p !== 'done'; };
 
-const TITLE = { move: 'Move to a new factory', home: 'How this factory works', board: 'Board', agents: 'Agents', rules: 'Checks', mcp: 'Outside tools', saved: 'Saved factories', history: 'History', newagent: 'New agent', you: 'You' };
+const TITLE = { live: 'Live', move: 'Move to a new factory', home: 'How this factory works', board: 'Board', agents: 'Agents', rules: 'Checks', mcp: 'Outside tools', saved: 'Saved factories', history: 'History', newagent: 'New agent', you: 'You' };
 function paintPanel(ctx) {
+  if (watching()) {
+    const m = shown(); if (!onMap.includes(sel.kind) || (sel.kind === 'team' && !nodes().some((n) => n.id === sel.id)) || (sel.kind === 'file' && !m.files.some((f) => f.id === sel.id))) sel = { kind: 'home' };
+    $('dzSideTitle').textContent = sel.kind === 'home' ? 'Right now' : sel.kind === 'team' ? D.team(m, sel.id).name : sel.kind === 'file' ? m.files.find((f) => f.id === sel.id).path : TITLE[sel.kind];
+    const html = watchPanel(); if (html !== sideHtml) { sideHtml = html; $('dzSideBody').innerHTML = html; } // live ticks must not steal focus or scroll
+    $('dzSide').classList.toggle('is-open', sel.kind !== 'home'); $('dzClose').hidden = sel.kind === 'home'; return;
+  }
+  sideHtml = '';
   const t = sel.kind === 'team' && teamOf(sel.id); const f = sel.kind === 'file' && draft.files.find((x) => x.id === sel.id); const a = sel.kind === 'agent' && agent(sel.id);
   if ((sel.kind === 'team' && !t) || (sel.kind === 'file' && !f) || (sel.kind === 'agent' && !a)) sel = { kind: 'home' };
   $('dzSideTitle').textContent = t ? t.name : f ? f.path : a ? a.id : TITLE[sel.kind];
-  $('dzSideBody').innerHTML = t ? teamPanel(t, ctx.S) : f ? filePanel(f) : a ? agentPanel(a) : { home: homePanel, board: boardPanel, agents: listPanel, rules: rulesPanel, mcp: mcpPanel, saved: savedPanel, history: historyPanel, newagent: newAgentPanel, move: movePanel, you: () => '<p>Write to any team in its chat. Teams come to you for approvals and questions.</p>' }[sel.kind]();
+  $('dzSideBody').innerHTML = t ? teamPanel(t, ctx.S) : f ? filePanel(f) : a ? agentPanel(a) : { home: homePanel, board: boardPanel, agents: listPanel, rules: rulesPanel, mcp: mcpPanel, saved: savedPanel, history: historyPanel, newagent: newAgentPanel, move: movePanel, you: () => '<p>Write to any team in its chat. Teams come to you for approvals and questions.</p>', live: () => '<p>Your published site. Cards come here after your OK, or straight from a team that may approve cards itself.</p>' }[sel.kind]();
   $('dzSide').classList.toggle('is-open', sel.kind !== 'home'); $('dzClose').hidden = sel.kind === 'home';
   if (ctx.S?.readOnly) for (const el of $('dzSideBody').querySelectorAll('input,select,textarea,button[data-act]')) el.disabled = true;
 }
 function paintBar(ctx) {
   const d = dirty(); const bad = d ? problems() : []; const list = d ? changes() : []; const stale = d && info.latest && info.latest !== info.rev;
-  $('dzBar').hidden = !d;
+  $('dzBar').hidden = !d || watching(); $('dzEdit').classList.toggle('has-draft', d); $('dzEdit').title = d ? 'You have changes that are not saved' : '';
   $('dzBarText').innerHTML = bad.length ? `<b class="is-bad">${esc(bad[0])}</b>${bad.length > 1 ? `<span>and ${bad.length - 1} more</span>` : ''}` : stale ? '<b class="is-bad">The factory changed meanwhile.</b><span>Discard to load the new state, then make your change again.</span>' : `<b>${list.length || 1} change${list.length > 1 ? 's' : ''}</b><span>${esc(list.join(' · ') || 'Cards moved')}</span>`;
   $('dzSave').disabled = saving || moving() || bad.length > 0 || stale || !!ctx.S?.readOnly; $('dzSave').textContent = saving ? 'Saving…' : d && !bad.length && plan().leaving.length ? 'Move…' : 'Save';
   paintMove(); const news = moving() ? [] : seenNews(); $('dzNews').hidden = !news.length || sel.kind === 'history';
@@ -273,14 +334,25 @@ function markSeen() { try { if (info?.history?.[0]) localStorage.setItem(SEEN, i
 
 let ctx = null;
 function paint({ panel = true } = {}) {
-  if (!ctx || ctx.view !== 'designer') return;
+  if (!inView()) return; const w = watching(); if (!w) tour = null;
+  $('designerView').classList.toggle('is-watch', w); for (const b of $('dzMode').children) b.setAttribute('aria-pressed', String(b.dataset.go === ctx.view));
   $('dzMsg').hidden = !!draft; $('dzMsg').innerHTML = draft ? '' : failed ? `${esc(failed)} ${btn('reload', 'Try again')}` : 'Loading…'; $('dzWork').hidden = !draft;
   if (!draft) return;
-  paintMap(ctx); if (panel) paintPanel(ctx); paintBar(ctx);
+  paintMap(ctx); if (panel || w) paintPanel(ctx); paintBar(ctx); paintTour();
 }
+function paintTour() {
+  $('dzTour').hidden = !tour; if (!tour) return; const s = tour.steps[tour.i];
+  $('dzTourText').innerHTML = `<b>${esc(s.title)}</b><span>${esc(s.text)}</span><small>${tour.i + 1} of ${tour.steps.length}</small>`;
+  $('dzTourBack').disabled = tour.i === 0; $('dzTourNext').textContent = tour.i === tour.steps.length - 1 ? 'Done' : 'Next';
+}
+function goTour(step) {
+  if (step === null || step >= (tour?.steps.length ?? Infinity)) { tour = null; paint(); $('dzTourStart').focus(); return; }
+  const m = shown(); tour ??= { steps: tourSteps(m, m.teams.filter((t) => isOn(t, ctx.S)).map((t) => t.id)) }; tour.i = Math.max(0, step); sel = { kind: 'home' }; paint(); reveal(tour.steps[tour.i].ids.at(-1));
+}
+async function loadPast() { const a = await getArchitecture(24); if (a && a !== arch) { arch = a; if (watching() && !drag) paint(); } }
 /** Text fields: keep the field (and its focus), redraw only what shows it. */
 const soft = () => paint({ panel: false });
-const pick = (kind, id = null, x = {}) => { sel = { kind, id, ...x }; if (kind === 'history') markSeen(); paint(); $('dzSideBody').scrollTop = 0; if (id) reveal(id); };
+const pick = (kind, id = null, x = {}) => { sel = { kind, id, ...x }; if (watching() && kind !== 'home' && !onMap.includes(kind)) ctx.setView('designer'); if (tour) tour = null; if (kind === 'history') markSeen(); paint(); $('dzSideBody').scrollTop = 0; if (id) reveal(id); };
 
 // ---------- actions ----------
 function setLink(from, to, right, on) {
@@ -304,7 +376,7 @@ function addFile() { let n = 1; while (draft.files.some((f) => f.id === `file-${
 /** The short name follows the first real name, until the team has been saved once (it is also its folder). */
 function renameTeam(t, name) {
   t.name = name; const id = slug(name); const known = JSON.parse(base).teams.some((x) => x.id === t.id);
-  if (known || !D.ID.test(id) || D.BUILTIN.includes(id) || teamOf(id) || draft.files.some((f) => f.id === id) || agent(id) || ['you', 'board'].includes(id)) return;
+  if (known || !D.ID.test(id) || D.BUILTIN.includes(id) || teamOf(id) || draft.files.some((f) => f.id === id) || agent(id) || ['you', 'board', 'live'].includes(id)) return;
   const old = t.id; const sw = (x) => (x === old ? id : x); t.id = id;
   for (const l of draft.links) { l.from = sw(l.from); l.to = sw(l.to); }
   for (const f of draft.files) { if (f.write !== '*') f.write = f.write.map(sw); if (f.read !== '*') f.read = f.read.map(sw); }
@@ -318,7 +390,7 @@ function removeTeam(id) {
   draft.checks.custom = draft.checks.custom.map((c) => (c.teams === '*' ? c : { ...c, teams: c.teams.filter((x) => x !== id) })).filter((c) => c.teams === '*' || c.teams.length);
 }
 function connect(from, to) {
-  if (from === to || to === 'you' || from === 'you') return; const isTeam = (x) => !!teamOf(x); const isFile = (x) => draft.files.some((f) => f.id === x);
+  if (from === to || ['you', 'live'].includes(to) || ['you', 'live'].includes(from)) return; const isTeam = (x) => !!teamOf(x); const isFile = (x) => draft.files.some((f) => f.id === x);
   if (isTeam(from) && isTeam(to)) { setLink(from, to, 'talk', true); show.talk = true; ctx.toast(`${nameOf(from)} can now message ${nameOf(to)}`); pick('team', from); }
   else if (isTeam(from) && isFile(to)) { setAccess(to, from, 'w'); show.files = true; pick('file', to); }
   else if (isFile(from) && isTeam(to)) { if (!D.canRead(draft.files.find((f) => f.id === from), { team: to })) setAccess(from, to, 'r'); show.files = true; pick('file', from); }
@@ -361,6 +433,9 @@ async function act(name, el) {
   const [k, a, b] = name.split(':'); const t = sel.kind === 'team' ? teamOf(sel.id) : null;
   if (ACT[k]) return ACT[k]();
   if (k === 'open') { pick(a, b || null); return; }
+  if (k === 'edit') { sel = { kind: a, id: b || a }; ctx.setView('designer'); paint(); return; }
+  if (k === 'go') { ctx.setView(a); return; }
+  if (k === 'chat') { ctx.setLane(a, { focus: true }); return; }
   if (k === 'lib-add') { useLib(a); pick('agent', a); return; }
   if (k === 'm-del') t.members.splice(a, 1); else if (k === 't-del') t.triggers.splice(a, 1); else if (k === 'chk-del') draft.checks.custom.splice(a, 1);
   else if (k === 'mcp-del') { delete draft.mcp[a]; for (const x of draft.teams) x.mcp = x.mcp.filter((m) => m !== a); }
@@ -419,17 +494,21 @@ export function initDesigner(c) {
     if (change(n, e.target) === 'full') { const top = $('dzSideBody').scrollTop; paint(); $('dzSideBody').scrollTop = top; $('dzSideBody').querySelector(`[data-act="${CSS.escape(n)}"]`)?.focus({ preventScroll: true }); }
   });
   view.addEventListener('click', (e) => {
+    const cd = e.target.closest('[data-card]'); if (cd) { e.stopPropagation(); ctx.openCard(cd.dataset.card, cd); return; }
+    const ag = e.target.closest('[data-agent]'); if (ag) { e.stopPropagation(); panelPush(ctx, { kind: 'agent', id: ag.dataset.agent }, ag); return; }
+    const pa = e.target.closest('[data-past]'); if (pa) { past = pa.dataset.past === '1'; for (const x of view.querySelectorAll('[data-past]')) x.setAttribute('aria-pressed', String(x === pa)); if (past) loadPast(); paint(); return; }
     const p = e.target.closest('[data-pick]'); if (p) { e.stopPropagation(); const [k, id] = p.dataset.pick.split(':'); pick(k, id); return; }
     const b = e.target.closest('button[data-act]'); if (b && !b.disabled) act(b.dataset.act, b);
     const sh = e.target.closest('[data-show]'); if (sh) { show[sh.dataset.show] = !show[sh.dataset.show]; sh.setAttribute('aria-pressed', String(show[sh.dataset.show])); arrows(); }
   });
   view.addEventListener('keydown', (e) => {
     const n = e.target.closest?.('.dz-card'); if (n && e.target === n && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(n.dataset.kind, n.dataset.node); }
-    if (n && e.target === n && e.key.startsWith('Arrow')) { e.preventDefault(); const id = n.dataset.node; const [x, y] = [n.offsetLeft, n.offsetTop]; draft.layout[id] = [Math.max(0, x + ({ ArrowLeft: -20, ArrowRight: 20 }[e.key] || 0)), Math.max(0, y + ({ ArrowUp: -20, ArrowDown: 20 }[e.key] || 0))]; paint({ panel: false }); $('dzMap').querySelector(`[data-node="${CSS.escape(id)}"]`)?.focus(); }
-    if (e.key === 'Escape' && sel.kind !== 'home') { e.preventDefault(); pick('home'); }
+    if (n && e.target === n && e.key.startsWith('Arrow') && !watching()) { e.preventDefault(); const id = n.dataset.node; const [x, y] = [n.offsetLeft, n.offsetTop]; draft.layout[id] = [Math.max(0, x + ({ ArrowLeft: -20, ArrowRight: 20 }[e.key] || 0)), Math.max(0, y + ({ ArrowUp: -20, ArrowDown: 20 }[e.key] || 0))]; paint({ panel: false }); $('dzMap').querySelector(`[data-node="${CSS.escape(id)}"]`)?.focus(); }
+    if (e.key === 'Escape' && tour) { e.preventDefault(); goTour(null); } else if (e.key === 'Escape' && sel.kind !== 'home') { e.preventDefault(); pick('home'); }
   });
   $('dzAddTeam').addEventListener('click', addTeam); $('dzAddFile').addEventListener('click', addFile); $('dzClose').addEventListener('click', () => pick('home'));
   $('dzDiscard').addEventListener('click', () => { sel = { kind: 'home' }; draft = null; load(); }); $('dzSave').addEventListener('click', save);
+  $('dzTourStart').addEventListener('click', () => goTour(0)); $('dzTourBack').addEventListener('click', () => goTour(tour.i - 1)); $('dzTourNext').addEventListener('click', () => goTour(tour.i + 1)); $('dzTourEnd').addEventListener('click', () => goTour(null));
   $('dzNewsOpen').addEventListener('click', () => pick('history'));
   // drag a card, drag its plug onto another card, drag the empty map to move around (touch scrolls by itself)
   const canvas = $('dzCanvas'); const map = $('dzMap'); const at = (e) => { const r = map.getBoundingClientRect(); return [(e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom]; };
@@ -437,7 +516,7 @@ export function initDesigner(c) {
   for (const [id, f] of [['dzOut', () => zoom / 1.2], ['dzIn', () => zoom * 1.2], ['dzFit', () => 0]]) $(id).addEventListener('click', () => setZoom(f()));
   canvas.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom * (e.deltaY > 0 ? 0.93 : 1.07)); } }, { passive: false });
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button || !draft) return; const c = e.target.closest('.dz-card');
+    if (e.button || !draft) return; const c = e.target.closest('.dz-card'); if (c && watching()) return;
     if (!c) { if (e.pointerType === 'mouse') drag = { pan: [e.clientX, e.clientY, canvas.scrollLeft, canvas.scrollTop] }; return; }
     const plug = e.target.closest('[data-plug]'); if (!plug && e.pointerType !== 'mouse') return; if (e.target.closest('.dz-chip')) return;
     const [x, y] = at(e); drag = plug ? { plug: c.dataset.node, from: [c.offsetLeft + c.offsetWidth, c.offsetTop + 24] } : { card: c, id: c.dataset.node, dx: x - c.offsetLeft, dy: y - c.offsetTop, x0: x, y0: y };
@@ -456,7 +535,7 @@ export function initDesigner(c) {
     if (d.card && d.moved) { spread(); size(); arrows(); paintBar(ctx); canvas.dataset.moved = '1'; setTimeout(() => delete canvas.dataset.moved, 0); }
   });
   addEventListener('pointercancel', () => { drag = null; if (line) { line = null; arrows(); } });
-  canvas.addEventListener('click', (e) => { if (canvas.dataset.moved || e.target.closest('.dz-chip,[data-plug]')) return; const c = e.target.closest('.dz-card'); if (c) pick(c.dataset.kind, c.dataset.node); });
+  canvas.addEventListener('click', (e) => { if (canvas.dataset.moved || e.target.closest('.dz-chip,[data-plug],[data-card],.btn')) return; const c = e.target.closest('.dz-card'); if (c) pick(c.dataset.kind, c.dataset.node); });
   map.addEventListener('pointerover', (e) => { const c = e.target.closest('.dz-card'); if (!drag) arrows(c?.dataset.node || null); });
   map.addEventListener('pointerleave', () => { if (!drag) arrows(); });
   addEventListener('beforeunload', (e) => { if (dirty()) e.preventDefault(); });
@@ -464,8 +543,9 @@ export function initDesigner(c) {
 /** Per state push: load once, poll while something is being applied, refresh the live dots without touching the panel. */
 export function renderDesigner(c) {
   ctx = c; $('designerView').classList.toggle('is-ro', !!c.S?.readOnly);
+  if (watching()) loadPast(); // cached for a minute in api.js
   if (!info && !loading && !failed) { paint(); load(); return; }
-  const live = JSON.stringify([draft?.teams.map((t) => laneState(c.S, t.id)), c.S?.design, c.S?.readOnly]);
-  if (live !== lastLive && !drag) { lastLive = live; if (draft) { paint({ panel: false }); } }
-  if (!timer) timer = setInterval(() => { if (ctx.view === 'designer' && !document.hidden && !drag && !saving && !document.activeElement?.closest?.('#dzSide')) load({ keep: true }); }, 15_000);
+  const w = watching(); const live = JSON.stringify([c.view, draft?.teams.map((t) => (w ? teamNow(c.S, t.id) : laneState(c.S, t.id))), c.S?.design, c.S?.readOnly, w && [boardNow(c.S?.board?.tasks), liveNow(c.S, 1), c.openItems().length]]);
+  if (live !== lastLive && !drag) { const other = !lastLive.startsWith(`["${c.view}"`); lastLive = live; if (draft) paint({ panel: other }); }
+  if (!timer) timer = setInterval(() => { if (inView() && !document.hidden && !drag && !saving && !document.activeElement?.closest?.('#dzSide')) load({ keep: true }); }, 15_000);
 }

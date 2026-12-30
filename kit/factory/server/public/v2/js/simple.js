@@ -4,7 +4,7 @@ import { isSimple, siteLinks } from './simple-logic.js';
 
 const KEY = 'factory-v2-advanced';
 const $ = (id) => document.getElementById(id);
-const ORDER = ['railLanes', 'railBoard', 'railPreview', 'railLive', 'railInbox', 'fsChip', 'railSpacer', 'railDesigner', 'railFloor', 'railSettings'];
+const ORDER = ['railLanes', 'railBoard', 'railPreview', 'railLive', 'railInbox', 'fsChip', 'railSpacer', 'railDesigner', 'railSettings'];
 let original = null;
 let sig = '';
 

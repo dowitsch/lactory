@@ -180,7 +180,7 @@
     "note": "factory dep: packages above these download counts (and not abandoned/deprecated) are auto-approved"
   },
   "layers": {
-    "note": "CONTINUOUS LOOPS (janitor, UX, perf) vs BOARD WORK (Kanban cards built by lanes). Never mixed in UI or KPIs. Model: factory/lib/layers.mjs -> /api/state.architecture.",
+    "note": "CONTINUOUS LOOPS (janitor, UX, perf) vs BOARD WORK (Kanban cards built by lanes). Never mixed in UI or KPIs.",
     "perf": {
       "enabled": false,
       "budgetPerDay": 30,

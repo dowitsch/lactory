@@ -15,7 +15,6 @@ import { readOnlyBlocks, accessCheck, bobPermissionDecision } from './guards.mjs
 import { bobRoute, bobTick, BOB_PROMPT } from './bob.mjs';
 import { ensureToken, openTickets as bobOpenTickets, BOB_FILE } from '../lib/bob.mjs';
 import { UX_DIR, UX_PROMPT, uxCfg, uxPrepare, uxTick } from './ux.mjs';
-import { layers } from '../lib/layers.mjs';
 import { overview as archOverview, agentDetail as archAgent } from '../lib/architecture.mjs';
 import { contextRoute, CONTEXT_NOTE } from './context.mjs';
 import { janitorStats, recordHealth } from '../lib/janitor-stats.mjs';
@@ -639,8 +638,6 @@ function snapshot() {
     teams: Object.fromEntries(Object.entries(teams).map(([id, r]) => [id, r.snapshot()])),
     design: designInfo(),
   };
-  // 🏗 architecture model (two layers) for the Floor's big picture — derived from the fields above, no extra I/O
-  out.architecture = layers({ ...out, lanes, runner: run, layerCfg: cfg.layers, janitorEvery: Number(janitorCfg().everyMinutes) || 0, product: out.product, ux: out.ux && { ...ux.snapshot(), run: out.ux.run, card: out.ux.card } });
   return out;
 }
 
@@ -894,8 +891,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/state') return json(res, 200, snapshot());
     if (url.pathname === '/api/design' && req.method === 'GET') return json(res, 200, designGet());
     if (url.pathname.startsWith('/api/design/saved/') && req.method === 'GET') { const d = savedDesign(url.pathname.slice(18)); return d ? json(res, 200, d) : json(res, 404, { error: 'no such design' }); }
-    // 🗺 explainable factory (Floor deep dive): overview + per-agent depth, read-only (factory/lib/architecture.mjs)
-    if (url.pathname === '/api/architecture') return json(res, 200, { ...archOverview(ROOT_DIR_TEAM, paths.events, Number(url.searchParams.get('hours')) || 24), live: snapshot().architecture });
+    // 🗺 explainable factory (agent panel, who wrote to whom): overview + per-agent depth, read-only (factory/lib/architecture.mjs)
+    if (url.pathname === '/api/architecture') return json(res, 200, { ...archOverview(ROOT_DIR_TEAM, paths.events, Number(url.searchParams.get('hours')) || 24) });
     if (url.pathname.startsWith('/api/architecture/agent/')) { const d = archAgent(ROOT_DIR_TEAM, paths.events, decodeURIComponent(url.pathname.slice(24)), Number(url.searchParams.get('hours')) || 24); return d ? json(res, 200, d) : json(res, 404, { error: 'unknown agent' }); }
     // 🧹 janitor state pages (additive, read-only): KPIs + series, cards, ships, agents, incidents, tunings, health — cached 60 s
     if (url.pathname === '/api/janitor' && req.method === 'GET') return json(res, 200, janitorStatsCached(Number(url.searchParams.get('hours')) || 24));

@@ -17,7 +17,6 @@ import { initArchPanel } from './archpanel.js';
 import { initPulse, renderPulse } from './pulse.js';
 import { initJanitor, renderJanitor } from './janitor.js';
 import { initSettings, renderSettings } from './settings.js';
-import { initFloor, renderFloor, syncFloor } from './floor.js';
 import { initDesigner, renderDesigner } from './designer.js';
 import { linkifyIds } from './links.js';
 import { initPalette, togglePalette, refreshPalette } from './palette.js';
@@ -193,9 +192,7 @@ function render(next) {
   $('pulseView').hidden = ctx.view !== 'pulse';
   $('janitorView').hidden = ctx.view !== 'janitor';
   $('settingsView').hidden = ctx.view !== 'settings';
-  $('floorView').hidden = ctx.view !== 'floor';
-  $('designerView').hidden = ctx.view !== 'designer';
-  safe(syncFloor, ctx); // pauses the scene when hidden, resizes it on show
+  $('designerView').hidden = ctx.view !== 'designer' && ctx.view !== 'factory';
   safe(renderSimple, ctx);
   $('laneView').dataset.lane = ctx.lane;
   safe(renderRail, ctx);
@@ -220,10 +217,8 @@ function render(next) {
     safe(renderJanitor, ctx);
   } else if (ctx.view === 'settings') {
     safe(renderSettings, ctx);
-  } else if (ctx.view === 'designer') {
+  } else if (ctx.view === 'designer' || ctx.view === 'factory') {
     safe(renderDesigner, ctx);
-  } else if (ctx.view === 'floor') {
-    safe(renderFloor, ctx);
   } else {
     safe(renderBoard, ctx);
   }
@@ -253,7 +248,6 @@ initPulse(ctx);
 initJanitor(ctx);
 initSettings(ctx);
 initSimple(ctx);
-initFloor(ctx);
 initDesigner(ctx);
 initPalette(ctx);
 // ⌘K / Ctrl+K toggles the palette (never on top of another open sheet)

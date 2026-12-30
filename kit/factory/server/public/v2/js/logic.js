@@ -91,6 +91,7 @@ export function laneState(s, lane) {
   return 'idle';
 }
 
+export const laneSnapOf = (s, lane) => laneSnap(s, lane);
 /** The card a lane works on right now (or null). */
 export function laneCard(s, lane) {
   const tasks = s?.board?.tasks || [];
@@ -270,10 +271,10 @@ export function lastReportLine(s, lane) {
 }
 
 /** Non-lane views (each has its own hash and section). */
-export const VIEWS = ['inbox', 'board', 'pulse', 'janitor', 'settings', 'floor', 'designer'];
+export const VIEWS = ['inbox', 'board', 'pulse', 'janitor', 'settings', 'factory', 'designer'];
 
 /**
- * "#lane=ux" → { view: 'lane', lane: 'ux' } · "#inbox" / "#board" / "#pulse" / "#janitor" / "#settings" / "#floor" → { view } · else null.
+ * "#lane=ux" → { view: 'lane', lane: 'ux' } · "#inbox" / "#board" / "#pulse" / "#janitor" / "#settings" / "#factory" (Watch) / "#designer" (Edit); the old "#floor" → { view } · else null.
  * "#lane=<unknown>" → { view: 'lane', lane: null, fix: true } (fall back + clean the hash).
  * A card panel rides along as "&card=T-12" ("#board&card=T-12"); "#card=T-12" alone opens it over the board.
  * A run panel rides along as "&run=<lane>:<key>"; "#run=ux:live" alone opens it over that lane.
@@ -285,6 +286,7 @@ export function parseHash(hash) {
   const run = cm?.[2] ? parseRunId(cm[2]) : null;
   const extra = cm?.[1] ? { card: cm[1] } : run ? { run: `${run.lane}:${run.key}` } : {};
   if (!h && cm) return cm[1] ? { view: 'board', ...extra } : run ? { view: 'lane', lane: run.lane, ...extra } : null;
+  if (h === 'floor') return { view: 'factory', ...extra }; // old links
   if (VIEWS.includes(h)) return { view: h, ...extra };
   const m = h.match(/^lane=([\w-]+)$/);
   if (!m) return null;
@@ -628,8 +630,8 @@ const PAL_VIEWS = [
   ['pulse', 'Pulse', 'metrics activity runs tokens cost'],
   ['janitor', 'Janitor', 'health tunings incidents agents changes'],
   ['settings', 'Settings', 'preferences full send notifications voice usage'],
-  ['floor', 'Floor', 'floor scene pixel factory crew'],
-  ['designer', 'Designer', 'design teams agents files rights hooks mcp models'],
+  ['factory', 'Factory', 'watch map teams crew floor live who works'],
+  ['designer', 'Edit factory', 'designer design teams agents files rights hooks mcp models'],
 ];
 const PAL_MAX = 30;
 const PAL_CARDS = 8;

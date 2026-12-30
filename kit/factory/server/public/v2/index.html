@@ -30,8 +30,6 @@
   <link rel="stylesheet" href="css/theme.css">
   <link rel="stylesheet" href="css/v2.css">
   <link rel="stylesheet" href="css/live.css">
-  <link rel="stylesheet" href="css/map.css">
-  <link rel="stylesheet" href="css/talk.css">
   <link rel="stylesheet" href="css/designer.css">
 </head>
 <body class="is-loading">
@@ -53,8 +51,7 @@
       <button type="button" class="rail__item" id="railBoard" data-go="board" aria-label="Board"><span class="rail__icon" data-icon="board"></span><span class="rail__count" id="railBoardCount" hidden></span><span class="rail__tip" aria-hidden="true">Board</span></button>
       <button type="button" class="rail__item" id="railPulse" data-adv data-go="pulse" aria-label="Pulse"><span class="rail__icon" data-icon="pulse"></span><span class="rail__tip" aria-hidden="true">Pulse</span></button>
       <button type="button" class="rail__item" id="railJanitor" data-adv data-go="janitor" aria-label="Janitor"><span class="rail__icon" data-icon="broom"></span><span class="rail__tip" aria-hidden="true">Janitor</span></button>
-      <button type="button" class="rail__item" id="railDesigner" data-go="designer" aria-label="Designer"><span class="rail__icon" data-icon="design"></span><i class="rail__count" id="railDesignerNew" aria-label="changed" hidden>•</i><span class="rail__tip" aria-hidden="true">Designer</span></button>
-      <button type="button" class="rail__item" id="railFloor" data-go="floor" aria-label="Floor"><span class="rail__icon" data-icon="grid"></span><span class="rail__tip" aria-hidden="true">Floor</span></button>
+      <button type="button" class="rail__item" id="railDesigner" data-go="factory" aria-label="Factory"><span class="rail__icon" data-icon="factory"></span><i class="rail__count" id="railDesignerNew" aria-label="changed" hidden>•</i><span class="rail__tip" aria-hidden="true">Factory</span></button>
       <button type="button" class="rail__item" id="railPalette" data-adv aria-label="Commands (⌘K)" aria-keyshortcuts="Meta+K Control+K" aria-haspopup="dialog" aria-controls="palette"><span class="rail__icon" data-icon="search"></span><span class="rail__tip" aria-hidden="true">Commands<small>⌘K</small></span></button>
       <button type="button" class="rail__item" id="railSettings" data-go="settings" aria-label="Settings"><span class="rail__icon" data-icon="settings"></span><span class="rail__tip" aria-hidden="true">Settings</span></button>
     </nav>
@@ -184,46 +181,29 @@
           <div class="pulse__body settings__body" id="settingsBody"></div>
         </div>
       </section>
-      <section class="view pulse floor" id="floorView" aria-labelledby="floorTitle" hidden>
-        <header class="lane-head pulse-head">
-          <span class="lane-head__icon" data-icon="grid"></span>
-          <div class="lane-head__text">
-            <h1 id="floorTitle">Floor</h1>
-            <p class="lane-head__status" id="floorStatus"></p>
-          </div>
-          <div class="win floor__mode" id="floorMode" role="group" aria-label="Floor view">
-            <button type="button" class="win__btn" data-floor-mode="map" aria-pressed="true">Map</button>
-            <button type="button" class="win__btn" data-floor-mode="talk" aria-pressed="false">Talk</button>
-            <button type="button" class="win__btn" data-floor-mode="pixel" aria-pressed="false">Pixel</button>
-          </div>
-        </header>
-        <div class="scroller fmap-scroll" id="floorMap"></div>
-        <div class="scroller talk-scroll" id="floorTalk" hidden></div>
-        <div class="floor__wrap" id="floorPixel" hidden>
-          <div class="floor__stage" id="floorStage" tabindex="-1"></div>
-          <div class="floor__msg" id="floorMsg" role="status" aria-live="polite" hidden></div>
-        </div>
-      </section>
       <section class="view dz" id="designerView" aria-labelledby="designerTitle" hidden>
         <header class="lane-head">
-          <span class="lane-head__icon" data-icon="design"></span>
+          <span class="lane-head__icon" data-icon="factory"></span>
           <div class="lane-head__text">
-            <h1 id="designerTitle">Designer</h1>
+            <h1 id="designerTitle">Factory</h1>
             <p class="lane-head__status" id="designerStatus" role="status"></p>
           </div>
+          <div class="win" id="dzMode" role="group" aria-label="Watch or edit"><button type="button" class="win__btn" data-go="factory" aria-pressed="true">Watch</button><button type="button" class="win__btn" id="dzEdit" data-go="designer" aria-pressed="false">Edit</button></div>
         </header>
         <div class="dz__news dz__news--move" id="dzMove" role="status" hidden></div>
         <div class="dz__news" id="dzNews" hidden><span id="dzNewsText"></span><button type="button" class="btn" id="dzNewsOpen">Show changes</button></div>
         <div class="dz__msg" id="dzMsg" hidden></div>
         <div class="dz__work" id="dzWork" hidden>
           <div class="dz__tools">
-            <button type="button" class="btn dz__add" id="dzAddTeam">Add team</button>
-            <button type="button" class="btn dz__add" id="dzAddFile">Add file</button>
-            <button type="button" class="btn btn--ghost" data-act="open:agents">Agents</button>
-            <button type="button" class="btn btn--ghost" data-act="open:rules">Checks</button>
-            <button type="button" class="btn btn--ghost" data-act="open:mcp">Outside tools</button>
-            <button type="button" class="btn btn--ghost" data-act="open:saved">Saved factories</button>
-            <button type="button" class="btn btn--ghost" data-act="open:history">History</button>
+            <button type="button" class="btn dz__w" id="dzTourStart"><span data-icon="play"></span>How a card travels</button>
+            <div class="win dz__w" role="group" aria-label="Arrows show"><button type="button" class="win__btn" data-past="0" aria-pressed="true">Allowed</button><button type="button" class="win__btn" data-past="1" aria-pressed="false">Last 24 h</button></div>
+            <button type="button" class="btn dz__add dz__e" id="dzAddTeam">Add team</button>
+            <button type="button" class="btn dz__add dz__e" id="dzAddFile">Add file</button>
+            <button type="button" class="btn btn--ghost dz__e" data-act="open:agents">Agents</button>
+            <button type="button" class="btn btn--ghost dz__e" data-act="open:rules">Checks</button>
+            <button type="button" class="btn btn--ghost dz__e" data-act="open:mcp">Outside tools</button>
+            <button type="button" class="btn btn--ghost dz__e" data-act="open:saved">Saved factories</button>
+            <button type="button" class="btn btn--ghost dz__e" data-act="open:history">History</button>
             <span class="dz__gap"></span>
             <button type="button" class="btn btn--ghost dz__z" id="dzOut" aria-label="Zoom out">−</button>
             <button type="button" class="btn btn--ghost dz__z" id="dzIn" aria-label="Zoom in">+</button>
@@ -234,6 +214,7 @@
             <header><h2 id="dzSideTitle"></h2><button type="button" class="icon-btn" id="dzClose" aria-label="Close" hidden><span data-icon="x"></span></button></header>
             <div class="dz__body" id="dzSideBody"></div>
           </aside>
+          <div class="dz__bar" id="dzTour" role="region" aria-label="How a card travels" hidden><div id="dzTourText" role="status"></div><button type="button" class="btn btn--ghost" id="dzTourEnd">Close</button><button type="button" class="btn" id="dzTourBack">Back</button><button type="button" class="btn btn--primary" id="dzTourNext">Next</button></div>
           <div class="dz__bar" id="dzBar" hidden><div id="dzBarText" role="status"></div><button type="button" class="btn btn--ghost" id="dzDiscard">Discard</button><button type="button" class="btn btn--primary" id="dzSave">Save</button></div>
         </div>
       </section>
@@ -269,8 +250,7 @@
     <div class="sheet__head"><h2 id="moreSheetTitle">More</h2><button type="button" class="icon-btn" data-close aria-label="Close"><span data-icon="x"></span></button></div>
     <ul class="lane-list">
       <li data-adv><button type="button" class="lane-row more-row" data-go="janitor"><span class="more-row__icon" data-icon="broom"></span><span><span class="lane-row__name">Janitor</span><span class="lane-row__line">Health, tunings, incidents, agents, changes</span></span></button></li>
-      <li><button type="button" class="lane-row more-row" data-go="designer"><span class="more-row__icon" data-icon="design"></span><span><span class="lane-row__name">Designer</span><span class="lane-row__line">Teams, agents, files and who may do what</span></span></button></li>
-      <li><button type="button" class="lane-row more-row" data-go="floor"><span class="more-row__icon" data-icon="grid"></span><span><span class="lane-row__name">Floor</span><span class="lane-row__line">Pixel factory scene</span></span></button></li>
+      <li><button type="button" class="lane-row more-row" data-go="factory"><span class="more-row__icon" data-icon="factory"></span><span><span class="lane-row__name">Factory</span><span class="lane-row__line">Who works on what, and how your teams are set up</span></span></button></li>
       <li><button type="button" class="lane-row more-row" data-go="settings"><span class="more-row__icon" data-icon="settings"></span><span><span class="lane-row__name">Settings</span><span class="lane-row__line">Full send, notifications, usage</span></span></button></li>
       <li data-adv><button type="button" class="lane-row more-row" data-palette aria-haspopup="dialog" aria-controls="palette"><span class="more-row__icon" data-icon="search"></span><span><span class="lane-row__name">Commands</span><span class="lane-row__line">Go to, cards, switches</span></span></button></li>
     </ul>

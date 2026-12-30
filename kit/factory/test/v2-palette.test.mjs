@@ -15,7 +15,7 @@ const labels = (items, g) => items.filter((i) => i.group === g).map((i) => i.lab
 test('empty query: Go to (views + visible lanes) then Actions, no cards or commands', () => {
   const items = paletteItems(base, { lane: 'foreman' });
   assert.deepEqual(groups(items), ['Go to', 'Actions']);
-  assert.deepEqual(labels(items, 'Go to'), ['Inbox', 'Board', 'Pulse', 'Janitor', 'Settings', 'Floor', 'Designer', 'Builder', 'Product', 'Quick dev', 'Bob', 'Janitor chat']);
+  assert.deepEqual(labels(items, 'Go to'), ['Inbox', 'Board', 'Pulse', 'Janitor', 'Settings', 'Factory', 'Edit factory', 'Builder', 'Product', 'Quick dev', 'Bob', 'Janitor chat']);
   assert.deepEqual(labels(items, 'Actions'), ['Turn full send on', 'Notifications…', 'Stop Builder', 'New session for Builder']);
   assert.deepEqual(PALETTE_GROUPS, ['Go to', 'Cards', 'Commands', 'Actions']);
   assert.ok(items.length <= 30);

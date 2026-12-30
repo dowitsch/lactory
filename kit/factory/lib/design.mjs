@@ -35,7 +35,7 @@ export function validate(raw, agents = []) {
   for (const t of d.teams) {
     if (!ID.test(t.id || '')) out.push(`Team "${t.name}": the short name may only use a–z, 0–9 and -`);
     if (ids.has(t.id)) out.push(`Two teams are called "${t.id}"`);
-    if (known.has(t.id) || t.id === 'you' || t.id === 'board') out.push(`Team "${t.name}" needs a different name: "${t.id}" is taken`);
+    if (known.has(t.id) || ['you', 'board', 'live'].includes(t.id)) out.push(`Team "${t.name}" needs a different name: "${t.id}" is taken`);
     ids.add(t.id);
     if (t.leader.model && !MODELS.includes(t.leader.model)) out.push(`Team "${t.name}": unknown model "${t.leader.model}"`);
     if (!BUILTIN.includes(t.id) && !t.leader.agent) out.push(`Team "${t.name}" has no leader`);

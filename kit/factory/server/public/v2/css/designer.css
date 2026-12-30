@@ -62,7 +62,7 @@
 .dz.is-ro .dz__add, .dz.is-ro .dz-plug { display: none; }
 
 @media (max-width: 1023px) {
-  .dz > .lane-head { display: none; } /* the top bar already says Designer */
+  .dz .lane-head__icon, .dz .lane-head h1 { display: none; } .dz .lane-head { min-height: 52px; height: auto; } .dz .win__btn { min-height: 40px; } /* the top bar already says Factory */
   .dz__work { grid-template: "tools" auto "canvas" 1fr "bar" auto / minmax(0, 1fr); position: relative; }
   .dz__tools { flex-wrap: nowrap; overflow-x: auto; } .dz__tools .btn { min-height: var(--touch); flex: none; } .dz__tools .dz__gap { display: none; }
   .dz__side { display: none; } .dz__side.is-open { display: flex; position: fixed; inset: 0; z-index: 26; border: 0; padding: var(--sat) var(--sar) var(--sab) var(--sal); }
@@ -74,3 +74,15 @@
 .dz-ol { margin: 0; padding-left: 20px; color: var(--ink-2); display: grid; gap: 4px; }
 .dz-rows .dz-mv { display: grid; gap: 8px; } .dz-rows .dz-mv select { width: 100%; }
 @media (max-width: 1023px) { .dz__news { flex-wrap: wrap; } .dz__news span { flex-basis: 100%; } .dz__news .btn { min-height: var(--touch); } }
+
+/* Watch: the same map, live */
+.dz:not(.is-watch) .dz__w, .is-watch .dz__e { display: none !important; }
+.dz .dz__w .i { width: 16px; height: 16px; } #dzEdit.has-draft::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--working); }
+.is-watch .dz-card { cursor: pointer; } .is-watch .dz-card.st-working { border-color: var(--working); } .is-watch .dz-card.st-needs { border-color: var(--needs); } .is-watch .dz-card--file { opacity: .8; }
+.dz-card.is-dimmed { opacity: .25; } .dz-card--live { background: color-mix(in srgb, var(--go) 10%, var(--raised)); border-color: color-mix(in srgb, var(--go) 40%, transparent); }
+.dz-who { display: flex; align-items: center; gap: 10px; } .is-watch .dz-flow { grid-template-columns: 1fr 1fr 1fr; } .is-watch .dz-flow b { display: block; font-size: 18px; }
+.dz-last { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.dz-now { border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--overlay); padding: 8px 10px; text-align: left; font-size: 14.5px; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; } .dz-now:hover { border-color: var(--ink-3); } .dz-now b { font-family: var(--mono); font-weight: 600; font-size: 13px; color: var(--ink-2); margin-right: 4px; }
+.dz-edge.is-unused path { opacity: .16; stroke-dasharray: 2 5; }
+#dzTourText small { color: var(--ink-3); font-size: var(--t-meta); } #dzTourText span { white-space: normal; font-size: var(--t-ui); }
+@media (max-width: 1023px) { #dzTour { flex-wrap: wrap; } #dzTour > div { flex-basis: 100%; } #dzTour .btn { flex: 1; } }
