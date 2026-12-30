@@ -167,9 +167,17 @@ try {
   for (const [svc, def] of Object.entries(cfg.services || {})) {
     if (!def.mem_limit) continue;
     const live = sh(`docker inspect ${cfg.name}-${svc}-1 --format '{{.HostConfig.Memory}}' 2>/dev/null`);
+    // live ABOVE main = a hand hotfix while the compose fix card is pending (foli 2026-12-30: vite 768m OOM loop → 1536m, T-562): never recreate down
+    if (live && Number(live) > Number(def.mem_limit) && Number(def.mem_limit) > 0) { warn.push(`LIMITS: ${cfg.name}-${svc}-1 runs a hand-raised ${Math.round(Number(live) / 2 ** 20)} MB > main's ${Math.round(Number(def.mem_limit) / 2 ** 20)} MB — do NOT recreate from main until the compose fix card ships`); continue; }
     if (live && Number(live) !== Number(def.mem_limit)) warn.push(`LIMITS NOT LIVE: ${cfg.name}-${svc}-1 memory ${Math.round(Number(live) / 2 ** 20)} MB, main's compose.yaml says ${Math.round(Number(def.mem_limit) / 2 ** 20)} MB → janitor: recreate that dev service from main's compose when no test runs (dev only, no volumes)`);
   }
 } catch { /* compose unavailable */ }
+// 6d. crash loop behind "Up": restart: unless-stopped hides it from the state checks above (foli 2026-12-30: dev vite OOM at a
+// 768m cap, RestartCount 18 in 20 min, full CPU per start — found by the Chief, not by this check)
+for (const line of (sh(`docker ps --format '{{.Names}}'`) || '').split('\n').filter(Boolean)) {
+  const [rc, started] = (sh(`docker inspect ${line} --format '{{.RestartCount}} {{.State.StartedAt}}'`) || '').split(' ');
+  if (Number(rc) >= 3 && Date.now() - Date.parse(started) < 10 * 60e3) bad.push(`CRASH LOOP: ${line} restarted ${rc}× (last start ${Math.round((Date.now() - Date.parse(started)) / 60e3)} min ago) — docker logs ${line} --tail 30 (OOM at a mem cap? see rules/factory.md 'limits live')`);
+}
 if (!sh(`getent hosts api.anthropic.com`)) bad.push('host cannot resolve api.anthropic.com (DNS down → every agent fails)');
 
 // 7. foreman context size (latest main-session call)
