@@ -28,7 +28,12 @@ function client({ tts = () => new Response(new Uint8Array([1, 2]), { status: 200
   const v = createVoiceClient({ fetchImpl, onState: (s) => states.push(s) });
   return { v, calls, states };
 }
-const settle = () => new Promise((r) => setTimeout(r, 30));
+// settle(): let the fake fetch → Audio → onended chain run. A fixed 30 ms raced it under host load (load 45: 'speaking' still
+// 'product' → flaky selftest blocked a factory-apply, 2026-12-30). With a predicate it polls until true (max 3 s), never sleeps blind.
+const settle = async (done = null) => {
+  await new Promise((r) => setTimeout(r, 30));
+  for (const end = Date.now() + 3000; done && !done() && Date.now() < end;) await new Promise((r) => setTimeout(r, 10));
+};
 const turn = (ts, text = 'Done.') => ({ type: 'turn', ts, text });
 
 test('exports the three voice lanes', () => {
@@ -50,7 +55,7 @@ test('enabled: posts {lane, ts} with the UI header and plays the audio; never tw
   assert.equal(localStorage.getItem('factory-voice'), 'true');
   v.speakTurn('product', turn(7));
   v.speakTurn('product', turn(7));
-  await settle();
+  await settle(() => states.length && states.at(-1).speaking === null && states.some((s) => s.speaking === 'product'));
   const tts = calls.filter((c) => c.url === '/api/voice/tts');
   assert.equal(tts.length, 1);
   assert.deepEqual(JSON.parse(tts[0].init.body), { lane: 'product', ts: 7 });
