@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { hostPressure } from '../lib/hq-link.mjs';
 import {
   appendEvent, board, readJSON, writeJSON, withLock, paths, STATUSES, gates, config, session, updateSession, ensureState, nextWork, draining, claimLane, trainBefore, baseFor, autoApprove, autoApprovePath, fullSend, ROOT,
 } from '../lib/store.mjs';
@@ -389,7 +390,10 @@ const commands = {
       const hasPlan = (() => { try { return fs.readdirSync('docs/plans').some((f) => f.startsWith(`${t.id}-`) || f === `${t.id}.md`); } catch { return false; } })();
       if (!hasPlan) console.log(`📐 PLAN REQUIRED (size ${t.size}): dispatch architect FIRST → docs/plans/${t.id}-<slug>.md with slices, tier per slice and a context pack each. No builder before the plan exists.`);
     }
-    if (fullSend() && !t?.uxOrder) console.log('🚀 FULL SEND is ON: no human, no preview. After make ci + reviews → task move <id> waiting (it becomes approved and ships immediately). Install packages freely. MEGA SWARM: max parallel builders; prep the next card (spec/plan) in the background.');
+    if (fullSend() && !t?.uxOrder) console.log('🚀 FULL SEND is ON: no human, no preview. After make ci + reviews → task move <id> waiting (it becomes approved and ships immediately). Install packages freely. ' + (() => { const h = hostPressure(); return h && h.pressure !== 'ok'
+      // foli 2026-12-30 19:00: 9-slice swarm on 4 CPUs → swap 100 %, load 22, RAM free 18 % — every builder slowed down
+      ? `🖥 HOST PRESSURE ${h.pressure} (load ${Math.round(h.load1)} on ${h.cpus} CPUs): max 2 builders at once, never two running tests in one tree; no background prep.`
+      : 'MEGA SWARM: max parallel builders; prep the next card (spec/plan) in the background.'; })());
     if (t.spec) console.log(`spec (from intake): ${t.spec}`);
     for (const f of t.feedback || []) if (!f.done) console.log(`feedback (${f.at}): ${f.text}`);
   },
