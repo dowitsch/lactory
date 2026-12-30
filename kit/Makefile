@@ -183,7 +183,7 @@ ci: ## Full gate: lint + types + tests + build. Agents must pass this. Quiet: 1 
 	  key=$$(scripts/ci-cache-key.sh $$step 2>/dev/null || true); stamp=/tmp/af-ci-$(PROJECT)-$(notdir $(CURDIR))-$$step.ok; \
 	  if [ -n "$$key" ] && [ "$$(cat $$stamp 2>/dev/null)" = "$$key" ]; then echo "♻ $$step (inputs unchanged since its last green run here — cached; CI_NOCACHE=1 forces)"; steps="$$steps $$step=cached"; continue; fi; \
 	  heavy=""; case " $(CI_HEAVY) " in *" $$step "*) heavy=1;; esac; \
-	  if [ -n "$$heavy" ] && command -v flock >/dev/null; then exec 9>>/tmp/af-ci-heavy.lock; w=$$(date +%s); flock -w 1800 9 || true; w=$$(( $$(date +%s) - w )); [ $$w -gt 5 ] && echo "⏳ $$step waited $${w}s for the host's heavy-step lock"; fi; \
+	  if [ -n "$$heavy" ] && command -v flock >/dev/null; then exec 9>>/tmp/af-ci-heavy.lock; w=$$(date +%s); AF_YIELD_PID=$$$$ scripts/heavy-yield.sh yield; AF_YIELD_PID=$$$$ scripts/heavy-yield.sh want; flock -w 1800 9 || true; AF_YIELD_PID=$$$$ scripts/heavy-yield.sh got; w=$$(( $$(date +%s) - w )); [ $$w -gt 5 ] && echo "⏳ $$step waited $${w}s for the host's heavy-step lock"; fi; \
 	  if AF_HEAVY_HELD=$$heavy $(MAKE) --no-print-directory $$step > $$log 2>&1; then [ -n "$$heavy" ] && flock -u 9 2>/dev/null; \
 	    [ -n "$$key" ] && echo "$$key" > $$stamp; \
 	    steps="$$steps $$step=$$(( $$(date +%s) - s ))s$$( [ $$w -gt 5 ] && echo "(lock $${w}s)")"; echo "✅ $$step ($$(( $$(date +%s) - s ))s) $$(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' $$log | grep -E '^\s*Tests:|^⏭' | tail -1 | xargs)"; \

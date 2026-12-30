@@ -54,6 +54,15 @@ for (const f of list) {
     if (r && id && start[id]) { ships.push({ id, min: (e.ts - start[id]) / 60000, ok: r[1] === 'ok' }); delete start[id]; }
   }
   console.log(`\n🏭 ${f.slug} — last ${hours} h vs goals`);
+  // THROUGHPUT FIRST (2026-12-30: CI seconds were "optimized" while cards shipped fell 22 → 6 per 10 h). Board cards only.
+  {
+    const W = 6 * 3600_000, t = Date.now();
+    let board = []; try { board = (await (await fetch(`${f.api || `http://127.0.0.1:${f.consolePort}`}/api/state`, { signal: AbortSignal.timeout(8000) })).json()).board?.tasks || []; } catch { /* below */ }
+    const okIn = (a, b) => board.filter((x) => x.status === 'done' && !['UX', 'PERF'].includes(x.lane) && !/⚡/.test(x.title || '') && Date.parse(x.updated || 0) >= a && Date.parse(x.updated || 0) < b).length;
+    const now6 = okIn(t - W, t), prev6 = okIn(t - 2 * W, t - W);
+    const mark = prev6 && now6 < prev6 * 0.7 ? '❌' : now6 === 0 ? '❌' : '✅';
+    console.log(`  ${mark} SHIPPED cards last 6 h: ${now6} (6 h before: ${prev6})${mark === '❌' ? ' — throughput is THE goal: find what blocks lanes before any CI tuning' : ''}`);
+  }
   for (const [tree, a] of Object.entries(ci)) {
     const p50 = m(q(a, 0.5)), mx = m(Math.max(...a));
     const mark = p50 > G.ciP50 * 2 || mx > G.ciMax * 2 ? '❌' : p50 > G.ciP50 || mx > G.ciMax ? '⚠' : '✅';

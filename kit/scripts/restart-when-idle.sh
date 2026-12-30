@@ -30,6 +30,11 @@ for _ in $(seq 1 1440); do
   # From 45 min on the 2nd window stays open until the restart (2026-12-24 03:05: console code unloaded 4 h 20 min; every
   # window closed just before the lanes went idle and they grabbed the next card at once).
   el=$(( $(date +%s) - START ))
+  # A build lane idle under the drain for 5 min → drain off for good (restart waits for a natural gap). Foli 2026-12-30 10:21:
+  # a card shipped, lane B sat idle behind the open-ended 2nd window while lane A had hours of work left.
+  if [ -e "$DRAIN" ] && curl -s -m 5 http://127.0.0.1:$CONSOLE_PORT/api/state | jq -e '[.lanes // {} | .[] | select(.stage == "idle")] | length > 0' >/dev/null 2>&1; then
+    LANE_IDLE=$(( ${LANE_IDLE:-0} + 10 )); [ "$LANE_IDLE" -ge 300 ] && { NO_DRAIN=1; echo "drain off: a build lane idled ${LANE_IDLE}s"; }
+  fi
   if [ "$chat" = free ] && [ "${NO_DRAIN:-0}" != 1 ] && { [ $el -lt 1200 ] || [ $el -ge 2700 ]; }; then touch "$DRAIN"; else rm -f "$DRAIN"; fi
   # After 2 h waiting the 🎨 UX loop's foreground turn no longer blocks (autonomous at night; its background agents still do).
   if [ $el -ge 7200 ]; then UXB='[$s.product]'; else UXB='[$s.product, $s.ux]'; fi
