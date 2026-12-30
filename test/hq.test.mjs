@@ -172,3 +172,72 @@ test('chief guard: adopted factories are read-only for the Chief, their prod dir
   assert.equal(decide('Bash', { command: 'tail -5 /h/home-dev/factory/state/events.jsonl' }, ctx), null);
   assert.equal(decide('Read', { file_path: '/h/home-dev/factory/learnings.md' }, ctx), null);
 });
+
+test('directives: deadline parse, auto-scope, progress, pace, brief', async () => {
+  const D = await import('../hq/directives.mjs');
+  const now = Date.parse('2026-12-30T10:00:00Z');
+  assert.equal(D.parseDeadline('do all backlog in the next 8 hours', now), now + 8 * 3600_000);
+  assert.equal(D.parseDeadline('fix it in 90 min', now), now + 90 * 60_000);
+  assert.equal(D.parseDeadline('no time given', now), null);
+  assert.ok(D.wantsAllOpen('Do all backlog tasks'));
+  assert.ok(!D.wantsAllOpen('make the 3D house nicer'));
+  const boards = { foli: [{ id: 'T-1', status: 'backlog' }, { id: 'T-2', status: 'building' }, { id: 'T-3', status: 'done' }] };
+  const d = D.create({ text: 'Do all backlog tasks in 8 hours', boards, now });
+  assert.equal(d.status, 'active');
+  assert.deepEqual(d.scope.cards.map((c) => c.id), ['T-1', 'T-2']);
+  assert.equal(d.deadline, now + 8 * 3600_000);
+  const later = { foli: [{ id: 'T-1', status: 'done' }, { id: 'T-2', status: 'dropped' }] };
+  const p = D.progressOf(d, later);
+  assert.deepEqual([p.done, p.total, p.dropped], [1, 1, 1]);
+  assert.equal(D.progressOf(d, {}).open.length, 2, 'unreachable factory: still open, never dropped');
+  const half = D.pace(d, { done: 0, total: 20 }, now + 4 * 3600_000);
+  assert.equal(half.expected, 10); assert.equal(half.state, 'behind');
+  assert.equal(D.pace(d, { done: 9, total: 20 }, now + 4 * 3600_000).state, 'on track');
+  assert.equal(D.pace(d, { done: 5, total: 20 }, now + 9 * 3600_000).state, 'overdue');
+  const scoping = D.create({ text: 'make the house nicer', boards, now });
+  assert.equal(scoping.status, 'scoping');
+  assert.match(D.brief(D.all(), now, 'foli'), /D-1 \[active\].*D-2 \[scoping\]/s);
+  assert.equal(D.brief(D.all().map((x) => ({ ...x, factories: ['shop'] })), now, 'foli'), '');
+  D.step(d.id, 'enforce', 'told foli janitor: hold UX');
+  assert.equal(D.steps(d.id).at(-1).kind, 'enforce');
+});
+
+test('host: parsing, groups, pressure, governor', async () => {
+  const H = await import('../lib/host.mjs');
+  assert.equal(H.pct('93.22%'), 93.22);
+  assert.equal(H.bytes('184.8MiB / 15.4GiB'), Math.round(184.8 * 1024 ** 2));
+  assert.equal(H.groupOf('af-foli', 'agent-factory', ['foli']), 'factory');
+  assert.equal(H.groupOf('funny_mclean', 'foli-dev', ['foli']), 'factory');
+  assert.equal(H.groupOf('foli-pv-ux-app-1', 'foli-pv-ux', ['foli']), 'factory');
+  assert.equal(H.groupOf('foli-app-1', 'foli', ['foli']), 'production');
+  assert.equal(H.groupOf('gphotos-sync', 'dowflix', ['foli']), 'homelab');
+  assert.equal(H.pressure({ load1: 4, cpus: 4, swap: 0.1 }), 'ok');
+  assert.equal(H.pressure({ load1: 8, cpus: 4, swap: 0.1 }), 'high');
+  assert.equal(H.pressure({ load1: 2, cpus: 4, swap: 0.95 }), 'critical');
+  const c = { ...H.DEFAULT_CFG, background: { g: 0.5, absent: 1 } };
+  assert.deepEqual(H.govern({ busy: true, level: 'ok', current: { g: 0 } }, c).map((a) => [a.name, a.cpus]), [['g', 0.5]], 'busy → cap; absent container ignored');
+  assert.deepEqual(H.govern({ busy: true, level: 'ok', current: { g: 0.5 } }, c), [], 'already capped');
+  const now = Date.now();
+  assert.deepEqual(H.govern({ busy: false, level: 'ok', current: { g: 0.5 }, idleSince: now - 5 * 60_000, now }, c), [], 'idle but not long enough');
+  assert.deepEqual(H.govern({ busy: false, level: 'ok', current: { g: 0.5 }, idleSince: now - 30 * 60_000, now }, c).map((a) => a.cpus), [0], 'release after calm');
+  assert.deepEqual(H.govern({ busy: false, level: 'high', current: { g: 0 } }, c).map((a) => a.cpus), [0.5], 'pressure alone caps');
+  assert.deepEqual(H.govern({ busy: true, level: 'ok', current: { g: 0 } }, { ...c, governor: false }), []);
+});
+
+test('hq-logic: chat items track a human message from sent to answered', async () => {
+  const { chatItems, route, dur, paceLabel } = await import('../hq/public/hq-logic.js');
+  const ev = [
+    { ts: 1, type: 'chat', role: 'human', text: 'hi', msgId: 'a' },
+    { ts: 2, type: 'run', phase: 'start', reason: 'human', label: 'your message', msgId: 'a' },
+    { ts: 3, type: 'tool', name: 'Bash', detail: 'ls' },
+    { ts: 4, type: 'chat', role: 'chief', text: 'partial', partial: true },
+  ];
+  let it = chatItems(ev);
+  assert.equal(it[0].state, 'reading');
+  assert.equal(it[1].tools.length, 1);
+  it = chatItems([...ev, { ts: 5, type: 'report', text: 'done' }, { ts: 6, type: 'run', phase: 'end', msgId: 'a', code: 0, ms: 4, tools: 1 }]);
+  assert.equal(it[0].state, 'answered'); assert.equal(it[1].report.text, 'done');
+  assert.deepEqual(route('#/d/D-12'), { view: 'chief', slug: null, directive: 'D-12' });
+  assert.equal(dur(59_000), '59s');
+  assert.equal(paceLabel({ status: 'active', pace: { state: 'behind' } }).cls, 'bad');
+});

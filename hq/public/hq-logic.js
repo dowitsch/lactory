@@ -22,10 +22,70 @@ export function boardChips(board = {}) {
   return ORDER.filter(([k]) => board[k] || k === 'done').map(([k, label]) => `${board[k] || 0} ${label}`);
 }
 
-/** '#/f/shop' → { view: 'factory', slug: 'shop' }. */
+/** '#/f/shop' → { view: 'factory', slug: 'shop' } · '#/d/D-3' → { view: 'chief', slug: null, directive: 'D-3' }. */
 export function route(hash) {
+  const d = String(hash || '').match(/^#\/d\/(D-\d+)\/?$/);
+  if (d) return { view: 'chief', slug: null, directive: d[1] };
   const m = String(hash || '').match(/^#\/(overview|chief|f\/([a-z0-9-]+))\/?$/);
   if (!m) return { view: 'overview', slug: null };
   if (m[2]) return { view: 'factory', slug: m[2] };
   return { view: m[1], slug: null };
+}
+
+/** 135000 → '2m 15s' · 7_500_000 → '2h 5m'. Pure. */
+export function dur(ms) {
+  const s = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60);
+  return h >= 48 ? `${Math.round(h / 24)}d` : `${h}h ${m}m`;
+}
+
+/**
+ * Chief events → chat items: human messages (with delivery state), runs (tools collapsed, partial texts, final report), system lines.
+ * state of a human message: queued (waiting for a busy Chief) → reading (its run started) → answered (its run ended). Pure.
+ */
+export function chatItems(events = [], live = null) {
+  const items = []; const runs = new Map(); const humans = new Map();
+  let cur = null;
+  for (const e of events) {
+    if (e.type === 'chat' && e.role === 'human') { const it = { kind: 'human', ts: e.ts, text: e.text, msgId: e.msgId, state: 'sent' }; items.push(it); if (e.msgId) humans.set(e.msgId, it); continue; }
+    if (e.type === 'system' && e.kind === 'queued') { const h = humans.get(e.msgId); if (h) { h.state = 'queued'; continue; } }
+    if (e.type === 'run' && e.phase === 'start') {
+      cur = { kind: 'run', ts: e.ts, reason: e.reason, label: e.label, msgId: e.msgId, tools: [], texts: [], report: null, end: null };
+      items.push(cur); runs.set(e.msgId, cur);
+      const h = humans.get(e.msgId); if (h) h.state = 'reading';
+      continue;
+    }
+    if (e.type === 'run' && e.phase === 'end') {
+      const r = runs.get(e.msgId) || cur; if (r) { r.end = e; }
+      const h = humans.get(e.msgId); if (h) h.state = e.code ? 'failed' : 'answered';
+      if (r === cur) cur = null;
+      continue;
+    }
+    if (e.type === 'tool') { if (cur) cur.tools.push(e); else items.push({ kind: 'tool', ts: e.ts, name: e.name, detail: e.detail }); continue; }
+    if (e.type === 'chat' && e.role === 'chief') { if (cur) cur.texts.push(e); else items.push({ kind: 'chief', ts: e.ts, text: e.text, partial: e.partial }); continue; }
+    if (e.type === 'report') { if (cur) cur.report = e; else items.push({ kind: 'report', ts: e.ts, text: e.text, cost: e.cost, reason: e.reason }); continue; }
+    items.push({ kind: 'system', ts: e.ts, text: e.text || '', sub: e.kind || e.type });
+  }
+  // old runs (before run events existed): drop partials that a later report repeats
+  if (live && cur) cur.live = true;
+  return items;
+}
+
+/** Tiny SVG sparkline path for values in [0, max]. Pure. */
+export function spark(values = [], w = 120, h = 28, max = Math.max(1, ...values)) {
+  if (!values.length) return '';
+  const step = values.length > 1 ? w / (values.length - 1) : 0;
+  return values.map((v, i) => `${i ? 'L' : 'M'}${(i * step).toFixed(1)},${(h - (Math.min(v, max) / max) * h).toFixed(1)}`).join(' ');
+}
+
+/** UI words for a directive's pace. Pure. */
+export function paceLabel(d) {
+  if (d.status === 'achieved') return { text: 'achieved', cls: 'ok' };
+  if (d.status === 'missed') return { text: 'missed', cls: 'bad' };
+  if (d.status === 'cancelled') return { text: 'cancelled', cls: 'muted' };
+  if (d.status === 'scoping') return { text: 'Chief is scoping', cls: 'warn' };
+  const st = d.pace?.state;
+  return { text: st || 'active', cls: st === 'behind' || st === 'overdue' ? 'bad' : st === 'on track' ? 'ok' : 'warn' };
 }

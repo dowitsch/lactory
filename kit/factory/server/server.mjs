@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nextWork, claimLane, trainBefore, autoApprove, autoApprovePath, fullSendState, paths, board, gates, session, config, agentRoster, writeJSON, readJSON, withLock, appendEvent, STATE, drainPath } from '../lib/store.mjs';
 import { createRunner } from './runner.mjs';
+import { hqDirectives, hostLine, underPressure } from '../lib/hq-link.mjs';
 import { execFileSync, execFile } from 'node:child_process';
 import { createVoice, voiceRoute } from './voice.mjs';
 import { readOnlyBlocks, accessCheck, bobPermissionDecision } from './guards.mjs';
@@ -433,6 +434,10 @@ function teamNudgeLane(lane, rn) {
   // While a CI runs the repeat counter resets, so the loop never stays paused after the CI ends.
   if ((n.action === 'continue' || n.action === 'fix') && ciAge && ciAge < 60 * 60_000) { st.repeats = 0; st.key = ''; return; }
   if ((n.action === 'continue' || n.action === 'fix') && (r.background || []).length && Date.now() - upd < 45 * 60_000) return;
+  // 🔕 Same card, no board change since the last nudge → back off 3 → 12 → 30 min instead of a 'still waiting' turn every 45 s
+  // (2026-12-30 04:45–05:05: 8 nudges on T-539 while its test run went on; each one a paid turn and a false stuck alarm).
+  const key0 = `${n.action}:${n.task.id}:${n.task.status}:${n.task.updated}`;
+  if (key0 === st.key && Date.now() - st.last < Math.min(30 * 60_000, Number(process.env.FACTORY_NUDGE_MS || 45_000) * 4 ** (st.repeats + 1))) return;
   if (n.action === 'build') claimLane(n.task.id, lane);
   const key = `${n.action}:${n.task.id}:${n.task.status}:${n.task.updated}`;
   st.repeats = key === st.key ? st.repeats + 1 : 0;
@@ -440,13 +445,15 @@ function teamNudgeLane(lane, rn) {
   st.last = Date.now();
   if (st.repeats === 4) appendEvent({ type: 'night', agent: who, detail: `team seems stuck on ${n.task.id} (lane ${lane}, no board change after 4 nudges) — pausing the loop until something changes` });
   if (st.repeats >= 4) return;
-  const msg = {
+  let msg = {
     ship: `✅ ${n.task.id} was APPROVED by the human on the Kanban board. Ship it now (KANBAN LOOP → ship): merge ${n.task.branch || `feat/${n.task.id}`} into main, make ci, make deploy, preview down, task move ${n.task.id} done.`,
     fix: `💬 The human gave FEEDBACK on ${n.task.id}. Run \`node factory/bin/factory.mjs next\` to read it, then apply it on ${n.task.branch || `feat/${n.task.id}`} (KANBAN LOOP → fix).`,
     continue: `▶ ${n.task.id} is still in progress (${n.task.status}). Continue it (KANBAN LOOP).`,
     build: `📋 Next card: ${n.task.id} "${n.task.title}". Start it now (KANBAN LOOP → build).`,
   }[n.action];
   appendEvent({ type: 'night', agent: who, loop: true, detail: `team loop${lane === 'A' ? '' : ` [lane ${lane}]`} → ${n.action} ${n.task.id}` });
+  const hq = [hqDirectives(), hostLine()].filter(Boolean).join('\n'); // 🎯 the human's HQ directives ride on every nudge
+  if (hq) msg = `${msg}\n\n${hq}`;
   rn.setModel(CARD_MODELS.includes(n.task.model) ? n.task.model : null); // 🎛 card's model (fable/opus/sonnet) for this lane's foreman; inherit-subagents follow
   if (n.action === 'build' && config().team?.freshSessionPerCard !== false && r.sessionId && !(r.background || []).length) return freshThenPrompt(rn, msg, `new card ${n.task.id}`);
   rn.prompt(msg, { fromHuman: false });
@@ -496,8 +503,9 @@ function wakeJanitor(reason) {
   });
 }
 function sendJanitor(reason, since, r, tasks, usage, recent, health, js) {
+  const hqBlock = [hqDirectives(), hostLine()].filter(Boolean).join('\n');
   const jmsg = (`${/^deep/.test(reason) ? 'DEEP ANALYSIS' : 'Check-up'}. Trigger: ${reason} · last deep analysis: ${since}
-🩺 Health (factory/bin/janitor-health.mjs — act on every ❌ first, explain every ⚠ in your report):
+${hqBlock ? `${hqBlock}\n` : ''}🩺 Health (factory/bin/janitor-health.mjs — act on every ❌ first, explain every ⚠ in your report):
 ${health}
 Foreman: ${JSON.stringify({ status: r?.status, working: r?.working, queued: r?.queued, pending: r?.pending?.length, resumeAt: r?.resumeAt, background: r?.background?.map((b) => b.who) })}
 Full send: ${night.on} · Team auto: ${config().team?.auto !== false}
@@ -858,7 +866,8 @@ setInterval(() => {
   }
   nightGates();
   teamNudge();
-  try { if (uxTick({ ux, fresh: freshThenPrompt, board: board(), ciAge: makeCiRunning(UX_DIR) })) dirty = true; } catch (e) { appendEvent({ type: 'runner', agent: 'ux', detail: `ux tick failed: ${String(e.message || e).slice(0, 120)}` }); }
+  // 🖥 UX rounds are an optional loop: they wait while the host is under pressure or an HQ directive is open (2 build lanes, not 3)
+  try { if (!underPressure() && !hqDirectives() && uxTick({ ux, fresh: freshThenPrompt, board: board(), ciAge: makeCiRunning(UX_DIR) })) dirty = true; } catch (e) { appendEvent({ type: 'runner', agent: 'ux', detail: `ux tick failed: ${String(e.message || e).slice(0, 120)}` }); }
   watchdog();
   try { // 🛟 deliver handoffs, report finished cards, wake Bob (cheap: plain reads unless something is pending)
     const r = bobTick({ bob, lanes: { janitor, quick, foreman: runner }, timeline, board: board(), fresh: freshThenPrompt, bobDir: BOB_DIR });

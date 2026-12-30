@@ -1,11 +1,14 @@
 // agent-factory HQ client — hash routes: #/overview · #/chief · #/f/<slug>. No build step, no dependencies.
-import { esc, md, ago, boardChips, route } from './hq-logic.js';
+import { esc, md, ago, boardChips, route, dur, chatItems, spark, paceLabel } from './hq-logic.js';
 
 const $ = (id) => document.getElementById(id);
 let projects = [];
 let creating = [];
 let current = route(location.hash);
 let chiefData = null;
+let dirData = null;
+let hostData = null;
+let pending = null; // optimistic human message until the server echoes it
 let frameSlug = null;
 
 const toast = (t) => { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 3500); };
@@ -21,6 +24,12 @@ async function loadProjects() {
 async function loadChief() {
   try { chiefData = await (await fetch('/api/chief')).json(); renderChiefDot(); notifyReport(chiefData); if (current.view === 'chief') renderChief(); } catch {}
 }
+async function loadDirs() {
+  try { dirData = await (await fetch('/api/directives')).json(); renderDirsEverywhere(); } catch {}
+}
+async function loadHost() {
+  try { hostData = await (await fetch('/api/host')).json(); if (current.view === 'chief' && !current.directive) renderHost(); } catch {}
+}
 
 function renderRail() {
   $('factoryList').innerHTML = projects.map((p, i) => {
@@ -34,7 +43,11 @@ function renderRail() {
     else a.removeAttribute('aria-current');
   }
 }
-function renderChiefDot() { $('chiefDot').className = `dot ${chiefData?.working ? 'working' : 'idle'}`; }
+function renderChiefDot() {
+  $('chiefDot').className = `dot ${chiefData?.working ? 'working' : 'idle'}`;
+  const l = chiefData?.live;
+  $('chiefRailSub').textContent = chiefData?.working ? `⚙ ${l?.label || 'working'}${chiefData.queued ? ` · +${chiefData.queued} queued` : ''}` : chiefData ? `idle · ${chiefData.lastRunAt ? ago(chiefData.lastRunAt) : 'never ran'}` : '';
+}
 
 function renderOverview() {
   const total = projects.reduce((a, p) => ({ shipped: a.shipped + p.summary.shippedToday, needs: a.needs + p.summary.needs, working: a.working + (p.summary.working.length ? 1 : 0) }), { shipped: 0, needs: 0, working: 0 });
@@ -71,29 +84,167 @@ function renderFactory() {
   if (down) $('frameMsg').innerHTML = `<div><h2>${esc(p.title)} is not running</h2><p>Start it: <code>./af start ${esc(p.slug)}</code> · log: <code>./af logs ${esc(p.slug)}</code></p></div>`;
 }
 
+const REASON = { human: 'your message', hourly: 'hourly check', directive: 'direction' };
+function liveText(c) {
+  if (!c.working) {
+    const next = c.lastRunAt ? Math.max(0, c.everyMinutes * 60_000 - (Date.now() - c.lastRunAt)) : 0;
+    return `<span class="dot idle"></span><strong>Idle</strong><span class="muted">· last run ${c.lastRunAt ? ago(c.lastRunAt) : 'never'} · next check in ${dur(next)}${c.sessionId ? ` · session ${esc(c.sessionId.slice(0, 8))} (${c.sessionRuns || 0} runs)` : ' · next run starts a fresh session'}</span>`;
+  }
+  const l = c.live || {};
+  const phase = { starting: 'starting Claude…', thinking: 'thinking…', writing: 'writing…', tool: `running ${esc(l.tool || 'a tool')}` }[l.phase] || 'working…';
+  const stale = l.lastTs && Date.now() - l.lastTs > 120_000 ? ` <span class="warn-t">· no output for ${dur(Date.now() - l.lastTs)}</span>` : '';
+  return `<span class="dot working"></span><strong>Working</strong><span>· ${esc(l.label || REASON[l.reason] || 'run')} · ${phase}${l.phase === 'tool' && l.detail ? ` <code>${esc(l.detail.slice(0, 90))}</code>` : ''}</span><span class="muted">· ${dur(Date.now() - (l.since || c.startedAt))} · ${l.tools || 0} tools${c.queued ? ` · ${c.queued} queued: ${c.queue.map((q) => esc(q.label)).join(', ')}` : ''}</span>${stale}`;
+}
+const STATE = { sent: '✓ sent', queued: '⏳ queued — Chief is busy, runs next', reading: '👀 Chief is on it', answered: '✓✓ answered', failed: '⚠ run failed', pending: '… sending' };
+function runHtml(r) {
+  const head = `${r.reason === 'human' ? '💬' : r.reason === 'directive' ? '🎯' : '🧹'} ${esc(r.label || REASON[r.reason] || 'run')}`;
+  const stats = r.end ? `${dur(r.end.ms)} · ${r.end.tools} tools${r.report?.cost ? ` · $${Number(r.report.cost).toFixed(2)}` : ''}${r.end.code ? ` · exit ${r.end.code}` : ''}` : `${r.tools.length} tools so far`;
+  const tools = r.tools.map((t) => `<div class="tool">↳ ${esc(t.name)} ${esc(t.detail || '')}</div>`).join('');
+  const lastTools = r.tools.slice(-3).map((t) => `<div class="tool">↳ ${esc(t.name)} ${esc(t.detail || '')}</div>`).join('');
+  const texts = r.report ? [] : r.texts;
+  const body = r.report ? `<div class="msg report"><div class="meta"><span>Chief${r.reason === 'hourly' ? ' · hourly report' : ''}</span><span>${ago(r.report.ts)}</span></div>${md(r.report.text)}</div>`
+    : texts.map((t) => `<div class="msg"><div class="meta"><span>Chief</span><span>${ago(t.ts)}</span></div>${md(t.text)}</div>`).join('');
+  const running = !r.end;
+  return `<div class="run ${running ? 'running' : ''}"><div class="run-head"><span>${head}</span><span class="muted">${running ? '<span class="dot working"></span> ' : ''}${stats} · ${ago(r.ts)}</span></div>
+    ${r.tools.length ? (running ? `<div class="tools-live">${r.tools.length > 3 ? `<div class="tool muted">… ${r.tools.length - 3} earlier steps</div>` : ''}${lastTools}</div>` : `<details class="tools"><summary>${r.tools.length} steps</summary>${tools}</details>`) : ''}
+    ${body}${running ? '<div class="typing" aria-label="Chief is working"><span></span><span></span><span></span></div>' : ''}</div>`;
+}
 function renderChief() {
   const c = chiefData; if (!c) return;
-  $('chiefSub').textContent = `${c.working ? '⚙ working now' : 'idle'} · checks every ${c.everyMinutes} min · last run ${c.lastRunAt ? ago(c.lastRunAt) : 'never'} · model ${c.model} · spent $${c.cost}`;
+  if (current.directive) return renderDirective();
+  $('chiefSub').textContent = `checks every ${c.everyMinutes} min · model ${c.model} · spent $${c.cost}`;
+  $('liveBar').innerHTML = liveText(c);
+  $('liveBar').className = `live-bar ${c.working ? 'on' : ''}`;
+  $('chiefStop').disabled = !c.working && !c.queued;
+  $('chiefNew').disabled = !!c.working;
   const feed = $('feed');
-  const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
-  // collapse streamed partials: keep only the final report of a run, show partials only while working
-  const evs = c.events.filter((e, i, a) => !(e.partial && a.slice(i + 1).some((x) => x.type === 'report')));
-  feed.innerHTML = evs.map((e) => {
-    if (e.type === 'tool') return `<div class="tool">↳ ${esc(e.name)} ${esc(e.detail || '')}</div>`;
-    if (e.type === 'system') return `<div class="tool">${esc(e.text)}</div>`;
-    const cls = e.role === 'human' ? 'human' : e.type === 'report' ? 'report' : '';
-    const who = e.role === 'human' ? 'You' : e.type === 'report' ? `Chief report${e.reason === 'hourly' ? ' · hourly' : ''}${e.cost ? ` · $${Number(e.cost).toFixed(2)}` : ''}` : 'Chief';
-    return `<div class="msg ${cls}"><div class="meta"><span>${esc(who)}</span><span>${ago(e.ts)}</span></div>${md(e.text)}</div>`;
+  const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
+  const items = chatItems(c.events, c.live);
+  if (pending && !items.some((i) => i.kind === 'human' && i.text === pending.text && i.ts >= pending.ts - 5000)) items.push({ kind: 'human', ts: pending.ts, text: pending.text, state: 'pending' });
+  else pending = null;
+  feed.innerHTML = items.map((it) => {
+    if (it.kind === 'human') return `<div class="msg human"><div class="meta"><span>You</span><span>${ago(it.ts)}</span></div>${md(it.text)}<div class="state s-${it.state}">${STATE[it.state] || ''}</div></div>`;
+    if (it.kind === 'run') return runHtml(it);
+    if (it.kind === 'tool') return `<div class="tool">↳ ${esc(it.name)} ${esc(it.detail || '')}</div>`;
+    if (it.kind === 'chief') return `<div class="msg"><div class="meta"><span>Chief</span><span>${ago(it.ts)}</span></div>${md(it.text)}</div>`;
+    if (it.kind === 'report') return `<div class="msg report"><div class="meta"><span>Chief report${it.reason === 'hourly' ? ' · hourly' : ''}${it.cost ? ` · $${Number(it.cost).toFixed(2)}` : ''}</span><span>${ago(it.ts)}</span></div>${md(it.text)}</div>`;
+    return `<div class="sys ${esc(it.sub)}">${esc(it.text)} <span class="muted">· ${ago(it.ts)}</span></div>`;
   }).join('') || '<p class="muted">No runs yet. The Chief checks every factory once an hour — or press “Run check now”.</p>';
   if (atBottom) feed.scrollTop = feed.scrollHeight;
+  renderSide();
+}
+
+// ---------- side panels ----------
+function bar(done, total, expected) {
+  const pct = total ? Math.min(100, (done / total) * 100) : 0;
+  const ex = total && expected != null ? Math.min(100, (expected / total) * 100) : null;
+  return `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><span style="width:${pct}%"></span>${ex != null ? `<i style="left:${ex}%" title="expected by now: ${expected}"></i>` : ''}</div>`;
+}
+function dirCard(d, compact = false) {
+  const p = d.progress || { done: 0, total: 0 }; const pl = paceLabel(d);
+  const left = d.deadline ? (d.deadline > Date.now() ? `${dur(d.deadline - Date.now())} left` : `deadline ${ago(d.deadline)}`) : 'no deadline';
+  const last = (d.steps || []).filter((s) => s.by === 'chief').at(-1);
+  return `<a class="dir ${compact ? 'compact' : ''} ${esc(pl.cls)}" href="#/d/${esc(d.id)}">
+    <div class="dir-top"><strong>${esc(d.id)}</strong><span class="dir-text">${esc(d.text)}</span></div>
+    <div class="dir-nums"><b>${p.done}/${p.total || '?'}</b> done <span class="pill ${esc(pl.cls)}">${esc(pl.text)}</span><span class="muted">${esc(left)}</span></div>
+    ${bar(p.done, p.total, d.pace?.expected)}
+    ${!compact && last ? `<div class="dir-last muted">Chief ${ago(last.ts)}: ${esc(last.text.replace(/\s+/g, ' ').slice(0, 140))}</div>` : ''}
+  </a>`;
+}
+function renderDirsEverywhere() {
+  const ds = dirData?.directives || [];
+  const act = ds.filter((d) => ['scoping', 'active'].includes(d.status));
+  $('railDirs').innerHTML = act.map((d) => `<a class="rail-dir" href="#/d/${esc(d.id)}" title="${esc(d.text)}"><span>🎯 ${esc(d.text.slice(0, 26))}${d.text.length > 26 ? '…' : ''}</span><b>${d.progress?.done || 0}/${d.progress?.total || '?'}</b></a>`).join('');
+  $('overviewDirs').innerHTML = act.length ? `<h2 class="h2">🎯 Active directions</h2><div class="dir-grid">${act.map((d) => dirCard(d)).join('')}</div>` : '';
+  if (current.view === 'chief') { if (current.directive) renderDirective(); else renderSide(); }
+}
+function renderSide() {
+  const ds = dirData?.directives || [];
+  const act = ds.filter((d) => ['scoping', 'active'].includes(d.status));
+  const old = ds.filter((d) => !['scoping', 'active'].includes(d.status)).slice(0, 4);
+  $('dirList').innerHTML = (act.map((d) => dirCard(d)).join('') || '<p class="muted small">No active direction. Give one — the Chief scopes it, pushes it into every factory prompt and reports each step here.</p>')
+    + (old.length ? `<details class="old"><summary>${old.length} closed</summary>${old.map((d) => dirCard(d, true)).join('')}</details>` : '');
+  const pr = dirData?.priorities || {};
+  $('prioList').innerHTML = (pr.priorities || []).map((x) => `<li>${esc(x)}</li>`).join('') || '<li class="muted">The Chief has not set priorities yet.</li>';
+  $('prioAge').textContent = pr.updatedAt ? `set ${ago(pr.updatedAt)}` : '';
+  const g = { ...(dirData?.goals?.['*'] || {}) };
+  const h = hostData || {};
+  const rows = [
+    ['Board cards shipped / 6 h', `≥ ${g.boardCardsPer6h ?? '–'}`, ''],
+    ['make ci p50 / max', `≤ ${g.ciP50 ?? '–'} / ${g.ciMax ?? '–'} min`, ''],
+    ['Ship time p50 / max', `≤ ${g.shipP50 ?? '–'} / ${g.shipMax ?? '–'} min`, ''],
+    ['$ per card', `≤ ${g.usdPerCard ?? '–'}`, ''],
+    ['Host load (per CPU)', `≤ ${g.load ?? '–'}`, h.cpus ? `${(h.load1 / h.cpus).toFixed(1)}` : '', h.cpus && g.load && h.load1 / h.cpus > g.load],
+    ['Swap', `≤ ${Math.round((g.swap ?? 0) * 100)}%`, h.swap != null ? `${Math.round(h.swap * 100)}%` : '', g.swap != null && h.swap > g.swap],
+  ];
+  $('goalList').innerHTML = `<table><tbody>${rows.map(([k, v, now, bad]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td><td class="${bad ? 'bad-t' : now ? 'ok-t' : ''}">${esc(now)}</td></tr>`).join('')}</tbody></table>`;
+  const fs = $('dirFactory');
+  if (fs.options.length !== projects.length + 1) fs.innerHTML = '<option value="*">all</option>' + projects.map((p) => `<option value="${esc(p.slug)}">${esc(p.title)}</option>`).join('');
+  renderHost();
+}
+const GROUP = { factory: '🏭 factories', production: '🌐 production', homelab: '🏠 homelab', other: '· other' };
+function renderHost() {
+  const h = hostData; if (!h || !h.ts) { $('hostBox').innerHTML = '<p class="muted small">waiting for the first sample…</p>'; return; }
+  $('hostAge').textContent = ago(h.ts);
+  const per = h.load1 / h.cpus;
+  const lv = { ok: 'ok', high: 'warn', critical: 'bad' }[h.level] || '';
+  const hist = h.history || [];
+  const loads = hist.map((x) => x.load1);
+  const total = Object.values(h.groups || {}).reduce((a, b) => a + b, 0) || 1;
+  const cap = h.cpus * 100;
+  const groups = Object.entries(h.groups || {}).sort((a, b) => b[1] - a[1]);
+  const top = (h.containers || []).filter((c) => c.cpu >= 1 || c.background).slice(0, 12);
+  $('hostBox').innerHTML = `
+    <div class="host-top"><span class="pill ${lv}">${esc(h.level)}</span> load <b>${h.load1.toFixed(1)}</b> on ${h.cpus} CPUs (${per.toFixed(1)}/CPU) · swap <b>${Math.round(h.swap * 100)}%</b> · RAM free ${Math.round((h.memAvail / h.memTotal) * 100)}%</div>
+    <svg class="spark" viewBox="0 0 240 36" preserveAspectRatio="none" aria-label="load, last hour"><line x1="0" x2="240" y1="${36 - (h.cpus / Math.max(h.cpus * 2, ...loads)) * 36}" y2="${36 - (h.cpus / Math.max(h.cpus * 2, ...loads)) * 36}" class="ref"/><path d="${spark(loads, 240, 36, Math.max(h.cpus * 2, ...loads))}"/></svg>
+    <div class="muted small">load, last ${dur((hist.at(-1)?.ts || 0) - (hist[0]?.ts || 0))} · dashed = ${h.cpus} (1 per CPU)</div>
+    <div class="stack" aria-label="CPU by group">${groups.map(([g, v]) => `<span class="g-${esc(g)}" style="width:${(v / Math.max(cap, total)) * 100}%" title="${esc(GROUP[g] || g)} ${v.toFixed(0)}%"></span>`).join('')}</div>
+    <div class="legend">${groups.map(([g, v]) => `<span><i class="g-${esc(g)}"></i>${esc(GROUP[g] || g)} ${v.toFixed(0)}%</span>`).join('')}<span class="muted">of ${cap}%</span></div>
+    <table class="ctr"><tbody>${top.map((c) => `<tr><th title="${esc(c.project)}">${esc(c.name)}${c.background ? ` <span class="pill ${c.cap ? 'warn' : ''}" title="background container — the HQ governor caps it while factories work">${c.cap ? `capped ${c.cap} CPU` : 'background'}</span>` : ''}</th><td><div class="cbar"><span class="g-${esc(c.group)}" style="width:${Math.min(100, c.cpu / h.cpus)}%"></span></div></td><td>${c.cpu.toFixed(0)}%</td></tr>`).join('')}</tbody></table>
+    ${(h.actions || []).length ? `<details class="acts"><summary>Governor: ${h.actions.length} actions · last ${ago(h.actions.at(-1).ts)}</summary>${h.actions.slice().reverse().map((a) => `<div class="small">${ago(a.ts)} · ${a.cpus ? `capped <b>${esc(a.name)}</b> to ${a.cpus} CPU` : `released <b>${esc(a.name)}</b>`} — ${esc(a.why)}${a.ok ? '' : ' ✖'}</div>`).join('')}</details>` : `<div class="muted small">Governor ${h.governor ? 'on' : 'off'} · background: ${Object.keys(h.background || {}).map(esc).join(', ') || 'none'}</div>`}`;
+}
+
+// ---------- directive detail ----------
+const KIND = { plan: '🗺 plan', check: '🔎 check', enforce: '📣 enforce', note: '📝 note', risk: '⚠ risk', progress: '📈 progress', system: '🧭', result: '🏁 result' };
+let stepFilter = 'all';
+function renderDirective() {
+  const d = (dirData?.directives || []).find((x) => x.id === current.directive);
+  if (!d) { $('dTitle').textContent = current.directive; $('dBody').innerHTML = '<p class="muted">Loading…</p>'; return; }
+  const p = d.progress || { done: 0, total: 0 }; const pl = paceLabel(d);
+  $('dTitle').textContent = `🎯 ${d.id} — ${d.text}`;
+  $('dSub').innerHTML = `Given ${ago(d.createdAt)} · ${d.deadline ? `deadline ${new Date(d.deadline).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })} (${d.deadline > Date.now() ? `${dur(d.deadline - Date.now())} left` : 'passed'})` : 'no deadline'} · factories: ${esc(d.factories.join(', ').replace('*', 'all'))} · Chief checks every ${d.checkEveryMinutes || 20} min${d.lastCheckAt ? `, last ${ago(d.lastCheckAt)}` : ''}`;
+  const active = ['scoping', 'active'].includes(d.status);
+  $('dCancel').hidden = !active; $('dCheck').hidden = !active;
+  const counts = {}; for (const s of d.steps || []) counts[s.kind] = (counts[s.kind] || 0) + 1;
+  const steps = (d.steps || []).filter((s) => stepFilter === 'all' || s.kind === stepFilter).slice().reverse();
+  const open = d.openCards || [];
+  const byStatus = {}; for (const c of open) byStatus[c.status] = (byStatus[c.status] || 0) + 1;
+  $('dBody').innerHTML = `
+    <div class="d-hero ${esc(pl.cls)}">
+      <div class="big"><b>${p.done}</b><span>/ ${p.total || '?'}</span></div>
+      <div class="grow">${bar(p.done, p.total, d.pace?.expected)}<div class="dir-nums"><span class="pill ${esc(pl.cls)}">${esc(pl.text)}</span>${d.pace?.expected != null ? `<span class="muted">expected by now: ${d.pace.expected}</span>` : ''}${p.dropped ? `<span class="muted">${p.dropped} dropped</span>` : ''}${d.scope?.auto ? '<span class="muted">scope: every open card when given</span>' : d.scope?.kind === 'manual' ? `<span class="muted">counting: ${esc(d.scope.what || '')}</span>` : ''}</div></div>
+    </div>
+    <div class="d-cols">
+      <section class="panel"><div class="panel-head"><h2>🗺 Chief's plan</h2></div>${d.plan ? `<div class="plan">${md(d.plan)}</div>` : '<p class="muted small">Not written yet — the Chief writes it at kickoff.</p>'}
+        <div class="panel-head" style="margin-top:14px"><h2>📋 Open in scope (${open.length})</h2><span class="muted small">${Object.entries(byStatus).map(([k, v]) => `${v} ${esc(k)}`).join(' · ')}</span></div>
+        <ul class="cards-open">${open.map((c) => `<li><code>${esc(c.id)}</code> <span class="pill st-${esc(c.status)}">${esc(c.status)}</span> ${esc(c.title || '')} <span class="muted small">${esc(c.factory)}</span></li>`).join('') || '<li class="muted">nothing open</li>'}</ul>
+        ${(d.doneIds || []).length ? `<details><summary>${d.doneIds.length} done</summary><p class="small">${d.doneIds.map(esc).join(', ')}</p></details>` : ''}
+        <form id="dNote" class="dir-form" ${active ? '' : 'hidden'}><label class="small muted" for="dNoteText">Tell the Chief about this direction (it is logged here and the Chief answers in the chat)</label><textarea id="dNoteText" rows="2" placeholder="e.g. T-533 first, the 3D house matters most"></textarea><div class="actions"><button class="primary" type="submit">Send</button></div></form>
+      </section>
+      <section class="panel"><div class="panel-head"><h2>🧾 What was done (${(d.steps || []).length})</h2></div>
+        <div class="filters" role="group" aria-label="Filter steps">${['all', 'enforce', 'check', 'plan', 'risk', 'progress', 'note', 'result'].map((k) => `<button type="button" class="chip-btn ${stepFilter === k ? 'on' : ''}" data-filter="${k}">${k === 'all' ? 'all' : KIND[k]}${k !== 'all' && counts[k] ? ` ${counts[k]}` : ''}</button>`).join('')}</div>
+        <ol class="steps">${steps.map((s) => `<li class="k-${esc(s.kind)}"><div class="meta"><span>${esc(KIND[s.kind] || s.kind)}</span><span>${esc(s.by)}</span><span>${new Date(s.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${ago(s.ts)}</span></div>${md(s.text)}</li>`).join('') || '<li class="muted">No steps yet.</li>'}</ol>
+      </section>
+    </div>`;
 }
 
 function show() {
   current = route(location.hash);
-  for (const v of ['overview', 'chief', 'factory']) $(`view-${v}`).hidden = current.view !== v;
+  for (const v of ['overview', 'chief', 'factory']) $(`view-${v}`).hidden = current.view !== v || (v === 'chief' && !!current.directive);
+  $('view-directive').hidden = !(current.view === 'chief' && current.directive);
   renderRail();
-  if (current.view === 'overview') renderOverview();
-  if (current.view === 'chief') { renderChief(); loadChief(); }
+  if (current.view === 'overview') { renderOverview(); renderDirsEverywhere(); }
+  if (current.view === 'chief') { renderChief(); loadChief(); loadDirs(); loadHost(); }
   if (current.view === 'factory') renderFactory();
   else { frameSlug = null; $('frame').src = 'about:blank'; }
 }
@@ -108,15 +259,42 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '0') location.hash = '#/overview';
   if (e.key === 'c') location.hash = '#/chief';
 });
-$('chiefForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
+const sendChief = async () => {
   const text = $('chiefInput').value.trim(); if (!text) return;
+  pending = { text, ts: Date.now() }; $('chiefInput').value = ''; $('chiefSend').disabled = true;
+  renderChief(); $('feed').scrollTop = $('feed').scrollHeight;
   const r = await post('/api/chief/prompt', { text });
-  if (r.ok) { $('chiefInput').value = ''; loadChief(); } else toast(r.data.error || 'not sent');
+  $('chiefSend').disabled = false;
+  if (!r.ok) { pending = null; $('chiefInput').value = text; renderChief(); return toast(r.data.error || 'not sent'); }
+  toast(r.data.queued ? 'Queued — the Chief finishes its current run first' : 'Sent — the Chief is on it');
+  loadChief();
+};
+$('chiefForm').addEventListener('submit', (e) => { e.preventDefault(); sendChief(); });
+$('chiefInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChief(); } });
+$('chiefRun').addEventListener('click', async () => { await post('/api/chief/run'); toast(chiefData?.working ? 'Queued: hourly check after the current run' : 'Chief is checking every factory'); loadChief(); });
+$('chiefStop').addEventListener('click', async () => { if (!confirm('Stop the Chief\'s current run and clear its queue?')) return; await post('/api/chief/stop'); toast('Stopped'); loadChief(); });
+$('chiefNew').addEventListener('click', async () => { const r = await post('/api/chief/new-session'); toast(r.ok ? 'Next run starts a fresh session' : r.data.error || 'failed'); loadChief(); });
+$('dirNewBtn').addEventListener('click', () => { $('dirForm').hidden = false; $('dirText').focus(); });
+$('dirCancel').addEventListener('click', () => { $('dirForm').hidden = true; });
+$('dirForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = $('dirText').value.trim(); if (!text) return;
+  const f = $('dirFactory').value;
+  const r = await post('/api/directives', { text, hours: $('dirHours').value || null, factories: f === '*' ? ['*'] : [f] });
+  if (!r.ok) return toast(r.data.error || 'failed');
+  $('dirText').value = ''; $('dirForm').hidden = true;
+  toast(`${r.data.directive.id} given — the Chief is on it`);
+  await loadDirs(); loadChief(); location.hash = `#/d/${r.data.directive.id}`;
 });
-$('chiefInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('chiefForm').requestSubmit(); });
-$('chiefRun').addEventListener('click', async () => { await post('/api/chief/run'); toast('Chief is checking every factory'); loadChief(); });
-$('chiefStop').addEventListener('click', async () => { await post('/api/chief/stop'); loadChief(); });
+$('dCancel').addEventListener('click', async () => { if (!confirm(`Cancel ${current.directive}?`)) return; await post(`/api/directives/${current.directive}/cancel`); loadDirs(); });
+$('dCheck').addEventListener('click', async () => { await post(`/api/directives/${current.directive}/check`); toast('The Chief checks it now (or right after its current run)'); loadDirs(); loadChief(); });
+$('dBody').addEventListener('click', (e) => { const b = e.target.closest('[data-filter]'); if (b) { stepFilter = b.dataset.filter; renderDirective(); } });
+$('dBody').addEventListener('submit', async (e) => {
+  if (e.target.id !== 'dNote') return; e.preventDefault();
+  const t = $('dNoteText').value.trim(); if (!t) return;
+  const r = await post(`/api/directives/${current.directive}/note`, { text: t });
+  toast(r.ok ? 'Logged and sent to the Chief' : r.data.error || 'failed'); loadDirs(); loadChief();
+});
 
 const dlg = $('newDialog');
 let logTimer = null;
@@ -152,7 +330,10 @@ function notifyReport(c) {
   if (Notification.permission === 'granted') new Notification('🧹 Chief report', { body: String(r.text).split('\n')[0].slice(0, 180), tag: 'chief-report' });
 }
 document.addEventListener('click', () => { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });
-loadProjects(); loadChief();
+loadProjects(); loadChief(); loadDirs(); loadHost();
 setInterval(loadProjects, 5000);
 setInterval(loadChief, 60000);
-setInterval(() => { if (current.view === 'chief' || chiefData?.working) loadChief(); else if (Date.now() % 30000 < 5000) loadChief(); }, 3000);
+setInterval(() => { if (current.view === 'chief' || chiefData?.working) loadChief(); else if (Date.now() % 30000 < 5000) loadChief(); }, 2000);
+setInterval(() => { loadDirs(); if (current.view === 'chief') loadHost(); }, 15000);
+// live clock: durations tick between polls
+setInterval(() => { if (current.view === 'chief' && !current.directive && chiefData) $('liveBar').innerHTML = liveText(chiefData); }, 1000);

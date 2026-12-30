@@ -14,7 +14,8 @@
     <nav class="rail" aria-label="Factories">
       <div class="brand"><img src="icon.svg" alt="" width="28" height="28"><div><strong>agent-factory</strong><span>HQ</span></div></div>
       <a class="nav-item" href="#/overview" data-nav="overview"><span class="ic">▦</span><span class="label">Overview</span></a>
-      <a class="nav-item" href="#/chief" data-nav="chief"><span class="ic">🧹</span><span class="label">Chief Janitor</span><span class="dot" id="chiefDot"></span></a>
+      <a class="nav-item" href="#/chief" data-nav="chief"><span class="ic">🧹</span><span class="label">Chief Janitor<span class="sub2" id="chiefRailSub"></span></span><span class="dot" id="chiefDot"></span></a>
+      <div id="railDirs" class="rail-dirs"></div>
       <div class="rail-head">Factories <span class="hint">1–9</span></div>
       <div id="factoryList" class="factory-list" role="list"></div>
       <button class="new-btn" id="newBtn" type="button">＋ New factory</button>
@@ -22,6 +23,7 @@
     <main id="main" tabindex="-1">
       <section id="view-overview" class="view" hidden>
         <header class="view-head"><h1>All factories</h1><p class="sub" id="overviewSub"></p></header>
+        <div id="overviewDirs" class="overview-dirs"></div>
         <div id="cards" class="cards"></div>
         <div id="empty" class="empty" hidden>
           <h2>No factories yet</h2>
@@ -31,15 +33,45 @@
       </section>
       <section id="view-chief" class="view chief" hidden>
         <header class="view-head row">
-          <div><h1>🧹 Chief Janitor</h1><p class="sub" id="chiefSub">Watches every factory, briefs their janitors and moves learnings between them.</p></div>
-          <div class="actions"><button type="button" id="chiefRun">Run check now</button><button type="button" id="chiefStop" class="ghost">Stop</button></div>
+          <div><h1>🧹 Chief Janitor</h1><p class="sub" id="chiefSub">Watches every factory, enforces your directions, fixes the host.</p></div>
+          <div class="actions"><button type="button" id="chiefRun">Run check now</button><button type="button" id="chiefNew" class="ghost" title="Next run starts a fresh Claude session (memory stays in notes, directives, priorities)">New session</button><button type="button" id="chiefStop" class="ghost danger">Stop</button></div>
         </header>
-        <div id="feed" class="feed" aria-live="polite"></div>
-        <form id="chiefForm" class="composer">
-          <label class="sr" for="chiefInput">Message the Chief Janitor</label>
-          <textarea id="chiefInput" rows="2" placeholder="Ask across all factories — e.g. “why is shop slower than blog?” or “roll the new review rule out everywhere”"></textarea>
-          <button class="primary" type="submit">Send</button>
-        </form>
+        <div class="chief-grid">
+          <div class="chat-col">
+            <div id="liveBar" class="live-bar" role="status" aria-live="polite"></div>
+            <div id="feed" class="feed" aria-live="polite"></div>
+            <form id="chiefForm" class="composer">
+              <label class="sr" for="chiefInput">Message the Chief Janitor</label>
+              <textarea id="chiefInput" rows="2" placeholder="Ask or order across all factories — Enter sends, Shift+Enter = new line"></textarea>
+              <button class="primary" type="submit" id="chiefSend">Send</button>
+            </form>
+          </div>
+          <aside class="side-col" aria-label="Chief status">
+            <section class="panel" aria-labelledby="dirHead">
+              <div class="panel-head"><h2 id="dirHead">🎯 Directions</h2><button type="button" class="chip-btn" id="dirNewBtn">＋ New</button></div>
+              <form id="dirForm" class="dir-form" hidden>
+                <label class="sr" for="dirText">Direction</label>
+                <textarea id="dirText" rows="3" required placeholder="A hard goal the whole factory layer must reach — e.g. “Ship every backlog card in the next 8 hours”"></textarea>
+                <div class="dir-row">
+                  <label>Deadline <select id="dirHours"><option value="">from text / none</option><option>2</option><option>4</option><option selected>8</option><option>12</option><option>24</option><option>48</option></select> h</label>
+                  <label>Factory <select id="dirFactory"><option value="*">all</option></select></label>
+                </div>
+                <div class="actions"><button type="button" class="ghost" id="dirCancel">Cancel</button><button class="primary" type="submit">Give direction</button></div>
+              </form>
+              <div id="dirList" class="dir-list"></div>
+            </section>
+            <section class="panel" aria-labelledby="prioHead"><div class="panel-head"><h2 id="prioHead">📌 Priorities</h2><span class="muted small" id="prioAge"></span></div><ol id="prioList" class="prio"></ol></section>
+            <section class="panel" aria-labelledby="goalHead"><div class="panel-head"><h2 id="goalHead">🏁 Goals</h2><span class="muted small">chief/goals.json</span></div><div id="goalList" class="goals"></div></section>
+            <section class="panel" aria-labelledby="hostHead"><div class="panel-head"><h2 id="hostHead">🖥 Host</h2><span class="muted small" id="hostAge"></span></div><div id="hostBox"></div></section>
+          </aside>
+        </div>
+      </section>
+      <section id="view-directive" class="view" hidden>
+        <header class="view-head row">
+          <div><p class="crumb"><a href="#/chief">← Chief</a></p><h1 id="dTitle"></h1><p class="sub" id="dSub"></p></div>
+          <div class="actions"><button type="button" id="dCheck">Check now</button><button type="button" class="ghost danger" id="dCancel">Cancel direction</button></div>
+        </header>
+        <div id="dBody" class="d-body"></div>
       </section>
       <section id="view-factory" class="view factory" hidden>
         <header class="factory-bar">

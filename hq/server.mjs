@@ -4,6 +4,8 @@
 //   /api/projects          registry + live summary per factory
 //   /api/chief[...]        Chief Janitor state, events, prompt, stop
 //   /api/new               start `af new` in the background (log: /api/new/<slug>/log)
+//   /api/host              host load/swap + CPU per docker container (+ governor actions)
+//   /api/directives[...]   the human's hard goals for the Chief layer (create, cancel, progress, steps)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +14,9 @@ import { fileURLToPath } from 'node:url';
 import { load, find, apiUrl, slugify, SLUG, AF_HOME } from '../lib/registry.mjs';
 import { summarize, light } from '../lib/summary.mjs';
 import { HQ_PORT } from '../lib/ports.mjs';
-import { createChief, events as chiefEvents } from './chief.mjs';
+import { createChief, events as chiefEvents, event as chiefEvent } from './chief.mjs';
+import { createHost } from '../lib/host.mjs';
+import * as D from './directives.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
@@ -22,7 +26,7 @@ const PORT = Number(process.env.AF_HQ_PORT || HQ_PORT);
 // paths the HQ doesn't own (old bookmarks, home-screen apps and API clients from before the HQ took over the console's URL).
 const hqCfg = (() => { try { return JSON.parse(fs.readFileSync(path.join(AF_HOME, 'hq.json'), 'utf8')); } catch { return {}; } })();
 const BINDS = [].concat(hqCfg.bind || (process.env.AF_HQ_BIND || '127.0.0.1').split(',')).map((b) => b.trim()).filter(Boolean);
-const HQ_OWN_API = /^\/api\/(projects|chief|new)(\/|$)/;
+const HQ_OWN_API = /^\/api\/(projects|chief|new|host|directives)(\/|$)/;
 const HQ_FILES = new Set(fs.readdirSync(PUBLIC).map((f) => `/${f}`));
 /** A console the HQ can proxy: managed and adopted factories run on this host (linked ones run elsewhere). */
 const proxied = (p) => p && (p.kind === 'managed' || p.kind === 'adopted');
@@ -39,6 +43,84 @@ const readBody = (req, max = 64 * 1024) => new Promise((resolve, reject) => {
 let version = 0;
 const chief = createChief({ onChange: () => { version++; } });
 setInterval(() => chief.tick(), 60_000).unref();
+
+// 🖥 host monitor + governor (every 30 s): busy = any factory lane working or shipping
+let lastStates = {}; // slug → /api/state (refreshed by the directive engine and the projects list)
+const host = createHost({
+  slugs: () => load().projects.map((p) => p.slug),
+  busy: async () => Object.values(lastStates).some((s) => { const m = summarize(s); return m.up && (m.working.length > 0 || !!m.shipping); }),
+  log: (text) => { chiefEvent({ type: 'system', kind: 'host', text }); version++; },
+});
+setTimeout(() => host.tick(), 3000).unref();
+setInterval(() => host.tick(), 30_000).unref();
+
+// 🎯 directive engine (every 60 s): measure progress on the boards, log it, wake the Chief for checks / stalls / the end
+async function fetchStates() {
+  const out = {};
+  await Promise.all(load().projects.map(async (p) => {
+    try { const r = await fetch(`${apiUrl(p)}/api/state`, { signal: AbortSignal.timeout(5000) }); if (r.ok) out[p.slug] = await r.json(); } catch {}
+  }));
+  lastStates = { ...lastStates, ...out };
+  return out;
+}
+const boardsOf = (states) => Object.fromEntries(Object.entries(states).map(([k, s]) => [k, s.board?.tasks || []]));
+async function directiveTick() {
+  const act = D.active();
+  if (!act.length) { await fetchStates(); return; }
+  const boards = boardsOf(await fetchStates());
+  const now = Date.now();
+  for (const d0 of act) {
+    const p = D.progressOf(d0, boards);
+    const wakes = [];
+    D.mutate((db) => {
+      const d = db.directives.find((x) => x.id === d0.id);
+      if (!d || !['scoping', 'active'].includes(d.status)) return;
+      const prev = d.progress || { done: 0, total: 0 };
+      const newly = (p.doneIds || []).filter((x) => !(d.doneIds || []).includes(x));
+      d.progress = { done: p.done, total: p.total, dropped: p.dropped, at: now };
+      d.doneIds = p.doneIds || [];
+      d.openCards = p.open.map((c) => ({ factory: c.factory, id: c.id, status: c.status, title: c.title ? String(c.title).slice(0, 90) : '' }));
+      if (p.done !== prev.done || p.total !== prev.total) { d.lastProgressAt = now; if (prev.total) D.step(d.id, 'progress', `📈 ${p.done}/${p.total}${newly.length ? ` — done: ${newly.join(', ')}` : ''}${p.total !== prev.total ? ` (scope ${prev.total} → ${p.total})` : ''}`, 'hq'); }
+      if (!d.lastProgressAt) d.lastProgressAt = d.createdAt;
+      const pc = D.pace(d, d.progress, now);
+      if (d.status === 'active' && p.total && p.done >= p.total) {
+        d.status = 'achieved'; d.closedAt = now;
+        D.step(d.id, 'result', `🏁 all ${p.total} done — ${Math.round((now - d.createdAt) / 60000)} min after the order`, 'hq');
+        wakes.push({ label: `${d.id} achieved`, text: `DIRECTIVE ${d.id} IS ACHIEVED (${p.total}/${p.total}). Write the human a short closing summary (what was done, how long, what it cost, what you enforced) and log it: node hq/directives.mjs step ${d.id} result "…".` });
+        return;
+      }
+      if (d.deadline && now > d.deadline && !d.overdueLogged) {
+        d.overdueLogged = true;
+        D.step(d.id, 'risk', `⏰ deadline passed at ${p.done}/${p.total}`, 'hq');
+        wakes.push({ label: `${d.id} deadline passed`, text: `DIRECTIVE ${d.id} MISSED ITS DEADLINE at ${p.done}/${p.total}. Tell the human honestly why (numbers), what is left and the new realistic ETA; keep pushing unless the human cancels. Log it as a step.` });
+      }
+      const stallMin = (now - d.lastProgressAt) / 60000;
+      const due = d.status === 'scoping' ? !d.lastCheckAt : now - (d.lastCheckAt || 0) >= (d.checkEveryMinutes || 20) * 60_000;
+      const stalled = d.status === 'active' && stallMin >= 45 && pc.state === 'behind' && now - (d.stallWakeAt || 0) >= 30 * 60_000;
+      if (due || stalled) {
+        d.lastCheckAt = now; if (stalled) d.stallWakeAt = now;
+        const why = d.status === 'scoping' ? 'new directive — define scope + plan' : stalled ? `stalled ${Math.round(stallMin)} min and behind pace` : 'scheduled check';
+        D.step(d.id, 'check', `🔎 HQ wakes the Chief: ${why} (${p.done}/${p.total || '?'}${pc.expected != null ? `, expected ${pc.expected}` : ''})`, 'hq');
+        wakes.push({ label: `${d.id} ${d.status === 'scoping' ? 'kickoff' : stalled ? 'stall' : 'check'}`, text: directiveOrder(d, pc, why) });
+      }
+    });
+    for (const w of wakes) chief.prompt(w.text, { fromHuman: false, reason: 'directive', label: w.label, key: `dir:${d0.id}` });
+  }
+  version++;
+}
+function directiveOrder(d, pc, why) {
+  const left = d.deadline ? `${Math.round((d.deadline - Date.now()) / 60000)} min left` : 'no deadline';
+  return [
+    `DIRECTIVE ${d.id} — ${why}. The human's words: "${d.text}"`,
+    `State: ${d.status} · ${d.progress?.done || 0}/${d.progress?.total || '?'} done · ${left} · pace ${pc.state}${pc.expected != null ? ` (expected ${pc.expected} by now)` : ''}.`,
+    d.status === 'scoping'
+      ? `KICKOFF: 1) make it measurable: node hq/directives.mjs scope ${d.id} --factory <slug> --open | --cards … (or manual <done> <total> "<what>"); 2) write the plan: node hq/directives.mjs plan ${d.id} "…" (order, lanes, what you will enforce, risks); 3) set your priorities: node hq/directives.mjs priorities …; 4) push it down NOW: af tell <slug> janitor + foreman exactly what this means for them (it is also injected into every factory prompt automatically); 5) log each push: node hq/directives.mjs step ${d.id} enforce "…".`
+      : `CHECK: per open card find what blocks it (lane, CI, lock, review, approval, host). Remove blockers (tell janitor/foreman, re-rank, unhold trains, hold optional work, cap background load). Log what you saw (step ${d.id} check "…") and every push (step ${d.id} enforce "…"). Ship throughput beats everything else while this directive runs: no measurement runs, no optional PERF/UX work that competes for the CI lock.`,
+    'End with 3–6 lines for the human: progress, what you enforced, the main risk. No hourly report needed for a directive check.',
+  ].join('\n');
+}
+setTimeout(() => directiveTick().catch(() => {}), 5000).unref();
+setInterval(() => directiveTick().catch((e) => chiefEvent({ type: 'system', text: `⚠ directive tick: ${e.message}` })), 60_000).unref();
 
 async function projectsWithState() {
   return Promise.all(load().projects.map(async (p) => {
@@ -101,11 +183,48 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/chief/prompt' && req.method === 'POST') {
         const { text } = await readBody(req);
         if (!String(text || '').trim()) return json(res, 400, { error: 'empty' });
-        chief.prompt(String(text).slice(0, 8000));
-        return json(res, 200, { ok: true });
+        const r = chief.prompt(String(text).slice(0, 8000));
+        return json(res, 200, { ok: true, ...r });
       }
       if (url.pathname === '/api/chief/stop' && req.method === 'POST') { chief.stop(); return json(res, 200, { ok: true }); }
-      if (url.pathname === '/api/chief/run' && req.method === 'POST') { chief.prompt('hourly', { fromHuman: false }); return json(res, 200, { ok: true }); }
+      if (url.pathname === '/api/chief/run' && req.method === 'POST') { chief.prompt('hourly', { fromHuman: false, key: 'hourly' }); return json(res, 200, { ok: true }); }
+      if (url.pathname === '/api/chief/new-session' && req.method === 'POST') { chief.newSession(); return json(res, 200, { ok: true }); }
+      if (url.pathname === '/api/host') return json(res, 200, host.snapshot());
+      if (url.pathname === '/api/directives' && req.method === 'GET') {
+        const now = Date.now();
+        let goals = {}; try { goals = JSON.parse(fs.readFileSync(path.join(AF_HOME, 'chief', 'goals.json'), 'utf8')); } catch {}
+        return json(res, 200, {
+          directives: D.all().slice().reverse().map((d) => ({ ...d, pace: D.pace(d, d.progress, now), steps: D.steps(d.id, 300) })),
+          priorities: D.focus(), goals, now, version,
+        });
+      }
+      if (url.pathname === '/api/directives' && req.method === 'POST') {
+        const b = await readBody(req);
+        const text = String(b.text || '').trim().slice(0, 2000);
+        if (!text) return json(res, 400, { error: 'empty' });
+        const hours = Number(b.hours) > 0 ? Math.min(24 * 14, Number(b.hours)) : null;
+        const factories = Array.isArray(b.factories) && b.factories.length ? b.factories.map(String) : ['*'];
+        const boards = boardsOf(await fetchStates());
+        const d = D.create({ text, hours, factories, boards });
+        D.step(d.id, 'system', `🧭 the human: "${text}"${d.deadline ? ` · deadline in ${Math.round((d.deadline - Date.now()) / 360_000) / 10} h` : ' · no deadline'}${d.scope ? ` · auto-scoped to ${d.scope.cards.length} open cards` : ' · the Chief scopes it'}`, 'human');
+        chiefEvent({ type: 'directive', id: d.id, text: `🎯 New directive ${d.id}: ${text}` });
+        await directiveTick();
+        return json(res, 200, { ok: true, directive: D.get(d.id) });
+      }
+      const dm = url.pathname.match(/^\/api\/directives\/(D-\d+)\/(cancel|note|check)$/);
+      if (dm && req.method === 'POST') {
+        const b = await readBody(req);
+        if (!D.get(dm[1])) return json(res, 404, { error: 'no such directive' });
+        if (dm[2] === 'cancel') { D.mutate((db) => { const d = db.directives.find((x) => x.id === dm[1]); d.status = 'cancelled'; d.closedAt = Date.now(); }); D.step(dm[1], 'result', 'cancelled by the human', 'human'); }
+        if (dm[2] === 'note') {
+          const t = String(b.text || '').trim().slice(0, 2000); if (!t) return json(res, 400, { error: 'empty' });
+          D.step(dm[1], 'note', t, 'human');
+          chief.prompt(`About directive ${dm[1]}: ${t}`, { fromHuman: true });
+        }
+        if (dm[2] === 'check') { D.mutate((db) => { db.directives.find((x) => x.id === dm[1]).lastCheckAt = 0; }); await directiveTick(); }
+        version++;
+        return json(res, 200, { ok: true });
+      }
       if (url.pathname === '/api/new' && req.method === 'POST') {
         const b = await readBody(req);
         return json(res, 200, startNew({ name: String(b.name || '').trim(), pitch: String(b.pitch || '').trim().slice(0, 2000), prodUrl: /^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(b.prodUrl || '') ? b.prodUrl : '' }));

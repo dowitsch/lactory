@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isOptional, underPressure } from './hq-link.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = process.env.FACTORY_ROOT || path.resolve(here, '../..');
@@ -141,7 +142,9 @@ export function nextWork(b = board(), { skipShip = false, lane = process.env.FAC
   if (draining()) return null; // 🧯 console restart pending: finish/fix running cards, start nothing new
   // 🛤 Fresh cards (< 2 min) are left alone: a foreman that just ran `task add` + `task move building` by hand must win that race (T-084, T-088 collisions).
   const settled = (t) => !t.created || Date.now() - Date.parse(t.created) > 120_000;
-  const start = b.tasks.filter((t) => ['backlog', 'spec', 'ready'].includes(t.status) && (!t.lane || t.lane === lane || !(Date.now() - Date.parse(t.laneAt || 0) < 10 * 60_000)) && ready(t) && !otherLaneBusy(t) && settled(t)).sort(byRank)[0];
+  // 🖥 ⚡ PERF cards are optional: under host pressure (HQ host.json) they wait — more CI on a saturated host slows every lane (2026-12-30)
+  const pressured = underPressure();
+  const start = b.tasks.filter((t) => ['backlog', 'spec', 'ready'].includes(t.status) && (!t.lane || t.lane === lane || !(Date.now() - Date.parse(t.laneAt || 0) < 10 * 60_000)) && ready(t) && !otherLaneBusy(t) && settled(t) && !(isOptional(t) && pressured)).sort(byRank)[0];
   if (start) return { action: 'build', task: start };
   return null;
 }
