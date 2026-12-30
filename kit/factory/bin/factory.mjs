@@ -195,6 +195,14 @@ const commands = {
       if (!title) die('usage: ux candidate "<title>" --note "<what changed, where to look, sweep result>"');
       // Same rule as ship.sh 1b, checked BEFORE the ship (foli T-382 + T-460: each ship failed on 'tests shrank', cost a ship
       // cycle): the lane's own commits (merge-base with main → HEAD) must not lower Pest tests or assertions.
+      // Merge conflict with main = a sure ship-fail (foli 2026-12-30: T-550 13:26, ux/main vs main in app/House/Automations/*):
+      // refuse the candidate until main is merged into the UX branch, so the repair happens before the ship slot, not after.
+      try { execFileSync('git', ['merge-tree', '--write-tree', '--name-only', 'main', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) {
+        if (e.status === 1) {
+          const files = String(e.stdout || '').split('\n').slice(1).filter((x) => x && !/^(Auto-merging|CONFLICT)/.test(x)).slice(0, 8);
+          die(`ux/main conflicts with main in: ${files.join(' ') || '(see git merge-tree main HEAD)'} — git merge main, resolve, make ci + gate again, then ux candidate`);
+        }
+      }
       if (!/tests-removed:/i.test(opt.note || '')) {
         const g = (args) => { try { return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }); } catch { return ''; } };
         // Count on the MERGE RESULT vs main, exactly like ship.sh 1b (foli T-515: the branch grew vs its old merge-base, but the
