@@ -392,7 +392,10 @@ function makeCiRunning(dir) {
     const up = Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1000;
     for (const pid of fs.readdirSync('/proc').filter(d => /^\d+$/.test(d))) {
       try {
-        if (!fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').startsWith('make\0ci')) continue;
+        // make ci, or a direct test run a foreman measures with (docker compose exec … php artisan test / pest): foli 2026-12-30
+        // 4 'continue' nudges in 3 min on such a run → false 'team seems stuck' + paused loop
+        const cmd = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+        if (!cmd.startsWith('make\0ci') && !/^(docker|flock)\0.*\0(artisan\0test|vendor\/bin\/pest)(\0|$)/.test(cmd)) continue;
         if (fs.readlinkSync(`/proc/${pid}/cwd`) !== dir) continue;
         const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
         const start = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]) * 10; // clock ticks (100/s) → ms

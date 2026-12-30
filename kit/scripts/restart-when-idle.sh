@@ -14,9 +14,11 @@ ok=0
 START=${WAIT_START:-$(date +%s)}  # WAIT_START: keep the clock when the janitor replaces a running waiter
 for _ in $(seq 1 1440); do
   # /api/state is > 300 KB: pipe it into jq (passing it via --argjson hits "Argument list too long" → never idle)
-  # Drain only while the chat lanes (product/quick/janitor/bob) are free: if one of them runs a long subagent, pausing card
+  # The janitor is NOT a chat for the drain (foli 2026-12-30: janitor busy on Chief orders all night kept the drain off → never
+  # all idle → waiter gave up after 4 h, 9 console commits unloaded); the final restart still waits for its turn to end.
+  # Drain only while the chat lanes (product/quick/bob) are free: if one of them runs a long subagent, pausing card
   # starts would freeze the builders for nothing (2026-12-22: Product's spec writer held T-140 back for 16 min).
-  chat=$(curl -s -m 5 http://127.0.0.1:$CONSOLE_PORT/api/state | jq -r '[.product, .janitor, .quick, .bob] | map(select(. != null)) | if all(((.pending // [])|length) == 0 and ((.background // [])|length) == 0) then "free" else "busy" end' 2>/dev/null)
+  chat=$(curl -s -m 5 http://127.0.0.1:$CONSOLE_PORT/api/state | jq -r '[.product, .quick, .bob] | map(select(. != null)) | if all(((.pending // [])|length) == 0 and ((.background // [])|length) == 0) then "free" else "busy" end' 2>/dev/null)
   # NO_DRAIN=1: never pause card starts — restart only in a natural idle gap (nights with the 🎨 UX loop running for hours,
   # 2026-12-22: the drain held T-148/T-149 back while the UX round ran)
   # Drain at most 20 min (2026-12-24: re-touching every loop defeated draining()'s 20-min expiry → lane B starved behind
