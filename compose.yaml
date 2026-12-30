@@ -25,6 +25,9 @@ services:
       PATH: ${AF_REPO}/bin:${AF_USER_HOME:?run ./lactory up}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       TZ: ${TZ:-UTC}
       AF_REPO: ${AF_REPO}
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: ${AF_GIT_SAFE:-}
       AF_HOME: ${AF_HOME}
       AF_FACTORIES: ${AF_FACTORIES}
       AF_HQ_PORT: ${AF_HQ_PORT:-4300}

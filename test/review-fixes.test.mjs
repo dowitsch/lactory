@@ -77,7 +77,7 @@ test('installer: a saved token counts as signed in', () => {
 function netUp({ sig, net = '2026-01-01T10:00:00.1Z', hq = '2026-01-01T10:00:05Z', port = 4300 }) {
   const d = tmp(); const src = fs.readFileSync(path.join(REPO, 'lactory'), 'utf8');
   const fns = src.slice(src.indexOf('net_sig()'), src.indexOf('logged_in()'));
-  stub(d, 'docker', `echo "docker $*" >> "${d}/calls"; case "$*" in *State.Running*af-net) echo true;; *Labels*af-net) echo "${sig}";; *StartedAt*af-net) echo ${net};; *StartedAt*af-hq) echo ${hq};; esac; exit 0`);
+  stub(d, 'docker', `echo "docker $*" >> "${d}/calls"; case "$*" in *State.Running*af-net) echo true;; *Labels*af-net) echo "${sig}";; *StartedAt*af-net) echo ${net};; *StartedAt*af-hq|*StartedAt*old1) echo ${hq};; *label=agent-factory.role=console*) echo old1;; esac; exit 0`);
   const r = spawnSync('/bin/bash', ['-c', `set -euo pipefail; AF_NETWORK=container:af-net AF_HQ_BIND=127.0.0.1 AF_HQ_PORT=${port} REPO=/r AF_HOME=/h AF_IMAGE=i\n${fns}\nnet_up`], { encoding: 'utf8', env: { PATH: `${d}:/usr/bin:/bin` } });
   assert.equal(r.status, 0, r.stderr);
   return fs.readFileSync(path.join(d, 'calls'), 'utf8');
@@ -87,5 +87,22 @@ test('af-net: reused when nothing changed', () => assert.doesNotMatch(netUp({ si
 test('af-net: recreated when port or address changed', () => assert.match(netUp({ sig: SIG, port: 4400 }), /docker run .*4400:4400/));
 test('af-net: after it restarted, HQ is recreated on the new network', () => {
   const c = netUp({ sig: SIG, net: '2026-01-01T11:00:00Z' });
-  assert.match(c, /docker rm -f af-hq/); assert.doesNotMatch(c, /docker run/);
+  assert.match(c, /docker rm -f af-hq/); assert.match(c, /docker rm -f old1/, 'a console from before the rename too'); assert.doesNotMatch(c, /docker run/);
+});
+
+test('own computer: git in the containers trusts the shared folders (Docker may show them as owned by root)', async () => {
+  const { dockerRunArgs } = await import('../lib/runtime.mjs');
+  const host = { slug: 's', uid: 1, gid: 1, dockerGid: 1, home: '/h', repo: '/h/r', image: 'i', afHome: '/h/a' };
+  const spec = { name: 'af-s', cwd: '/h', env: {}, envFile: null };
+  assert.ok(dockerRunArgs(spec, { ...host, local: true }).includes('GIT_CONFIG_VALUE_0=*'));
+  assert.ok(!dockerRunArgs(spec, host).some((a) => a.startsWith('GIT_CONFIG')), 'servers unchanged');
+});
+test('setup: Laravel is created aside and moved into place only when complete', async () => {
+  const { laravelNew } = await import('../lib/scaffold.mjs');
+  const home = tmp(); const app = path.join(home, 'app'); const calls = [];
+  fs.mkdirSync(path.join(home, '.setup/app'), { recursive: true }); fs.writeFileSync(path.join(home, '.setup/app/half'), '');
+  assert.throws(() => laravelNew({ slug: 's', home, app, image: 'i' }, (c, a) => { calls.push(a.join(' ')); if (a[0] === 'run') { fs.mkdirSync(path.join(home, '.setup/app')); throw new Error('stopped'); } }));
+  assert.ok(!fs.existsSync(app)); assert.match(calls[0], /^rm -f af-setup-s/);
+  laravelNew({ slug: 's', home, app, image: 'i' }, (c, a) => { if (a[0] === 'run') { fs.mkdirSync(path.join(home, '.setup/app')); fs.writeFileSync(path.join(home, '.setup/app/artisan'), ''); } });
+  assert.ok(fs.existsSync(path.join(app, 'artisan'))); assert.ok(!fs.existsSync(path.join(home, '.setup')));
 });

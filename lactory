@@ -58,6 +58,8 @@ if [ "$(uname -s)" = Darwin ]; then AF_NETWORK=${AF_NETWORK:-container:af-net}; 
 export AF_NETWORK=${AF_NETWORK:-host} AF_LOCAL=${AF_LOCAL:-}
 if [ "$AF_NETWORK" = host ]; then AF_HQ_LISTEN=$AF_HQ_BIND; else AF_HQ_LISTEN=0.0.0.0; fi # there af-net publishes AF_HQ_BIND
 export AF_HQ_LISTEN
+# Docker on a Mac may show shared folders as owned by root, and git then refuses them: trust them in our containers
+export AF_GIT_SAFE=$REPO; [ -z "$AF_LOCAL" ] || AF_GIT_SAFE='*'
 export DOCKER_GID=${DOCKER_GID:-$(af_docker_gid "$SOCK")}
 TZ=$(af_timezone); export TZ
 [ "$AF_UID" = 0 ] && die "run lactory as a normal user, not root (agents get your user's rights)"
@@ -69,7 +71,7 @@ in_hq() { local t=(); [ -t 0 ] && [ -t 1 ] && t=(-it); docker exec ${t[@]+"${t[@
 socket_gid() { docker run --rm -v "$SOCK:$SOCK" --entrypoint stat "$AF_IMAGE" -c %g "$SOCK"; }
 net_sig() { echo "$AF_HQ_BIND:$AF_HQ_PORT $REPO $AF_HOME"; }
 started_at() { docker inspect -f '{{.State.StartedAt}}' "$1" 2>/dev/null | cut -c1-19; }
-consoles() { docker ps -aq --filter label=lactory.role=console; }
+consoles() { docker ps -aq --filter label=lactory.role=console; docker ps -aq --filter label=agent-factory.role=console; } # second: from before the rename
 net_up() {
   [ "$AF_NETWORK" = container:af-net ] || return 0
   if [ "$(docker inspect -f '{{.State.Running}}' af-net 2>/dev/null)" = true ] && [ "$(docker inspect -f '{{index .Config.Labels "lactory.net"}}' af-net 2>/dev/null)" = "$(net_sig)" ]; then
