@@ -1,6 +1,6 @@
-# One interface for humans and agents (agent-factory kit). Run `make` or `make help` to list everything.
+# One interface for humans and agents (lactory kit). Run `make` or `make help` to list everything.
 # Pass extra arguments with ARGS="..."  e.g.  make artisan ARGS="route:list"
-# Project identity (name, ports, production) comes from ../project.env (PROJECT_HOME/project.env, written by `af new`).
+# Project identity (name, ports, production) comes from ../project.env (PROJECT_HOME/project.env, written by `lactory new`).
 
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
@@ -33,7 +33,7 @@ NO_STACK := 1
 LANE_PREP := $(EXEC) php artisan wayfinder:generate --with-form --ansi >/dev/null # generated routes are gitignored
 CI_STEPS  := lint types assets smoke-built test test-timeshift test-redis test-js factory-selftest # no vite dev server here → tests need the built manifest
 endif
-# 🤝 Worker mode: this tree is a checkout on a REMOTE WORKER (./af worker on another machine). make runs inside the worker's
+# 🤝 Worker mode: this tree is a checkout on a REMOTE WORKER (./lactory worker on another machine). make runs inside the worker's
 # runner container; every step is a one-off dev-image container with vendor/node_modules INSIDE the tree (make worker-deps),
 # no dev stack, no host locks (the worker's own slots limit it). Containers carry the job label so a cancel removes them all.
 ifdef AF_WORKER
@@ -221,7 +221,7 @@ ci: ## Full gate: lint + types + tests + build. Agents must pass this. Quiet: 1 
 	  fi; \
 	done; $(FACTORY) event ci-pass "$(notdir $(CURDIR)) total=$$(( $$(date +%s) - t0 ))s$$steps"
 
-##@ Remote worker (run by ./af worker on another machine — not by hand)
+##@ Remote worker (run by ./lactory worker on another machine — not by hand)
 worker-image: ## (worker) build this project's dev image natively on the worker
 	docker build -q -t $(IMAGE) --build-arg USER_ID=$(if $(filter 0,$(UID)),1000,$(UID)) --build-arg GROUP_ID=1000 -f docker/php/Dockerfile .
 

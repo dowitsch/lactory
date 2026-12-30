@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<title>agent-factory worker</title>
+<title>Lactory worker</title>
 <style>
   :root { --bg:#0f1115; --panel:#171a21; --line:#272b35; --text:#e7e9ee; --muted:#9aa1ad; --ok:#3fb950; --warn:#d29922; --bad:#f85149; --acc:#7aa2f7; font: 15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
   @media (prefers-color-scheme: light) { :root { --bg:#f6f7f9; --panel:#fff; --line:#e3e6ea; --text:#1d2330; --muted:#5d6675; } }
@@ -39,7 +39,7 @@
 </head>
 <body>
 <main>
-  <h1>🤝 agent-factory worker</h1>
+  <h1>🤝 Lactory worker</h1>
   <p class="sub" id="sub">Lend this machine's CPU to a factory HQ. It only calls out to the HQ — nothing to open on your router.</p>
 
   <section class="panel" id="pairBox" hidden aria-labelledby="pairH">
@@ -119,7 +119,7 @@ const secs = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` 
 let st = null; let formFilled = false;
 
 async function load() {
-  try { st = await (await fetch('/api/state')).json(); } catch { $('sub').textContent = 'The worker process is not running — start it again: ./af worker'; return; }
+  try { st = await (await fetch('/api/state')).json(); } catch { $('sub').textContent = 'The worker process is not running — start it again: ./lactory worker'; return; }
   $('pairBox').hidden = st.paired; $('main').hidden = !st.paired;
   if (!st.paired) { if (!$('name').value) $('name').value = st.cfg.name || ''; if (st.cfg.hq && !$('hq').value) $('hq').value = st.cfg.hq.includes('•••') ? '' : st.cfg.hq; return; }
   const c = st.cfg; const i = st.info || {};

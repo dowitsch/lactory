@@ -1,4 +1,4 @@
-# Dev stack (agent-factory kit). Project name, ports and DB credentials come from the app's env file (written by `af new`):
+# Dev stack (lactory kit). Project name, ports and DB credentials come from the app's env file (written by `lactory new`):
 #   COMPOSE_PROJECT_NAME · APP_PORT · VITE_PORT · FORWARD_DB_PORT · FORWARD_REDIS_PORT · FORWARD_MAILPIT_PORT · FORWARD_MAILPIT_DASHBOARD_PORT
 x-app: &app
   build:

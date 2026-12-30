@@ -45,6 +45,6 @@ The HQ and the consoles can start Claude sessions and approve deploys, so treat 
 
 - Simplest: `ssh -L 4300:127.0.0.1:4300 you@server`.
 - A reverse proxy with authentication in front of `127.0.0.1:4300`: Caddy `basic_auth`, Authelia, Cloudflare Access or Tailscale serve.
-- On a trusted LAN only: `AF_HQ_BIND=0.0.0.0 ./af up`.
+- On a trusted LAN only: `AF_HQ_BIND=0.0.0.0 ./lactory up`.
 
 Every POST needs the `x-factory-ui` header. That blocks cross-site form posts, but it is CSRF hygiene, not authentication.

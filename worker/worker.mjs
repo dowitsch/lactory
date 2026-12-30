@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// 🤝 agent-factory WORKER — lend this machine's CPU to a factory HQ somewhere else.
+// 🤝 lactory WORKER — lend this machine's CPU to a factory HQ somewhere else.
 //
-//   ./af worker                       opens the worker page on http://127.0.0.1:4400 — paste the HQ URL + a pairing key
-//   ./af worker --hq https://… --key afp_… [--name "MacBook"] [--header "CF-Access-Client-Id: …"]   pair from the shell
+//   ./lactory worker                       opens the worker page on http://127.0.0.1:4400 — paste the HQ URL + a pairing key
+//   ./lactory worker --hq https://… --key afp_… [--name "MacBook"] [--header "CF-Access-Client-Id: …"]   pair from the shell
 //
 // It only ever calls OUT to the HQ (HTTPS): long-polls for CI steps, fetches the code with git, runs the step in Docker
 // (the factory's own dev image, built natively here), streams the log back. A heartbeat renews the lease of every job it
@@ -19,7 +19,8 @@ import { blockedReason, parsePmset, parseIoregIdle, linuxPower, parseHq, parseHe
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
-const HOME = process.env.AF_WORKER_HOME || path.join(os.homedir(), '.agent-factory-worker');
+import { stateDir } from '../lib/af-home.mjs';
+const HOME = process.env.AF_WORKER_HOME || stateDir(os.homedir(), '.lactory-worker', '.agent-factory-worker');
 const CFG = path.join(HOME, 'config.json');
 const MAC = process.platform === 'darwin';
 const args = process.argv.slice(2);
@@ -320,17 +321,19 @@ async function maybeUpdate() {
   S.updating = true;
   try {
     if ((await run('git', ['-C', REPO, 'status', '--porcelain', '--untracked-files=no'])).out) { S.updateNote = 'update skipped: local changes in the worker checkout'; S.wantUpdate = false; return; }
-    const f = await run('git', [...gitAuth(), '-C', REPO, 'fetch', '-q', hqConn().base + '/worker/git/agent-factory', 'main'], { timeout: 120_000 });
+    const fetchFrom = (name) => run('git', [...gitAuth(), '-C', REPO, 'fetch', '-q', `${hqConn().base}/worker/git/${name}`, 'main'], { timeout: 120_000 });
+    let f = await fetchFrom('lactory');
+    if (!f.ok) f = await fetchFrom('agent-factory'); // an HQ from before the rename
     if (!f.ok) { S.updateNote = `update fetch failed: ${f.err.slice(-200)}`; S.wantUpdate = false; return; }
     const before = versionCache;
     const mg = await run('git', ['-C', REPO, 'merge', '-q', '--ff-only', 'FETCH_HEAD']);
-    if (!mg.ok) { if (S.updateNote !== 'update blocked') reply(/unrelated histories/.test(mg.err) ? `I cannot update: my checkout and the HQ's repo share no history (was the HQ's history rewritten, e.g. for publishing?). Fix: re-clone this worker from the same repo the HQ runs, then ./af worker again (pairing survives in ${HOME}).` : `I cannot fast-forward to the HQ's code (my checkout has commits the HQ doesn't): ${mg.err.slice(-200)}`, 'report'); S.updateNote = 'update blocked'; S.wantUpdate = false; return; }
+    if (!mg.ok) { if (S.updateNote !== 'update blocked') reply(/unrelated histories/.test(mg.err) ? `I cannot update: my checkout and the HQ's repo share no history (was the HQ's history rewritten, e.g. for publishing?). Fix: re-clone this worker from the same repo the HQ runs, then ./lactory worker again (pairing survives in ${HOME}).` : `I cannot fast-forward to the HQ's code (my checkout has commits the HQ doesn't): ${mg.err.slice(-200)}`, 'report'); S.updateNote = 'update blocked'; S.wantUpdate = false; return; }
     const after = await version();
     S.wantUpdate = false;
     if (after !== before) {
       await reply(`Updated worker code ${before.slice(0, 8)} → ${after.slice(0, 8)}; restarting.`, 'report');
       note(`⬆ updated ${before.slice(0, 8)} → ${after.slice(0, 8)} — restarting`);
-      setTimeout(() => process.exit(75), 500); // ./af worker restarts on 75
+      setTimeout(() => process.exit(75), 500); // ./lactory worker restarts on 75
     }
   } finally { S.updating = false; }
 }
@@ -402,7 +405,7 @@ async function main() {
   }
   if (!args.includes('--no-ui')) {
     server.on('error', (e) => { console.error(`✖ worker page: ${e.message} (another worker running? --port N)`); process.exit(1); });
-    server.listen(PORT, '127.0.0.1', () => console.log(`🤝 agent-factory worker — page: http://127.0.0.1:${PORT}${cfg.token ? ` · paired with ${parseHq(cfg.hq).base} as ${cfg.name}` : ' · not paired yet: open the page'}`));
+    server.listen(PORT, '127.0.0.1', () => console.log(`🤝 lactory worker — page: http://127.0.0.1:${PORT}${cfg.token ? ` · paired with ${parseHq(cfg.hq).base} as ${cfg.name}` : ' · not paired yet: open the page'}`));
   }
   await info();
   // containers of jobs from a previous run of this worker (crash, kill -9, reboot) — the HQ gave those jobs away long ago

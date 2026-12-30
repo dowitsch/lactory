@@ -1,7 +1,7 @@
 # 🤝 Workers — borrow CPU from your other machines
 
 Your factory server is busy: every card runs lint, PHPStan, vue-tsc and the Pest suite, often for several lanes at once. If you
-have a laptop or a desktop that is mostly idle, let it do that work. A **worker** is that machine running `./af worker`. It
+have a laptop or a desktop that is mostly idle, let it do that work. A **worker** is that machine running `./lactory worker`. It
 connects **out** to your HQ, takes CI steps, and runs them in Docker. Nothing connects into it.
 
 ```
@@ -22,12 +22,12 @@ On the worker machine you need **Docker** (Docker Desktop or OrbStack on macOS),
 1. In the HQ: **🤝 Workers → ＋ Add worker** → a one-time pairing key (valid 30 min).
 2. On the machine:
    ```bash
-   git clone https://github.com/<you>/agent-factory && cd agent-factory
-   ./af worker
+   git clone https://github.com/dowitsch/lactory && cd lactory
+   ./lactory worker
    ```
 3. Open http://127.0.0.1:4400, paste your HQ's URL and the key → **Connect**.
 
-Or in one line, headless: `./af worker --hq https://factory.example.com --key afp_… --name "MacBook"`.
+Or in one line, headless: `./lactory worker --hq https://factory.example.com --key afp_… --name "MacBook"`.
 
 The first job builds two images on the worker: the small runner and your app's dev image, natively for its CPU, so Apple
 Silicon runs arm64. It also installs `vendor` and `node_modules` into that tree's workdir. That takes a few minutes once. After
@@ -47,7 +47,7 @@ The worker uses the same public URL as your browser, so it has to get past whate
   (`--header "CF-Access-Client-Id: …"` on the command line.)
 - **Basic auth** (e.g. Caddy `basic_auth`): put it in the URL: `https://user:password@factory.example.com`.
 
-Everything is stored only in `~/.agent-factory-worker/config.json` (mode 600). The worker's own token travels in
+Everything is stored only in `~/.lactory-worker/config.json` (mode 600). The worker's own token travels in
 `X-AF-Worker-Token`, so it never collides with your proxy's `Authorization`.
 
 ## What it does and doesn't do
@@ -90,7 +90,7 @@ Everything is stored only in `~/.agent-factory-worker/config.json` (mode 600). T
   machine. The agent then investigates on the machine itself: Docker, disk, caches, logs. It may fix local, reversible things
   (stale containers, its own caches), and answers in the conversation.
 - **Patches:** if the agent changes the worker code, the diff goes to the HQ as a **patch**
-  (`~/.agent-factory/workers/patches/`) and is reverted on the worker. The Chief reviews it like any kit candidate, applies
+  (`~/.lactory/workers/patches/`) and is reverted on the worker. The Chief reviews it like any kit candidate, applies
   it, and runs `chief-apply`. Workers with *Update myself from the HQ* fetch the new code from the HQ when idle and restart.
   The issue should then disappear from the HQ's diagnosis, which closes the loop.
 
@@ -99,9 +99,9 @@ Everything is stored only in `~/.agent-factory-worker/config.json` (mode 600). T
 - A worker runs your factory's code (tests) in Docker. Pair only machines you own, and only with your own HQ.
 - The pairing key works once and for 30 min. The worker token is stored hashed on the HQ. **Revoke** in the HQ cuts a worker
   off at once, and its jobs go back to the factories.
-- Workers can only read: their job snapshots and the agent-factory code (git over HTTP, `upload-pack` only), plus their own
-  messages. Only the factories on the HQ's host can queue jobs: they hold `~/.agent-factory/workers/submit.key`.
-- The worker's agent can't commit, push, or touch anything outside its checkout and `~/.agent-factory-worker`. Its code
+- Workers can only read: their job snapshots and the lactory code (git over HTTP, `upload-pack` only), plus their own
+  messages. Only the factories on the HQ's host can queue jobs: they hold `~/.lactory/workers/submit.key`.
+- The worker's agent can't commit, push, or touch anything outside its checkout and `~/.lactory-worker`. Its code
   changes reach the factories only through the Chief's review.
 - Over the internet, use **https**. The worker warns on plain http to a public address.
 
@@ -115,5 +115,5 @@ Everything is stored only in `~/.agent-factory-worker/config.json` (mode 600). T
 | `hq/workers.mjs` | CLI for the Chief and you |
 | `kit/factory/bin/remote-run.mjs` | the factory side: snapshot, submit, stream, verdict (exit 75 = run it here) |
 | `kit/Makefile` | `CI_REMOTE`, worker mode (`AF_WORKER=1`), `worker-image`, `worker-deps` |
-| `~/.agent-factory/workers/` (HQ) | workers.json, jobs.jsonl + jobs/*.log, messages.jsonl, patches/, git/ |
-| `~/.agent-factory-worker/` (worker) | config.json, repos/, work/ (warm trees), stamps/, jobs.jsonl |
+| `~/.lactory/workers/` (HQ) | workers.json, jobs.jsonl + jobs/*.log, messages.jsonl, patches/, git/ |
+| `~/.lactory-worker/` (worker) | config.json, repos/, work/ (warm trees), stamps/, jobs.jsonl |

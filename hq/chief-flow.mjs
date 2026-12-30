@@ -2,14 +2,15 @@
 // 🚦 Chief flow check — every Chief run, every factory: measured CI time, ship time, idle lanes, host load vs the GOALS.
 // Born 2026-12-30: the Chief reported KPIs for hours while foli's make ci took 16–39 min and ships 22–37 min (the human
 // found it). Prints one block per factory; ❌/⚠ lines = a goal is missed → the Chief acts (tell janitor/foreman, card, kit).
-// Goals: ~/.agent-factory/chief/goals.json overrides the defaults below (per factory: { "<slug>": { ciP50: 6, … } }).
+// Goals: ~/.lactory/chief/goals.json overrides the defaults below (per factory: { "<slug>": { ciP50: 6, … } }).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 const HOME = os.homedir();
-const REG = path.join(HOME, '.agent-factory/projects.json');
-const GOALS_FILE = path.join(HOME, '.agent-factory/chief/goals.json');
+import { AF_HOME } from '../lib/af-home.mjs';
+const REG = path.join(AF_HOME, 'projects.json');
+const GOALS_FILE = path.join(AF_HOME, 'chief/goals.json');
 const DEFAULT = { ciP50: 6, ciMax: 12, shipP50: 8, shipMax: 15, approvedMin: 30, idleLaneMin: 15, load: 3, swap: 0.5 };
 const hours = Number(process.argv[process.argv.indexOf('--hours') + 1]) || 3;
 const goalsAll = (() => { try { return JSON.parse(fs.readFileSync(GOALS_FILE, 'utf8')); } catch { return {}; } })();

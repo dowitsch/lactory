@@ -172,7 +172,7 @@
   "bob": {
     "enabled": false,
     "model": "sonnet",
-    "note": "First-level user support lane: read-only, woken only by tickets your app posts to /api/bob/* (bearer token in PROJECT_HOME/secrets/bob-token). Off until your app has a client (agent-factory docs/bob.md)."
+    "note": "First-level user support lane: read-only, woken only by tickets your app posts to /api/bob/* (bearer token in PROJECT_HOME/secrets/bob-token). Off until your app has a client (lactory docs/bob.md)."
   },
   "dependencies": {
     "composerMonthly": 50000,

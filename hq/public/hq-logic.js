@@ -103,7 +103,7 @@ export function workerState(w) {
 export const jobCls = (status) => ({ passed: 'ok', failed: 'bad', infra: 'warn', lost: 'warn', nowork: '', cancelled: '' }[status] ?? '');
 
 const CREATE = [['Creating your app', 1], ['Starting it on this computer', 7], ['Checking that everything works', 9], ['Publishing your first Live version', 10]];
-/** `af new` log ("▶ n/total …") → plain steps [{ label, state: done|now|todo|failed }]. Pure. */
+/** `lactory new` log ("▶ n/total …") → plain steps [{ label, state: done|now|todo|failed }]. Pure. */
 export function creationSteps(text, running) {
   const marks = [...String(text || '').matchAll(/▶ (\d+)\/(9|10) /g)];
   const at = marks.length ? Number(marks.at(-1)[1]) : 1;

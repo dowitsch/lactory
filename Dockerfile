@@ -1,5 +1,5 @@
-# agent-factory runtime image — the HQ (Chief Janitor) and every factory console run from this one image.
-# Built locally by `./af up` with YOUR uid/gid/home baked in, so files the agents write are owned by you and
+# lactory runtime image — the HQ (Chief Janitor) and every factory console run from this one image.
+# Built locally by `./lactory up` with YOUR uid/gid/home baked in, so files the agents write are owned by you and
 # same-path bind mounts work for the Docker daemon (docker-outside-of-docker: dev stacks, previews, ships).
 FROM node:22-trixie-slim
 

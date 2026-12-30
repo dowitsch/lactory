@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const AF_HOME = process.env.AF_HOME || path.join(process.env.HOME || '/tmp', '.agent-factory');
+import { AF_HOME } from './af-home.mjs';
 const readJSON = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 
 /** This factory's slug in the HQ registry (by console port, else by team tree). */

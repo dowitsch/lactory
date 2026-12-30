@@ -1,4 +1,4 @@
-# Production stack (agent-factory kit). Run by scripts/deploy.sh as compose project <slug>-prod from PROD_DIR/src,
+# Production stack (lactory kit). Run by scripts/deploy.sh as compose project <slug>-prod from PROD_DIR/src,
 # with PROD_DIR's env file (created on the first deploy; secrets never leave the server).
 # Reachability: APP_HTTP_PORT on the host (default 127.0.0.1:8090) — point your reverse proxy (Caddy, Traefik,
 # Cloudflare tunnel) at it, or set PROXY_NETWORK in project.env to join the proxy's docker network (alias <slug>-app).

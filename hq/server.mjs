@@ -1,9 +1,9 @@
-// 🏢 agent-factory HQ — one page for every factory on this host + the Chief Janitor. Zero dependencies.
+// 🏢 lactory HQ — one page for every factory on this host + the Chief Janitor. Zero dependencies.
 //   /                      HQ UI (factory switcher, overview, Chief chat, new-factory wizard)
 //   /p/<slug>/…            reverse proxy to a managed factory's console (its v2 UI + API + SSE, same origin)
 //   /api/projects          registry + live summary per factory
 //   /api/chief[...]        Chief Janitor state, events, prompt, stop
-//   /api/new               start `af new` in the background (log: /api/new/<slug>/log)
+//   /api/new               start `lactory new` in the background (log: /api/new/<slug>/log)
 //   /api/host              host load/swap + CPU per docker container (+ governor actions)
 //   /api/directives[...]   the human's hard goals for the Chief layer (create, cancel, progress, steps)
 //   /api/workers[...]      remote workers: pool, pairing keys, messages; jobs from the factories (submit key)
@@ -24,7 +24,7 @@ import { createWorkers, submitKey } from '../lib/workers.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
 const PORT = Number(process.env.AF_HQ_PORT || HQ_PORT);
-// ~/.agent-factory/hq.json: { "bind": ["127.0.0.1", "172.17.0.1"], "defaultFactory": "foli" } — bind = every address the HQ
+// ~/.lactory/hq.json: { "bind": ["127.0.0.1", "172.17.0.1"], "defaultFactory": "foli" } — bind = every address the HQ
 // listens on (a reverse proxy in a container reaches the host on the docker bridge); defaultFactory = which console answers
 // paths the HQ doesn't own (old bookmarks, home-screen apps and API clients from before the HQ took over the console's URL).
 const hqCfg = (() => { try { return JSON.parse(fs.readFileSync(path.join(AF_HOME, 'hq.json'), 'utf8')); } catch { return {}; } })();
@@ -76,7 +76,7 @@ async function workerApi(req, res, url) {
     const b = await readBody(req);
     return json(res, 200, workers.pairUse(String(b.key || '').trim(), b.info || {}));
   }
-  if (url.pathname === '/worker/api/ping') return json(res, 200, { ok: true, hq: 'agent-factory', worker: w ? w.name : null });
+  if (url.pathname === '/worker/api/ping') return json(res, 200, { ok: true, hq: 'lactory', worker: w ? w.name : null });
   if (!w) return json(res, 401, { error: 'unknown or revoked worker token — pair again' });
   if (req.method !== 'POST') return json(res, 405, { error: 'POST' });
   if (url.pathname === '/worker/api/heartbeat') return json(res, 200, workers.heartbeat(w, await readBody(req)));
@@ -196,7 +196,7 @@ function directiveOrder(d, pc, why) {
     `DIRECTIVE ${d.id} — ${why}. The human's words: "${d.text}"`,
     `State: ${d.status} · ${d.progress?.done || 0}/${d.progress?.total || '?'} done · ${left} · pace ${pc.state}${pc.expected != null ? ` (expected ${pc.expected} by now)` : ''}.`,
     d.status === 'scoping'
-      ? `KICKOFF: 1) make it measurable: node hq/directives.mjs scope ${d.id} --factory <slug> --open | --cards … (or manual <done> <total> "<what>"); 2) write the plan: node hq/directives.mjs plan ${d.id} "…" (order, lanes, what you will enforce, risks); 3) set your priorities: node hq/directives.mjs priorities …; 4) push it down NOW: af tell <slug> janitor + foreman exactly what this means for them (it is also injected into every factory prompt automatically); 5) log each push: node hq/directives.mjs step ${d.id} enforce "…".`
+      ? `KICKOFF: 1) make it measurable: node hq/directives.mjs scope ${d.id} --factory <slug> --open | --cards … (or manual <done> <total> "<what>"); 2) write the plan: node hq/directives.mjs plan ${d.id} "…" (order, lanes, what you will enforce, risks); 3) set your priorities: node hq/directives.mjs priorities …; 4) push it down NOW: lactory tell <slug> janitor + foreman exactly what this means for them (it is also injected into every factory prompt automatically); 5) log each push: node hq/directives.mjs step ${d.id} enforce "…".`
       : `CHECK: per open card find what blocks it (lane, CI, lock, review, approval, host). Remove blockers (tell janitor/foreman, re-rank, unhold trains, hold optional work, cap background load). Log what you saw (step ${d.id} check "…") and every push (step ${d.id} enforce "…"). Ship throughput beats everything else while this directive runs: no measurement runs, no optional PERF/UX work that competes for the CI lock.`,
     'End with 3–6 lines for the human: progress, what you enforced, the main risk. No hourly report needed for a directive check.',
   ].join('\n');
@@ -223,7 +223,7 @@ function proxy(req, res, p, rest, prefix = `/p/${p.slug}`) {
     res.writeHead(r.statusCode || 502, headers);
     r.pipe(res);
   });
-  up.on('error', () => { if (!res.headersSent) json(res, 502, { error: `console of ${p.slug} is not answering — af start ${p.slug}` }); else res.end(); });
+  up.on('error', () => { if (!res.headersSent) json(res, 502, { error: `console of ${p.slug} is not answering — lactory start ${p.slug}` }); else res.end(); });
   req.pipe(up);
   res.on('close', () => up.destroy()); // req 'close' fires as soon as a GET body is read
 }
@@ -240,10 +240,10 @@ function startNew({ name, pitch, prodUrl }) {
   fs.mkdirSync(LOGS, { recursive: true });
   const log = path.join(LOGS, `new-${slug}.log`);
   const fd = fs.openSync(log, 'w');
-  const args = [path.join(HERE, '../bin/af'), 'new', name, ...(pitch ? ['--pitch', pitch] : []), ...(prodUrl ? ['--prod-url', prodUrl] : [])];
+  const args = [path.join(HERE, '../bin/lactory'), 'new', name, ...(pitch ? ['--pitch', pitch] : []), ...(prodUrl ? ['--prod-url', prodUrl] : [])];
   const proc = spawn(process.execPath, args, { stdio: ['ignore', fd, fd], env: { ...process.env, FORCE_COLOR: '0' } });
   creating.set(slug, { proc, log });
-  proc.on('close', (code) => { fs.appendFileSync(log, `\n[af new exited ${code}]\n`); creating.delete(slug); version++; });
+  proc.on('close', (code) => { fs.appendFileSync(log, `\n[lactory new exited ${code}]\n`); creating.delete(slug); version++; });
   version++;
   return { slug, log: `/api/new/${slug}/log` };
 }
@@ -320,7 +320,7 @@ const server = http.createServer(async (req, res) => {
       const sm = url.pathname.match(/^\/api\/factory\/([a-z0-9-]+)\/start$/);
       if (sm && req.method === 'POST') {
         if (!find(sm[1])) return json(res, 404, { error: 'no such factory' });
-        return execFile(process.execPath, [path.join(HERE, '../bin/af'), 'start', sm[1]], { timeout: 180_000 }, (e, out, err) => (e ? json(res, 500, { error: String(err || e.message).trim().split('\n').pop() }) : json(res, 200, { ok: true })));
+        return execFile(process.execPath, [path.join(HERE, '../bin/lactory'), 'start', sm[1]], { timeout: 180_000 }, (e, out, err) => (e ? json(res, 500, { error: String(err || e.message).trim().split('\n').pop() }) : json(res, 200, { ok: true })));
       }
       const lm = url.pathname.match(/^\/api\/new\/([a-z0-9-]+)\/log$/);
       if (lm) {
@@ -342,7 +342,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 0;
-server.listen(PORT, BINDS[0], () => console.log(`🏢 agent-factory HQ on http://${BINDS[0]}:${PORT}`));
+server.listen(PORT, BINDS[0], () => console.log(`🏢 lactory HQ on http://${BINDS[0]}:${PORT}`));
 for (const b of BINDS.slice(1)) {
   const extra = http.createServer((req, res) => server.emit('request', req, res));
   extra.requestTimeout = 0;

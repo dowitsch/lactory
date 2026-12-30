@@ -2,7 +2,7 @@
 // Every tree of a project is a sibling under PROJECT_HOME (default ~/factories/<slug>):
 //   app/      the team's tree (docker dev stack, board, state)     console/  the console's own checkout of main
 //   janitor/  the janitor's worktree                               quick/    quick-fix lane      lane-b/ lane-ux/ bob/
-// Settings live in PROJECT_HOME/project.env (KEY=value, written by `af new`, read by node, bash and make).
+// Settings live in PROJECT_HOME/project.env (KEY=value, written by `lactory new`, read by node, bash and make).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -109,7 +109,7 @@ export function prompt(name) {
 }
 
 /** 🧹 Chief Janitor inbox (HQ): one JSONL line per message from this factory's janitor/foreman. HQ folds it into its next run. */
-export const AF_HOME = process.env.AF_HOME || path.join(os.homedir(), '.agent-factory');
+export { AF_HOME } from './af-home.mjs';
 export function chiefInbox(from, text) {
   fs.mkdirSync(AF_HOME, { recursive: true });
   const line = { ts: new Date().toISOString(), project: project.slug, from, text: String(text).slice(0, 4000) };

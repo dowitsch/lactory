@@ -25,7 +25,7 @@ const step = pos[0];
 const tree = process.cwd();
 const project = pos[1] || process.env.PROJECT || path.basename(tree);
 const factory = process.env.AF_FACTORY || project;
-const AF_HOME = process.env.AF_HOME || path.join(os.homedir(), '.agent-factory');
+import { AF_HOME } from '../lib/af-home.mjs';
 const HQ = process.env.AF_HQ_URL || `http://127.0.0.1:${process.env.AF_HQ_PORT || 4300}`;
 const say = (t) => console.log(t);
 let reported = false;
@@ -55,7 +55,7 @@ async function main() {
   const idx = path.join(os.tmpdir(), `af-remote-${id}.index`);
   let sha;
   try {
-    const env = { GIT_INDEX_FILE: idx, GIT_AUTHOR_NAME: 'agent-factory', GIT_AUTHOR_EMAIL: 'af@localhost', GIT_COMMITTER_NAME: 'agent-factory', GIT_COMMITTER_EMAIL: 'af@localhost' };
+    const env = { GIT_INDEX_FILE: idx, GIT_AUTHOR_NAME: 'lactory', GIT_AUTHOR_EMAIL: 'af@localhost', GIT_COMMITTER_NAME: 'lactory', GIT_COMMITTER_EMAIL: 'af@localhost' };
     git(['read-tree', 'HEAD'], env);
     git(['add', '-A'], env);
     const treeSha = git(['write-tree'], env);

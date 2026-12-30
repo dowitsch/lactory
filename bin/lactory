@@ -1,0 +1,210 @@
+#!/usr/bin/env node
+// lactory — the CLI: create, run and oversee many AI software factories on one host.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { load, find, upsert, remove, apiUrl, slugify, AF_HOME } from '../lib/registry.mjs';
+import { create, REPO } from '../lib/scaffold.mjs';
+import * as rt from '../lib/runtime.mjs';
+import { summarize, light } from '../lib/summary.mjs';
+import { sync, syncPlan, trees } from '../lib/sync.mjs';
+import { HQ_PORT } from '../lib/ports.mjs';
+
+const [cmd, ...argv] = process.argv.slice(2);
+const opt = {};
+const pos = [];
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a.startsWith('--')) { const k = a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase()); const n = argv[i + 1]; opt[k] = n !== undefined && !n.startsWith('--') ? (i++, n) : true; } else pos.push(a);
+}
+const die = (m) => { console.error(`✖ ${m}`); process.exit(1); };
+const need = (slug) => find(slug) || die(`no factory "${slug}" — lactory list`);
+const run = (c, a, o = {}) => spawnSync(c, a, { stdio: 'inherit', ...o }).status === 0;
+const DOT = { down: '⚫', needs: '🔴', working: '🟢', idle: '⚪' };
+
+async function state(p) {
+  try {
+    const r = await fetch(`${apiUrl(p)}/api/state`, { signal: AbortSignal.timeout(4000) });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+
+const runs = (p) => p.kind === 'managed' || !!p.run; // af runs its console container
+const targets = () => (opt.all ? load().projects.filter(runs) : [need(pos[0])]);
+
+const commands = {
+  async new() {
+    const name = pos.join(' ').trim();
+    if (!name) die('usage: lactory new "My App" [--pitch "what it does"] [--prod-url https://app.example.com] [--prod-ssh user@host] [--preview-domain preview.example.com] [--proxy-network caddy] [--host <name>] [--language English]');
+    await create({ name, title: opt.title || name, pitch: opt.pitch, prodUrl: opt.prodUrl, prodSsh: opt.prodSsh, previewDomain: opt.previewDomain, proxyNetwork: opt.proxyNetwork, hostName: opt.host, language: opt.language });
+  },
+
+  link() {
+    const [slug] = pos;
+    if (!slug || !opt.url) die('usage: lactory link <slug> --url <console URL for your browser> [--api http://127.0.0.1:4321] [--team ~/path/to/team-tree] [--title "Name"]');
+    upsert({ slug: slugify(slug), title: opt.title || slug, kind: 'linked', url: opt.url, api: opt.api || opt.url, team: opt.team ? path.resolve(opt.team.replace(/^~/, os.homedir())) : null, created: new Date().toISOString() });
+    console.log(`🔗 linked ${slug} — the HQ observes it and the Chief talks to its janitor; it is not managed by lactory (no start/stop/sync).`);
+  },
+
+  async list() {
+    const reg = load();
+    const rows = await Promise.all(reg.projects.map(async (p) => ({ p, s: summarize(await state(p)) })));
+    if (opt.json) return console.log(JSON.stringify(rows.map(({ p, s }) => ({ ...p, summary: s })), null, 2));
+    if (!rows.length) return console.log('No factories yet. Create one: lactory new "My App" --pitch "what it does"');
+    for (const { p, s } of rows) {
+      const b = s.board;
+      console.log(`${DOT[light(s)]} ${p.slug.padEnd(18)} ${p.kind === 'linked' ? 'linked ' : `:${p.consolePort}`}  ${s.up ? `backlog ${b.backlog || 0} · building ${b.building || 0} · waiting ${b.waiting || 0} · done ${b.done || 0}${s.working.length ? ` · ⚙ ${s.working.join(', ')}` : ''}${s.needs ? ` · needs you ${s.needs}` : ''}` : 'console down'}`);
+    }
+  },
+
+  async status() {
+    const [slug] = pos;
+    if (!slug) return commands.list();
+    const p = need(slug);
+    const s = summarize(await state(p));
+    if (opt.json) return console.log(JSON.stringify({ ...p, summary: s }, null, 2));
+    console.log(`${DOT[light(s)]} ${p.title} (${p.slug}) · ${p.kind}${p.home ? ` · ${p.home}` : ''}`);
+    console.log(s.up ? `   board ${JSON.stringify(s.board)} · working: ${s.working.join(', ') || 'nobody'} · shipping: ${s.shipping || '—'} · full send: ${s.fullSend ? 'on' : 'off'} · shipped 24h: ${s.shippedToday}\n   last: ${s.last}` : '   console down');
+  },
+
+  async start() {
+    for (const p of targets()) {
+      if (!runs(p)) die(`${p.slug} is linked — it runs on its own setup (lactory adopt ${p.slug} … lets lactory run its console)`);
+      if (p.kind === 'managed') run('docker', ['compose', 'up', '-d'], { cwd: path.join(p.home, 'app') });
+      const what = rt.up(p);
+      upsert({ slug: p.slug, status: 'running' });
+      const ok = await rt.waitHealthy(p.consolePort, 60_000);
+      console.log(`${ok ? '▶' : '⚠'} ${p.slug} ${what} · console ${ok ? `http://127.0.0.1:${p.consolePort}/v2/` : 'not answering yet — lactory logs ' + p.slug}`);
+    }
+  },
+
+  stop() {
+    for (const p of targets()) {
+      if (!runs(p)) { if (!opt.all) die(`${p.slug} is linked — it runs on its own setup`); continue; }
+      console.log(`⏹ ${p.slug}: console ${rt.down(p)}`);
+      if (p.kind === 'managed' && !opt.keepStack) run('docker', ['compose', 'stop'], { cwd: path.join(p.home, 'app') });
+      upsert({ slug: p.slug, status: 'stopped' });
+    }
+    console.log('Data kept. Agents mid-card resume on the next start.');
+  },
+
+  restart() {
+    for (const p of targets()) {
+      if (!runs(p)) die(`${p.slug} is linked — it runs on its own setup`);
+      console.log(`🔄 ${p.slug}: ${rt.restart(p)} (running agents were interrupted; their sessions resume). Safer: make factory-reload inside the factory = restart when idle.`);
+    }
+  },
+
+  recreate() {
+    const p = need(pos[0]);
+    if (!runs(p)) die(`${p.slug} is linked`);
+    if (!opt.yes) die(`recreates container ${rt.containerName(p.slug)} (new image / run spec); running agents are interrupted. Re-run with --yes.`);
+    console.log(`♻ ${p.slug}: ${rt.recreate(p)}`);
+  },
+
+  /** After ./lactory up: bring back every console that should be running (docker restarts them after a reboot anyway). */
+  resume() {
+    for (const p of load().projects.filter((x) => runs(x) && x.status === 'running')) {
+      try { const w = rt.up(p); if (w !== 'running') console.log(`▶ ${p.slug} ${w}`); } catch (e) { console.log(`⚠ ${p.slug}: ${e.message}`); }
+    }
+  },
+
+  logs() {
+    const p = need(pos[0]);
+    run('docker', ['logs', ...(opt.follow || opt.f ? ['-f'] : []), '--tail', String(opt.tail || 100), rt.containerName(p.slug)]);
+  },
+
+  /** Let lactory run the console of a factory that was not created by lactory (its own repo layout, its own console code). */
+  adopt() {
+    const [slug] = pos;
+    if (!slug || !opt.cwd || !opt.port) die('usage: lactory adopt <slug> --cwd <console checkout> --port <console port> [--root <team tree>] [--env-from F] [--url <console URL for your browser>] [--title "Name"] [--bind 127.0.0.1,172.17.0.1] [--prod-dir ~/app-prod,~/other (paths the Chief may never touch)]');
+    const abs = (d) => path.resolve(String(d).replace(/^~/, os.homedir()));
+    const port = Number(opt.port);
+    const env = { FACTORY_RUNNER: '1', FACTORY_PORT: String(port), FACTORY_BIND: opt.bind || '127.0.0.1,172.17.0.1', ...(opt.root ? { FACTORY_ROOT: abs(opt.root) } : {}) };
+    const prev = find(slugify(slug)) || {};
+    upsert({ ...prev, slug: slugify(slug), title: opt.title || prev.title || slug, kind: 'adopted', url: opt.url || prev.url || `http://127.0.0.1:${port}/`, api: `http://127.0.0.1:${port}`, consolePort: port,
+      team: opt.root ? abs(opt.root) : prev.team || null, prodDirs: opt.prodDir ? String(opt.prodDir).split(',').map(abs) : prev.prodDirs || [], run: { cwd: abs(opt.cwd), env, envFile: opt.envFrom ? abs(opt.envFrom) : null }, created: prev.created || new Date().toISOString(), status: prev.status || 'registered' });
+    console.log(`🧩 ${slug} adopted: lactory runs its console in container ${rt.containerName(slugify(slug))} (not started yet). Moving it off systemd: ./lactory migrate ${slugify(slug)} <systemd-unit>`);
+  },
+
+  async tell() {
+    const [slug, lane, ...words] = pos;
+    const p = need(slug);
+    const text = words.join(' ').trim();
+    if (!lane || !text) die('usage: lactory tell <slug> <foreman|product|janitor|ux> "text"');
+    const r = await fetch(`${apiUrl(p)}/api/prompt`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-factory-ui': '1' }, body: JSON.stringify({ lane, text: `[from ${process.env.FACTORY_AGENT || 'chief-janitor'}] ${text}`, from: 'chief' }) }).catch((e) => ({ ok: false, statusText: e.message }));
+    if (!r.ok) die(`console of ${slug} not reachable: ${r.statusText}`);
+    console.log(`→ ${slug}/${lane}`);
+  },
+
+  sync() {
+    const slugs = opt.all ? load().projects.filter((p) => trees(p)).map((p) => p.slug) : pos;
+    if (!slugs.length) die('usage: lactory sync <slug…> | --all [--dry-run]');
+    for (const slug of slugs) {
+      const r = opt.dryRun ? { ...syncPlan(slug), status: 'dry-run' } : sync(slug, { report: opt.report });
+      console.log(`${{ 'up-to-date': '✅', 'dry-run': '🔎', applied: '🔄', 'janitor-busy': '⏳', 'applied-with-conflicts': '⚠', conflict: '⚠', 'apply-failed': '✖' }[r.status] || '·'} ${slug}: ${r.status}${r.files?.length ? ` · ${r.files.length} files ${r.from.slice(0, 8)}..${r.to.slice(0, 8)}` : ''}${r.conflicts?.length ? ` · conflicts: ${r.conflicts.join(', ')}` : ''}`);
+      if (opt.dryRun && r.files?.length) console.log(r.files.map((f) => `   ${f}`).join('\n'));
+      if (r.error) console.log(r.error.split('\n').slice(-6).join('\n'));
+      if (r.output) console.log(r.output);
+    }
+  },
+
+  hq() {
+    console.log(`The HQ runs in container af-hq (compose.yaml). On the host: ./lactory up | ./lactory down | ./lactory logs. Here: http://127.0.0.1:${HQ_PORT}`);
+  },
+
+  async chief() {
+    const text = pos.join(' ').trim();
+    if (!text) die('usage: lactory chief "message for the Chief Janitor"');
+    const r = await fetch(`http://127.0.0.1:${HQ_PORT}/api/chief/prompt`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-factory-ui': '1' }, body: JSON.stringify({ text }) }).catch((e) => ({ ok: false, statusText: e.message }));
+    if (!r.ok) die(`HQ not reachable (${r.statusText}) — ./lactory up`);
+    console.log('→ chief');
+  },
+
+  remove() {
+    const p = need(pos[0]);
+    if (!opt.yes) die(`this unregisters ${p.slug} and removes its console container. Data stays in ${p.home || '(linked)'} — delete it yourself if you really want to. Re-run with --yes.`);
+    if (runs(p)) spawnSync('docker', ['rm', '-f', rt.containerName(p.slug)], { stdio: 'ignore' });
+    remove(p.slug);
+    console.log(`🗑 ${p.slug} unregistered (files kept${p.home ? ` in ${p.home}` : ''}).`);
+  },
+
+  doctor() {
+    const ok = (b, label, fix) => { console.log(`${b ? '✅' : '❌'} ${label}${b ? '' : ` — ${fix}`}`); return b; };
+    const has = (c, a = ['--version']) => { try { return execFileSync(c, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
+    let good = ok(!!has('docker', ['info', '--format', '{{.ServerVersion}}']), 'docker daemon reachable', 'is /var/run/docker.sock mounted and DOCKER_GID right? (./lactory up sets both)');
+    good = ok(!!has('docker', ['compose', 'version']), 'docker compose v2', 'rebuild the image: ./lactory up') && good;
+    good = ok(!!has('git') && !!has('make') && !!has('jq'), 'git, make, jq', 'rebuild the image: ./lactory up') && good;
+    good = ok(!!has('claude'), `Claude Code ${has('claude') || ''}`.trim(), 'rebuild the image: ./lactory up') && good;
+    const token = !!process.env.CLAUDE_CODE_OAUTH_TOKEN || fs.existsSync(path.join(AF_HOME, 'claude-token'));
+    const creds = token || fs.existsSync(path.join(os.homedir(), '.claude/.credentials.json')) || !!process.env.ANTHROPIC_API_KEY;
+    good = ok(creds, `Claude Code logged in${token ? ' (long-lived token)' : creds ? ' (browser login — expires; ./lactory token for 24/7)' : ''}`, 'on the host: ./lactory token (or ./lactory login)') && good;
+    ok(rt.state('hq') === 'running' || !!process.env.AF_CONTAINER, 'HQ container af-hq', 'on the host: ./lactory up');
+    console.log(good ? '\nReady. Next: lactory new "My App" --pitch "…"' : '\nFix the ❌ items, then run lactory doctor again.');
+    if (!good) process.exit(1);
+  },
+
+  help() {
+    console.log(`lactory — many autonomous AI software factories on one host, overseen by a Chief Janitor.
+
+  lactory new "My App" [--pitch "…"]      new factory: Laravel + Vue starter kit + the kit, running in ~10 min
+        [--prod-url URL --prod-ssh user@host --preview-domain D --proxy-network NET --host NAME --language L]
+  lactory list | lactory status [slug]         all factories at a glance (--json)
+  lactory start|stop|restart <slug>|--all its console container af-<slug> (+ dev stack); data always stays
+  lactory logs <slug> [--follow]          console log
+  lactory tell <slug> <lane> "text"       message a lane (foreman, product, janitor, ux)
+  lactory chief "text"                    message the Chief Janitor
+  lactory sync <slug…>|--all [--dry-run]  upgrade factories to the current kit (3-way, via their janitor flow)
+  lactory link <slug> --url URL [--api URL] [--team DIR]          observe a factory that runs elsewhere
+  lactory adopt <slug> --cwd DIR --port N [--root DIR] [--env-from F] [--url URL]   run an existing factory's console here
+  lactory recreate <slug> --yes           new container from the current image
+  lactory remove <slug> --yes             unregister + remove the container (never deletes files)
+  lactory doctor                          check the runtime
+
+Data: ${AF_HOME} · factories: ${process.env.AF_FACTORIES || '~/factories'} · kit: ${path.join(REPO, 'kit')} · image: ${rt.IMAGE}`);
+  },
+};
+
+const fn = commands[cmd || 'help'] || commands.help;
+await Promise.resolve(fn()).catch((e) => die(e.message));

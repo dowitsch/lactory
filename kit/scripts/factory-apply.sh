@@ -80,12 +80,12 @@ if echo "$FILES" | grep -qE '^factory/(server|runner|lib)/'; then
   RESTART=" · console restarts when everyone is idle"
 fi
 # 4) Upstream: every factory change goes through the Chief Janitor (HQ). It ports the generic part into the kit and
-#    `af sync --all` carries it to every factory. Kit syncs themselves are not re-proposed (no loops).
+#    `lactory sync --all` carries it to every factory. Kit syncs themselves are not re-proposed (no loops).
 SUBJ=$(git log -1 --format=%s HEAD)
 UP=$(echo "$FILES" | tr ' ' '\n' | grep -vE '^(factory/state/|factory/vision\.md$|factory/kit\.json$|CLAUDE\.md$)' | tr '\n' ' ' || true)
 if [ -n "${UP// }" ] && ! [[ "$SUBJ" =~ ^chore\(chief\) ]]; then
   node -e 'import(process.argv[1]).then(m=>m.chiefInbox("janitor", process.argv[2]))' "$DEV/factory/lib/project.mjs" \
-    "KIT CANDIDATE $(git rev-parse --short HEAD) in $PROJECT ($DEV): $SUBJ · files: $(echo $UP | tr ' ' ',' | cut -c1-300) · why: $(echo "$WHY" | head -c 600) — port the generic part into the kit (git -C $DEV show $(git rev-parse --short HEAD)), then af sync --all" >/dev/null 2>&1 || true
+    "KIT CANDIDATE $(git rev-parse --short HEAD) in $PROJECT ($DEV): $SUBJ · files: $(echo $UP | tr ' ' ',' | cut -c1-300) · why: $(echo "$WHY" | head -c 600) — port the generic part into the kit (git -C $DEV show $(git rev-parse --short HEAD)), then lactory sync --all" >/dev/null 2>&1 || true
 fi
 # 5) Report to the human
 $CLI report "$WHY

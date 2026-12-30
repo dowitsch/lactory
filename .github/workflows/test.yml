@@ -12,7 +12,7 @@ jobs:
       - run: npm run lint:sh
       - name: syntax-check every node file
         run: |
-          for f in bin/af $(git ls-files '*.mjs' '*.js'); do node --check "$f" || exit 1; done
+          for f in bin/lactory bin/af $(git ls-files '*.mjs' '*.js'); do node --check "$f" || exit 1; done
   macos:
     runs-on: macos-latest
     steps:
@@ -20,17 +20,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: af parses on the stock bash 3.2
-        run: /bin/bash -n af
+      - name: lactory parses on the stock bash 3.2
+        run: /bin/bash -n lactory
       - run: npm test
   image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: build the agent-factory image
-        run: docker build -t agent-factory:ci --build-arg AF_UID=1001 --build-arg AF_GID=1001 --build-arg AF_HOME_DIR=/home/runner .
+      - name: build the lactory image
+        run: docker build -t lactory:ci --build-arg AF_UID=1001 --build-arg AF_GID=1001 --build-arg AF_HOME_DIR=/home/runner .
       - name: tools inside the image
-        run: docker run --rm agent-factory:ci bash -c 'node -v && git --version && docker --version && docker compose version && claude --version && make -v | head -1 && jq --version'
+        run: docker run --rm lactory:ci bash -c 'node -v && git --version && docker --version && docker compose version && claude --version && make -v | head -1 && jq --version'
   worker-e2e:
     runs-on: ubuntu-latest
     steps:

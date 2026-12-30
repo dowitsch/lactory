@@ -8,7 +8,7 @@
 //   node hq/workers.mjs tell <w-…> "text"          message a worker; its own agent answers when the human enabled it there
 //   node hq/workers.mjs diag <w-…> [--wait 90]     ask the worker for a diagnostic report (docker, disk, caches, last errors)
 //   node hq/workers.mjs messages [<w-…>] [--n 20]  the conversation with a worker (incl. its agent's answers and proposed patches)
-//   node hq/workers.mjs update <w-…>               ask the worker to update its agent-factory code from this HQ (when idle)
+//   node hq/workers.mjs update <w-…>               ask the worker to update its lactory code from this HQ (when idle)
 //   node hq/workers.mjs capacity [<w-…> auto|<n> ["why"]]   jobs at once: the HQ's auto tuning log, or pin n (≤ the human's ceiling) / back to auto
 //   node hq/workers.mjs probe <w-…> [--factory slug] [--steps types,test-js] [--max n] [--wait]   load test: real CI steps at 1, 2, 3 … at once
 //   node hq/workers.mjs probes                     past probes: per level p50, jobs/min, load, where it stopped, the recommendation

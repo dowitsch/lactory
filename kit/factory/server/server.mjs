@@ -257,7 +257,7 @@ const quick = enabled ? createRunner({
 // PreToolUse hook via --settings, every permission request auto-denied in /api/permission). Woken only by bobTick.
 const BOB_DIR = process.env.FACTORY_BOB_DIR || project.dirs.bob;
 const BOB_TOKEN_FILE = process.env.FACTORY_BOB_TOKEN_FILE || path.join(project.dirs.secrets, 'bob-token');
-const bobCfg = () => ({ enabled: false, model: 'sonnet', ...(config().bob || {}) }); // off by default: needs an in-app client (agent-factory docs/bob.md)
+const bobCfg = () => ({ enabled: false, model: 'sonnet', ...(config().bob || {}) }); // off by default: needs an in-app client (lactory docs/bob.md)
 // Layer 2 if the hook ever crashes/times out: explicit denies (deny beats any allow) — mutating tools + commands.
 const BOB_DENY = ['Edit', 'Write', 'NotebookEdit', 'Agent', 'Task', 'WebFetch', 'WebSearch',
   ...['make', 'rm', 'mv', 'cp', 'chmod', 'tee', 'dd', 'truncate', 'sed -i', 'npm', 'npx', 'php', 'composer', 'ssh', 'scp', 'sudo', 'kill', 'pkill',

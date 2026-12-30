@@ -1,4 +1,4 @@
-// agent-factory HQ client — hash routes: #/overview · #/chief · #/workers · #/f/<slug>. No build step, no dependencies.
+// lactory HQ client — hash routes: #/overview · #/chief · #/workers · #/f/<slug>. No build step, no dependencies.
 import { creationSteps, esc, md, ago, boardChips, route, dur, chatItems, spark, paceLabel, workerState, jobCls } from './hq-logic.js';
 
 const $ = (id) => document.getElementById(id);
@@ -295,7 +295,7 @@ function renderWorkers() {
       <label class="w-set small"><input type="checkbox" data-wpower="${esc(w.id)}" ${(w.wantSettings?.policy?.onlyOnPower ?? i.policy?.onlyOnPower) ? 'checked' : ''}> Only lend while plugged in${w.wantSettings ? ' <span class="muted">— sent, the worker applies it at its next heartbeat</span>' : i.power === 'battery' && i.policy?.onlyOnPower ? ' <span class="muted">— on battery now, so it takes no work</span>' : ''}</label>
       <div class="actions"><button type="button" class="chip-btn" data-wtalk="${esc(w.id)}">💬 Talk</button><button type="button" class="chip-btn" data-wdiag="${esc(w.id)}">🩺 Diagnose</button><button type="button" class="chip-btn" data-wprobe="${esc(w.id)}" ${d.probing || !w.online ? 'disabled' : ''} title="Load test: real CI steps at 1, 2, 3 … at once, finds how much this machine takes">🔬 Load test</button>${w.cap?.pin ? `<button type="button" class="chip-btn" data-wauto="${esc(w.id)}">↺ Auto</button>` : ''}<button type="button" class="chip-btn danger" data-wrevoke="${esc(w.id)}">Revoke</button></div>
     </article>`;
-  }).join('') : `<div class="empty"><h2>No workers yet</h2><p>Lend CPU from your laptop or desktop: <b>＋ Add worker</b>, then run <code>./af worker</code> on that machine. Factories send their CI steps there and take them back automatically when the machine goes away.</p></div>`;
+  }).join('') : `<div class="empty"><h2>No workers yet</h2><p>Lend CPU from your laptop or desktop: <b>＋ Add worker</b>, then run <code>./lactory worker</code> on that machine. Factories send their CI steps there and take them back automatically when the machine goes away.</p></div>`;
   $('wActive').innerHTML = d.active.length ? `<ul class="cards-open">${d.active.map((j) => `<li><span class="pill ${j.status === 'queued' ? '' : 'ok'}">${esc(j.status)}</span> <b>${esc(j.step)}</b> ${esc(j.factory)}/${esc(j.tree)} <span class="muted small">${esc(j.worker || '')} ${esc(j.phase || '')} · ${ago(j.since)}</span></li>`).join('')}</ul>` : '<p class="muted small">Nothing running remotely right now.</p>';
   $('wRecent').innerHTML = `<table class="w-jobs"><tbody>${d.recent.slice(0, 40).map((j) => `<tr><td class="muted small">${ago(j.endedAt)}</td><td><span class="pill ${jobCls(j.status)}">${esc(j.status)}</span></td><td><b>${esc(j.step)}</b> <span class="muted small">${esc(j.factory)}/${esc(j.tree)}</span></td><td class="small">${esc(j.workerName || '—')}</td><td class="muted small" title="${esc(j.error || '')}">${esc(phases(j.phases))}${j.error && j.status !== 'passed' && j.status !== 'failed' ? ` · ${esc(String(j.error).slice(0, 80))}` : ''}</td></tr>`).join('') || '<tr><td class="muted">no jobs yet</td></tr>'}</tbody></table>`;
   const opts = live.map((w) => `<option value="${esc(w.id)}" ${w.id === wMsgTo ? 'selected' : ''}>${esc(w.name)}</option>`).join('');
@@ -402,7 +402,7 @@ $('pairForm').addEventListener('submit', async (e) => {
   if (!r.ok) return toast(r.data.error || 'failed');
   const url = location.origin;
   $('pairKey').value = r.data.code;
-  $('pairCmd').textContent = `git clone <your agent-factory repo> agent-factory && cd agent-factory\n./af worker --hq ${url} --key ${r.data.code}${name ? ` --name "${name}"` : ''}`;
+  $('pairCmd').textContent = `git clone https://github.com/dowitsch/lactory && cd lactory\n./lactory worker --hq ${url} --key ${r.data.code}${name ? ` --name "${name}"` : ''}`;
   $('pairNote').textContent = /^https:/.test(url) ? 'Behind Cloudflare Access or another login? Add its service-token headers on the worker page (or --header "Name: value").' : '⚠ This HQ is opened over plain http — for a worker outside your network, use the https address of your reverse proxy instead.';
   $('pairOut').hidden = false; $('pairGo').hidden = true; $('pairKey').select();
   loadWorkers();

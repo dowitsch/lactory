@@ -40,7 +40,7 @@ export function renderSettings(ctx) {
     ${row('auto', 'Auto pick-up', m.auto)}
     ${row('usage', 'Usage this session', m.usage)}
     ${row('advanced', 'Advanced view', 'Shows every lane, Pulse, the Janitor and commands.', sw('advanced', !ctx.simple))}
-    ${row('about', 'About', 'Agent Factory console')}
+    ${row('about', 'About', 'Lactory console')}
   </ul>`;
   if (focused) body.querySelector(`[data-setting="${focused}"]`)?.focus();
 }

@@ -1,4 +1,4 @@
-// lib/host-env.sh — what `af` learns about the host, run under /bin/bash (3.2 on macOS) with fake system tools.
+// lib/host-env.sh — what `lactory` learns about the host, run under /bin/bash (3.2 on macOS) with fake system tools.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+
+import { stateDir } from '../lib/af-home.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -36,5 +38,20 @@ test('timezone: Mac reads the localtime link', () =>
   assert.equal(run('af_timezone', { tools: { ...mac, readlink: 'echo /var/db/timezone/zoneinfo/Europe/Zurich' } }), 'Europe/Zurich'));
 test('timezone: unreadable falls back to UTC', () =>
   assert.equal(run('af_timezone', { tools: { ...mac, readlink: 'exit 1' } }), 'UTC'));
-test('af has no bare empty-array expansion', () =>
-  assert.doesNotMatch(fs.readFileSync(path.join(REPO, 'af'), 'utf8'), /docker exec "\$\{t\[@\]\}"/));
+test('lactory has no bare empty-array expansion', () =>
+  assert.doesNotMatch(fs.readFileSync(path.join(REPO, 'lactory'), 'utf8'), /docker exec "\$\{t\[@\]\}"/));
+
+test('state folder: new name, but a machine set up before the rename keeps its old one', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'af-state-'));
+  const both = (want) => { assert.equal(run(`af_state_dir ${home}`), `${home}/${want}`); assert.equal(stateDir(home), `${home}/${want}`); };
+  both('.lactory');
+  fs.mkdirSync(path.join(home, '.agent-factory')); both('.agent-factory');
+  fs.mkdirSync(path.join(home, '.lactory')); both('.lactory');
+  fs.rmSync(home, { recursive: true, force: true });
+});
+test('the old command name still works', () => {
+  const env = { ...process.env, AF_CONTAINER: 'x', AF_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'af-old-')) };
+  for (const c of [['bash', 'af'], [process.execPath, 'bin/af']]) assert.match(execFileSync(c[0], [path.join(REPO, c[1]), 'help'], { encoding: 'utf8', env }), /lactory new/);
+});
+test('both copies of the state folder rule are the same', () =>
+  assert.equal(fs.readFileSync(path.join(REPO, 'lib/af-home.mjs'), 'utf8'), fs.readFileSync(path.join(REPO, 'kit/factory/lib/af-home.mjs'), 'utf8')));
