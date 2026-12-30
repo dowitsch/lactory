@@ -124,7 +124,7 @@ export function statusSentence(s, lane, now = Date.now()) {
   const cardTxt = c ? `${c.id}${c.title ? ` ${c.title}` : ''}` : '';
   if (needs.length) {
     const first = needs[0];
-    const what = first.kind === 'gate' ? `gate ${first.id}` : first.kind === 'permission' ? `allow ${first.tool}?` : 'a question';
+    const what = first.kind === 'gate' ? 'your OK' : first.kind === 'permission' ? `allow ${first.tool}?` : 'a question';
     return `needs you · ${what}${needs.length > 1 ? ` · ${needs.length} open` : ''}`;
   }
   if (!r) return 'not running on this host';
@@ -588,7 +588,7 @@ export function voiceModel(v) {
   const muted = new Set(v.muted || []);
   return {
     on,
-    note: on ? 'Replies from Lane A, Product and Janitor are read aloud.' : 'Read replies from Lane A, Product and Janitor aloud.',
+    note: on ? 'Replies from the Builder, Product and Janitor are read aloud.' : 'Read replies from the Builder, Product and Janitor aloud.',
     lanes: on ? VOICE_LANES.map((lane) => ({ lane, label: LANE_NAME[lane], muted: muted.has(lane) })) : [],
   };
 }
@@ -706,7 +706,7 @@ export function attachLines(paths, existing = '') {
 export { visibleLanes };
 
 // ---------- shell signals (R7b): full-send chip, tab title, board badge, background agents, stale warning ----------
-export const STALE_TEXT = 'No output for over 90 s — long thinking or a stuck tool. ■ stops it.';
+export const STALE_TEXT = 'No output for over 90 s — long thinking or a stuck tool. Stop is in the ⋯ menu.';
 export const FULL_SEND_LABEL = 'Full send';
 /** Full send on? since = ms timestamp (or 0). */
 export const fullSendState = (s) => ({ on: !!s?.fullSend?.on, since: s?.fullSend?.since || 0 });

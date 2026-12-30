@@ -22,7 +22,7 @@
 .fmap__zone { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 .fmap__head { display: flex; flex-direction: column; gap: 4px; }
 .fmap__h { margin: 0; display: flex; align-items: center; gap: 8px; font-size: var(--t-read); font-weight: 600; color: var(--ink); }
-.fmap__icon { font-size: 18px; line-height: 1; }
+.fmap__icon { display: inline-flex; color: var(--ink-2); }
 .fmap__purpose { margin: 0; font-size: var(--t-ui); line-height: 1.45; color: var(--ink-2); }
 
 .fmap__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -105,7 +105,7 @@
 }
 .fmap__tourbtn:hover { background: var(--raised); border-color: var(--info); }
 .fmap__tourbtn:focus-visible { outline: none; box-shadow: var(--focus); }
-.fmap__tourglyph { font-size: 13px; color: var(--info); }
+.fmap__tourglyph { display: inline-flex; color: var(--info); }
 
 .fmap.is-touring .fmap__unit { transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
 /* dim by muting, never by opacity: text stays >= 4.5:1 (--ink-3 on --bg) */
@@ -147,8 +147,8 @@
   font: inherit; font-size: var(--t-read); font-weight: 550; cursor: pointer;
 }
 .tour__btn:hover:not(:disabled), .tour__close:hover { background: var(--raised); }
-.tour__btn--primary { background: var(--ink); border-color: var(--ink); color: var(--bg); }
-.tour__btn--primary:hover:not(:disabled) { background: #fff; }
+.tour__btn--primary { background: var(--go); border-color: var(--go); color: var(--on-go); }
+.tour__btn--primary:hover:not(:disabled) { background: var(--go-hover); }
 .tour__btn:disabled { visibility: hidden; }
 .tour__btn:focus-visible, .tour__close:focus-visible { outline: none; box-shadow: var(--focus); }
 .tour__close { position: absolute; top: 8px; right: 8px; padding: 0; border-color: transparent; color: var(--ink-2); }

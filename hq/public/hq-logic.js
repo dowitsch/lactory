@@ -1,10 +1,10 @@
 // Pure helpers for the HQ client (unit-tested in test/hq-logic.test.mjs).
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/** Tiny safe markdown: ``` blocks, `code`, **bold**. Everything else is escaped text (newlines kept by CSS). */
+/** Tiny safe markdown: ``` blocks, `code`, **bold**, lists. Everything else is escaped text (newlines kept by CSS). */
 export function md(text) {
   const parts = String(text ?? '').split(/```[a-z]*\n?/);
-  return parts.map((p, i) => (i % 2 ? `<pre>${esc(p.replace(/\n$/, ''))}</pre>` : esc(p).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>'))).join('');
+  return parts.map((p, i) => (i % 2 ? `<pre>${esc(p.replace(/\n$/, ''))}</pre>` : esc(p).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/^( *)[-*] /gm, '$1• '))).join('');
 }
 
 export function ago(ts, now = Date.now()) {
@@ -21,6 +21,21 @@ const ORDER = [['backlog', 'backlog'], ['building', 'building'], ['review', 'in 
 export function boardChips(board = {}) {
   return ORDER.filter(([k]) => board[k] || k === 'done').map(([k, label]) => `${board[k] || 0} ${label}`);
 }
+
+const TEAM = { foreman: 'Builder', 'foreman-b': 'Second builder', product: 'Product', quick: 'Quick dev', ux: 'UX', janitor: 'Janitor', bob: 'Support' };
+export const teamName = (id) => TEAM[id] || String(id);
+
+/** Project row → one status for its card and the list: { key, word }. The word always goes with the dot (never colour alone). Pure. */
+export function factoryStatus(p) {
+  const s = p.summary || {};
+  if (!s.up) return p.status === 'creating' ? { key: 'down', word: 'Setup not finished' } : { key: 'down', word: p.kind === 'linked' ? 'Not reachable' : 'Stopped' };
+  if (s.needs) return { key: 'needs', word: s.needs === 1 ? '1 needs you' : `${s.needs} need you` };
+  if (s.working?.length) return { key: 'working', word: `${s.working.map(teamName).join(', ')} working` };
+  return { key: 'idle', word: 'Free' };
+}
+
+/** The last report as one plain line: no markdown, no list marks. Pure. */
+export const plainLine = (t) => String(t ?? '').replace(/\*\*|`/g, '').replace(/\s*(^|\s)- /g, ' · ').replace(/^ · /, '').replace(/\s+/g, ' ').trim();
 
 /** '#/f/shop' → { view: 'factory', slug: 'shop' } · '#/d/D-3' → { view: 'chief', slug: null, directive: 'D-3' }. */
 export function route(hash) {

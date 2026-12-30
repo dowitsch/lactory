@@ -32,7 +32,10 @@ const PORT = Number(process.env.AF_HQ_PORT || HQ_PORT);
 const hqCfg = (() => { try { return JSON.parse(fs.readFileSync(path.join(AF_HOME, 'hq.json'), 'utf8')); } catch { return {}; } })();
 const BINDS = [].concat(hqCfg.bind || (process.env.AF_HQ_BIND || '127.0.0.1').split(',')).map((b) => b.trim()).filter(Boolean);
 const HQ_OWN_API = /^\/(api\/(projects|chief|new|setup|factory|host|directives|workers)|worker)(\/|$)/;
-const HQ_FILES = new Set(fs.readdirSync(PUBLIC).map((f) => `/${f}`));
+// one look for HQ and the factory console: both use the kit's theme and icons
+const V2 = path.join(HERE, '..', 'kit', 'factory', 'server', 'public', 'v2');
+const SHARED = { '/theme.css': path.join(V2, 'css', 'theme.css'), '/icons.js': path.join(V2, 'js', 'icons.js') };
+const HQ_FILES = new Set([...fs.readdirSync(PUBLIC).map((f) => `/${f}`), ...Object.keys(SHARED)]);
 /** A console the HQ can proxy: managed and adopted factories run on this host (linked ones run elsewhere). */
 const proxied = (p) => p && (p.kind === 'managed' || p.kind === 'adopted');
 const LOGS = path.join(AF_HOME, 'logs');
@@ -340,7 +343,8 @@ const server = http.createServer(async (req, res) => {
     // static UI
     let f = path.join(PUBLIC, path.normalize(url.pathname).replace(/^\/+/, ''));
     if (!f.startsWith(PUBLIC)) return json(res, 404, { error: 'not found' });
-    if (url.pathname === '/' || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(PUBLIC, 'index.html');
+    if (SHARED[url.pathname]) f = SHARED[url.pathname];
+    else if (url.pathname === '/' || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(PUBLIC, 'index.html');
     res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-cache' });
     fs.createReadStream(f).pipe(res);
   } catch (e) {

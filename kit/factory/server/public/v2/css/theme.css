@@ -1,0 +1,56 @@
+/* Lactory theme: the only place for colours, type and shape. Used by the factory console and by HQ (served there as /theme.css).
+   Rules: green = go (main button) · amber = working · red = needs you · blue = links and focus. Status always has a word next to it.
+   Dark only. No web fonts: Lactory works offline and never asks another server. */
+:root {
+  /* surfaces: slate */
+  --bg: #0f172a;
+  --surface: #131c31;
+  --raised: #1b2438;
+  --overlay: #272f42;
+  --line: rgba(148, 163, 184, .16);
+  --line-strong: rgba(148, 163, 184, .28);
+  /* ink */
+  --ink: #f1f5f9;
+  --ink-2: #b4c0d3;
+  --ink-3: #94a3b8; /* ≥ 4.5:1 on every surface */
+  /* meaning */
+  --needs: #f87171;
+  --needs-fill: #dc2626; /* behind white text */
+  --go: #22c55e; /* the one main button: approve, send, create */
+  --go-hover: #4ade80;
+  --on-go: #0b1220;
+  --working: #fbbf24;
+  --ok: #34d399;
+  --info: #7db1ff;
+  --agent: #a78bfa;
+  /* lane identity (v1 dept colours) */
+  --lane-command: #f5a524;
+  --lane-product: #38bdf8;
+  --lane-eng: #a78bfa;
+  --lane-quality: #4ade80;
+  --lane-ops: #fb7185;
+  --lane-learning: #ffcf5a;
+  /* type */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --t-meta: 13px;
+  --t-ui: 15px;
+  --t-read: 17px;
+  --t-head: 20px;
+  /* shape */
+  --r-ctl: 8px;
+  --r-card: 12px;
+  --r-sheet: 16px;
+  --ctl: 36px;
+  --touch: 44px;
+  --rail: 64px;
+  --read: 760px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --dur: 160ms;
+  --shadow: 0 12px 40px rgba(0, 0, 0, .45);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--info);
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+}

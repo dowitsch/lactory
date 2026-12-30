@@ -16,7 +16,7 @@ export const LANE_INFO = {
   janitor: { label: 'Janitor', tab: 'Janitor', role: 'Keeps the factory running (secret boss)' },
 };
 /** Short lane names (v2). */
-export const LANE_NAMES = { foreman: 'Lane A', 'foreman-b': 'Lane B', ux: 'UX', product: 'Product', quick: 'Quick', bob: 'Bob', janitor: 'Janitor' };
+export const LANE_NAMES = { foreman: 'Builder', 'foreman-b': 'Second builder', ux: 'UX', product: 'Product', quick: 'Quick dev', bob: 'Bob', janitor: 'Janitor' };
 /** 🧩 Teams made in the designer become lanes like the built-in ones: chat, status, inbox, board. */
 export function syncTeams(s) {
   const own = (s?.design?.teams || []).filter((t) => t.own);

@@ -139,8 +139,7 @@ function safe(fn, ...args) {
   try { return fn(...args); } catch (e) { console.error(`v2 render ${fn.name} failed`, e); return undefined; }
 }
 const seenNeeds = new Set();
-// v1 TURN_TITLE (js/app.js) — same wording, so a ping reads the same in both consoles
-const TURN_TITLE = { foreman: 'Foreman reported back', 'foreman-b': 'Foreman B reported back', product: 'Product replied', quick: 'Quick dev replied', ux: '🎨 UX lead reported', bob: 'Bob replied', janitor: '🧹 Janitor replied' };
+const TURN_TITLE = { foreman: 'Builder replied', 'foreman-b': 'Second builder replied', product: 'Product replied', quick: 'Quick dev replied', ux: 'UX replied', bob: 'Bob replied', janitor: 'Janitor replied' };
 /** Browser notifications + beep with v1's keys (need:, review:, turn:, sig:, jrep:). Before setBooted() keys are only marked seen. */
 function notifyAll(s) {
   for (const i of needItems(s)) notifyOnce(`need:${i.id}`, `${s.project?.title || 'Factory'} needs you`, needTitle(i));
@@ -148,7 +147,7 @@ function notifyAll(s) {
   for (const e of s.timeline || []) {
     if (e.type === 'turn') notifyOnce(`turn:${e.ts}`, TURN_TITLE[laneOf(e)] || 'Reply', e.text);
     else if (e.type === 'signal' && (e.signal === 'deploy-ok' || e.signal === 'deploy-fail')) {
-      notifyOnce(`sig:${e.ts}`, 'Deploy', e.signal === 'deploy-ok' ? `🚀 deployed ${e.detail} → production` : `💥 deploy failed: ${e.detail}`);
+      notifyOnce(`sig:${e.ts}`, 'Deploy', e.signal === 'deploy-ok' ? `Live now: ${e.detail}` : `Publishing failed: ${e.detail}`);
     }
   }
   const rep = s.janitor?.report;

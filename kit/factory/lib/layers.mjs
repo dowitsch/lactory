@@ -38,14 +38,14 @@ export function layers(p) {
   };
   const board = {
     id: 'board', label: 'Board work', icon: '📋', mode: 'board',
-    purpose: 'Finite jobs: a wish becomes a card, a foreman builds it, it ships, done.',
+    purpose: 'Finite jobs: a wish becomes a card, a builder builds it, it ships, done.',
     units: [
       { id: 'product', label: 'Product (you + PO)', kind: 'intake', status: status(p.product), now: nowText(p.product) },
       { id: 'bob', label: 'Bob (user support)', kind: 'intake', status: status(p.bob), open: p.bob?.openTickets ?? 0 },
       { id: 'kanban', label: 'Kanban', kind: 'queue', status: count('backlog') + count('changes') ? 'queued' : 'idle',
         counts: { backlog: count('backlog'), building: count('building'), review: count('review'), changes: count('changes'), waiting: count('waiting'), approved: count('approved') } },
-      lane('laneA', 'Lane A (foreman)', p.runner, p.lanes?.A),
-      lane('laneB', 'Lane B (foreman)', p.laneB, p.lanes?.B),
+      lane('laneA', 'Builder', p.runner, p.lanes?.A),
+      lane('laneB', 'Second builder', p.laneB, p.lanes?.B),
     ],
   };
   // Shared by both: the shipper and production (a loop release and a board card take the same road to live).

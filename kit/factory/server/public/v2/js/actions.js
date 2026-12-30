@@ -13,7 +13,7 @@ const showAll = new Set(); // permission keys with the full command expanded
 const done = new Set(); // keys answered here (hidden until the state drops them)
 const sigs = new WeakMap();
 
-const K = { gate: ['gate', 'Gate'], permission: ['shield', 'Permission'], question: ['help', 'Question'] };
+const K = { gate: ['gate', 'Your OK'], permission: ['shield', 'Permission'], question: ['help', 'Question'] };
 
 function laneChip(ctx, i, inInbox) {
   if (!inInbox || !i.lane) return '';
@@ -27,7 +27,7 @@ function who(ctx, i, inInbox) {
 
 function gateCard(ctx, i, dis, inInbox) {
   const meta = [i.task, i.gateKind && i.gateKind !== 'decision' ? i.gateKind : ''].filter(Boolean).map((x) => `<span class="sep">·</span><span>${esc(x)}</span>`).join('');
-  return `<p class="card__kind">${icon('gate', 16)}<b>Gate ${esc(i.id)}</b>${meta}${laneChip(ctx, i, inInbox)}</p>
+  return `<p class="card__kind">${icon('gate', 16)}<b title="${esc(i.id)}">Needs your OK</b>${meta}${laneChip(ctx, i, inInbox)}</p>
     <p class="card__q" id="q-${esc(i.key)}">${esc(i.question)}</p>
     ${i.preview ? `<a class="card__preview" href="${esc(i.preview)}" target="_blank" rel="noopener">Open preview ${icon('external', 14)}</a>` : ''}
     <div class="card__row">

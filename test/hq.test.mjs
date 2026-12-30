@@ -291,3 +291,18 @@ test('hq-logic: creation log → four plain steps', () => {
   assert.equal(st('▶ 10/10 live\n✅ Shop is running.', false), 'done done done done');
   assert.equal(st('▶ 9/9 baseline', true), 'done done now');
 });
+
+test('hq-logic: one status word per factory, plain last line, lists', async () => {
+  const { factoryStatus, plainLine, md } = await import('../hq/public/hq-logic.js');
+  const f = (o, s) => factoryStatus({ kind: 'managed', status: 'running', ...o, summary: { up: true, working: [], needs: 0, ...s } });
+  assert.deepEqual(f({}, { working: ['foreman', 'quick'] }), { key: 'working', word: 'Builder, Quick dev working' });
+  assert.deepEqual(f({}, { needs: 2, working: ['foreman'] }), { key: 'needs', word: '2 need you' });
+  assert.deepEqual([f({}, {}).word, f({}, { up: false }).word, f({ status: 'creating' }, { up: false }).word, f({ kind: 'linked' }, { up: false }).word], ['Free', 'Stopped', 'Setup not finished', 'Not reachable']);
+  assert.equal(plainLine('**T-001 is live** - **Shipped:** done in `main`'), 'T-001 is live · Shipped: done in main');
+  assert.equal(md('- one\n- <b>'), '• one\n• &lt;b&gt;');
+});
+
+test('HQ and the factory console share one theme and one icon set', () => {
+  const css = fs.readFileSync(new URL('../kit/factory/server/public/v2/css/theme.css', import.meta.url), 'utf8');
+  for (const f of ['../hq/public/hq.css', '../kit/factory/server/public/v2/css/v2.css']) for (const [, v] of fs.readFileSync(new URL(f, import.meta.url), 'utf8').matchAll(/var\((--(?:bg|surface|raised|overlay|line|ink|go|needs|working|ok|info)[a-z0-9-]*)\)/g)) assert.ok(css.includes(`${v}:`), `${f} uses ${v}, theme.css has no such colour`);
+});

@@ -1,8 +1,9 @@
 // Console v2 R8a — Factory map: the Floor tab's default. Three zones from /api/state.architecture:
-// 🔁 loops · 📋 board pipeline · 🚚 road to live. Re-renders only when the signature changes (1 s state ticks
+// loops · board pipeline · road to live. Re-renders only when the signature changes (1 s state ticks
 // don't rebuild the DOM) and keeps focus on the same data-unit button. Tap a unit → panel kind 'unit'.
 import { esc } from '../../js/model.js';
 import { mapModel } from './map-logic.js';
+import { icon } from './icons.js';
 import { panelPush } from './panel.js';
 import { tourStart, tourApply } from './tour.js';
 
@@ -47,7 +48,7 @@ function shipHTML(s) {
 const step = (label, body) => `<li class="fmap__step"><h3 class="fmap__steph">${esc(label)}</h3>${body}</li>`;
 
 function zoneHTML(z) {
-  const head = `<header class="fmap__head"><h2 class="fmap__h" id="fmap-${esc(z.kind)}"><span class="fmap__icon" aria-hidden="true">${esc(z.icon)}</span>${esc(z.label)}</h2>${z.purpose ? `<p class="fmap__purpose">${esc(z.purpose)}</p>` : ''}</header>`;
+  const head = `<header class="fmap__head"><h2 class="fmap__h" id="fmap-${esc(z.kind)}"><span class="fmap__icon" aria-hidden="true">${icon({ loops: 'loop', board: 'board', road: 'truck' }[z.kind] || 'grid', 20)}</span>${esc(z.label)}</h2>${z.purpose ? `<p class="fmap__purpose">${esc(z.purpose)}</p>` : ''}</header>`;
   let body = '';
   if (z.kind === 'loops') {
     body = z.cards.length ? `<ul class="fmap__list">${z.cards.map(loopHTML).join('')}</ul>` : '<p class="fmap__quiet">No loops run on this host.</p>';
@@ -69,7 +70,7 @@ function zoneHTML(z) {
 function html(ctx, model) {
   if (!ctx.S) return `<div class="fmap" aria-busy="true" aria-label="Loading the map">${'<span class="skel fmap__skel"></span>'.repeat(3)}</div>`;
   if (!model) return '<p class="fmap__msg" role="status">Map needs a newer console — try Pixel</p>';
-  const tour = '<button type="button" class="fmap__tourbtn"><span class="fmap__tourglyph" aria-hidden="true">▶</span>How a card travels</button>';
+  const tour = `<button type="button" class="fmap__tourbtn"><span class="fmap__tourglyph" aria-hidden="true">${icon('play', 14)}</span>How a card travels</button>`;
   return `<div class="fmap">${tour}${model.zones.map(zoneHTML).join('')}</div>`;
 }
 

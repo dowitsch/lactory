@@ -40,7 +40,7 @@ test('settings: voice row hidden without a client, chips only while on', () => {
   assert.deepEqual(off.lanes, []);
   const on = settingsModel(base, { voice: { on: true, muted: ['product'] } }).voice;
   assert.deepEqual(on.lanes, [
-    { lane: 'foreman', label: 'Lane A', muted: false },
+    { lane: 'foreman', label: 'Builder', muted: false },
     { lane: 'product', label: 'Product', muted: true },
     { lane: 'janitor', label: 'Janitor', muted: false },
   ]);

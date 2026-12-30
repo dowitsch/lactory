@@ -28,8 +28,8 @@ const STAGE = {
 };
 // The long-running chats ("leads") that dispatch the agents above. source = where their instructions live.
 export const LEADS = [
-  { id: 'foreman', label: 'Foreman · lane A', layer: 'build', source: 'CLAUDE.md', what: 'Takes the next Kanban card and runs it through spec → plan → build → review → ship.' },
-  { id: 'foreman-b', label: 'Foreman · lane B', layer: 'build', source: 'CLAUDE.md', what: 'Second foreman under full send: builds another card in parallel.' },
+  { id: 'foreman', label: 'Builder', layer: 'build', source: 'CLAUDE.md', what: 'Takes the next Kanban card and runs it through spec → plan → build → review → ship.' },
+  { id: 'foreman-b', label: 'Second builder', layer: 'build', source: 'CLAUDE.md', what: 'Second builder under full send: builds another card in parallel.' },
   { id: 'product', label: 'Product', layer: 'build', source: 'factory/server/server.mjs (PRODUCT_PROMPT)', what: 'Brainstorms features with you and turns them into Kanban cards.' },
   { id: 'bob', label: 'Bob', layer: 'build', source: 'factory/server/bob.mjs', what: 'User support: takes tickets from the app and hands work to the team.' },
   { id: 'janitor', label: 'Janitor', layer: 'improve', source: 'factory/server/server.mjs (JANITOR_PROMPT)', what: 'The factory boss: keeps everything running and makes it faster, cheaper, better — hourly report.' },

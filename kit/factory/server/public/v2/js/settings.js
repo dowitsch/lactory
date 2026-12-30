@@ -47,8 +47,8 @@ export function renderSettings(ctx) {
 
 export async function toggleFullSend(ctx) {
   const on = !ctx.S?.fullSend?.on;
-  if (on && !window.confirm(`🚀 FULL SEND\n\n${FULL_SEND_CONFIRM}`)) return;
-  if (await ctx.post('/api/fullsend', { on })) ctx.toast(on ? '🚀 FULL SEND — everything ships' : '✋ Full send off — you review again');
+  if (on && !window.confirm(`Full send\n\n${FULL_SEND_CONFIRM}`)) return;
+  if (await ctx.post('/api/fullsend', { on })) ctx.toast(on ? 'Full send is on: everything ships' : 'Full send is off: you review again');
 }
 
 async function toggleNotify(ctx) {

@@ -12,7 +12,7 @@ test('friendlyName: known ids get friendly names, others dashes → spaces with 
   assert.equal(friendlyName('ux-qa'), 'UX QA');
   assert.equal(friendlyName('vue-engineer'), 'Vue engineer (senior)');
   assert.equal(friendlyName('laravel-engineer-junior'), 'Laravel engineer (junior)');
-  assert.equal(friendlyName('foreman-b'), 'Foreman · lane B');
+  assert.equal(friendlyName('foreman-b'), 'Second builder');
   assert.equal(friendlyName('night-watch-bot'), 'Night watch bot');
   assert.equal(friendlyName(''), 'Agent');
 });

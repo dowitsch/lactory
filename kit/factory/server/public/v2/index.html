@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0d12">
+  <meta name="theme-color" content="#0f172a">
   <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -27,6 +27,7 @@
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="manifest" href="../manifest.webmanifest">
+  <link rel="stylesheet" href="css/theme.css">
   <link rel="stylesheet" href="css/v2.css">
   <link rel="stylesheet" href="css/live.css">
   <link rel="stylesheet" href="css/map.css">
@@ -43,7 +44,7 @@
         <span class="rail__icon" data-icon="inbox"></span><span class="rail__count" id="railCount" hidden></span>
         <span class="rail__tip" aria-hidden="true">Inbox</span>
       </button>
-      <button type="button" class="rail__item rail__fs" id="fsChip" data-go="settings" hidden><span class="rail__glyph" aria-hidden="true">🚀</span><span class="rail__tip" aria-hidden="true">Full send is on<small>every finished card ships</small></span></button>
+      <button type="button" class="rail__item rail__fs" id="fsChip" data-go="settings" hidden><span class="rail__icon" data-icon="rocket"></span><span class="rail__tip" aria-hidden="true">Full send is on<small>every finished card ships</small></span></button>
       <div class="rail__sep" role="presentation" data-adv></div>
       <ul class="rail__lanes" id="railLanes" aria-label="Lanes"></ul>
       <a class="rail__item simple-only" id="railPreview" target="_blank" rel="noopener"><span class="rail__icon" data-icon="eye"></span><span class="rail__tip">Preview</span></a>
@@ -62,12 +63,12 @@
     <header class="topbar" id="topbar">
       <button type="button" class="switcher" id="switcher" aria-haspopup="dialog" aria-controls="laneSheet">
         <span class="switcher__avatar" id="switcherAvatar"></span>
-        <span class="switcher__text"><b id="switcherName">Lane A</b><span class="switcher__word" id="switcherWord"></span></span>
+        <span class="switcher__text"><b id="switcherName">Builder</b><span class="switcher__word" id="switcherWord"></span></span>
         <span data-icon="chevronDown" class="switcher__chev"></span>
         <i class="dot dot--unread" id="switcherUnread" hidden aria-hidden="true"></i>
       </button>
       <span class="topbar__spacer"></span>
-      <button type="button" class="fschip fschip--top" id="fsChipTop" data-go="settings" hidden>🚀 Full send</button>
+      <button type="button" class="fschip fschip--top" id="fsChipTop" data-go="settings" hidden><span data-icon="rocket"></span>Full send</button>
       <button type="button" class="icon-btn bell" id="bell" data-go="inbox" aria-label="Inbox">
         <span data-icon="bell"></span><span class="bell__count" id="bellCount" hidden></span>
       </button>
@@ -82,7 +83,7 @@
         <header class="lane-head">
           <span class="lane-head__avatar" id="laneAvatar"></span>
           <div class="lane-head__text">
-            <h1 id="laneTitle">Lane A</h1>
+            <h1 id="laneTitle">Builder</h1>
             <p class="lane-head__status" id="laneStatus"><span class="skel skel--line"></span></p>
           </div>
           <button type="button" class="icon-btn" data-menu="lane" aria-haspopup="menu" aria-expanded="false" aria-label="Lane actions"><span data-icon="more"></span></button>
