@@ -27,9 +27,9 @@
         <div id="overviewDirs" class="overview-dirs"></div>
         <div id="cards" class="cards"></div>
         <div id="empty" class="empty" hidden>
-          <h2>No factories yet</h2>
-          <p>A factory is a whole AI software team for one app: product chat, foremen, builders, reviewers, a UX loop, a shipper and a janitor — running day and night.</p>
-          <button class="primary" type="button" data-open-new>Create your first factory</button>
+          <h2>Make your first app</h2>
+          <p>Describe what you want. Your AI team builds it, shows you a preview, and publishes it when you approve.</p>
+          <button class="primary" type="button" data-open-new>Start</button>
         </div>
       </section>
       <section id="view-chief" class="view chief" hidden>
@@ -96,6 +96,7 @@
         <header class="factory-bar">
           <span class="dot" id="fDot"></span><strong id="fTitle"></strong><span class="muted" id="fMeta"></span>
           <span class="spacer"></span>
+          <a id="fLive" class="chip ok" target="_blank" rel="noopener" hidden>Live ↗</a>
           <a id="fApp" class="chip" target="_blank" rel="noopener">App ↗</a>
           <a id="fOpen" class="chip" target="_blank" rel="noopener">Console ↗</a>
         </header>
@@ -106,13 +107,28 @@
 
   <dialog id="newDialog" aria-labelledby="newTitle">
     <form id="newForm" method="dialog">
-      <h2 id="newTitle">New factory</h2>
-      <p class="sub">A fresh Laravel + Vue (Inertia) app with its own AI team. Takes ~5–10 minutes; you can close this.</p>
-      <label>Name<input name="name" required minlength="3" maxlength="32" placeholder="e.g. Recipe Box" autocomplete="off"></label>
-      <label>What should it do? <span class="muted">(the Product chat refines it with you)</span><textarea name="pitch" rows="4" placeholder="One paragraph: who uses it, for what."></textarea></label>
-      <label>Production URL <span class="muted">(optional — empty = no deploys, approved cards merge to main)</span><input name="prodUrl" type="url" placeholder="https://recipes.example.com"></label>
-      <pre id="newLog" class="log" hidden></pre>
-      <div class="actions"><button type="button" class="ghost" id="newCancel">Close</button><button class="primary" type="submit" id="newSubmit">Create factory</button></div>
+      <div id="newAsk">
+        <h2 id="newTitle">What are you making?</h2>
+        <p class="sub">You get a real app and an AI team that builds it with you. Setup takes about 5 minutes.</p>
+        <p id="newClaude" class="note" hidden>Claude isn't connected yet. Run <code>./af login</code> in the agent-factory folder, then reload this page.</p>
+        <div class="ideas" id="newIdeas" role="group" aria-label="Ideas to start from">
+          <button type="button" class="chip-btn" data-idea="Portfolio|A portfolio that shows my projects, for people who may want to hire me.">Portfolio</button>
+          <button type="button" class="chip-btn" data-idea="Bookings|Customers pick a free time and book it. I see and manage all bookings.">Booking</button>
+          <button type="button" class="chip-btn" data-idea="Small Shop|A small shop where visitors browse products and place an order.">Small shop</button>
+          <button type="button" class="chip-btn" data-idea="Diary|A private diary with text and photos, mostly used on a phone.">Diary</button>
+        </div>
+        <label>Name<input name="name" required minlength="3" maxlength="32" placeholder="e.g. Plant Diary" autocomplete="off"></label>
+        <label>Who uses it, and for what?<textarea name="pitch" rows="3" placeholder="One or two sentences are enough."></textarea></label>
+        <label>How should it feel? <span class="muted">(optional)</span><input name="feel" maxlength="200" placeholder="e.g. calm, green, lots of space" autocomplete="off"></label>
+        <details><summary>Advanced</summary><label>Production URL <span class="muted">(only if this app already has a public address)</span><input name="prodUrl" type="url" placeholder="https://recipes.example.com"></label></details>
+      </div>
+      <div id="newProgress" hidden>
+        <h2 id="newBuilding"></h2>
+        <p class="sub" id="newHint">You can close this. It keeps going.</p>
+        <ol id="newSteps" class="steps" aria-live="polite"></ol>
+        <details><summary>Show details</summary><pre id="newLog" class="log"></pre></details>
+      </div>
+      <div class="actions"><button type="button" class="ghost" id="newCancel">Close</button><button class="primary" type="submit" id="newSubmit">Create my app</button></div>
     </form>
   </dialog>
   <dialog id="pairDialog" aria-labelledby="pairTitle">

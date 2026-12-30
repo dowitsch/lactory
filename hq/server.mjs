@@ -11,7 +11,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { load, find, apiUrl, slugify, SLUG, AF_HOME } from '../lib/registry.mjs';
 import { summarize, light } from '../lib/summary.mjs';
@@ -29,7 +29,7 @@ const PORT = Number(process.env.AF_HQ_PORT || HQ_PORT);
 // paths the HQ doesn't own (old bookmarks, home-screen apps and API clients from before the HQ took over the console's URL).
 const hqCfg = (() => { try { return JSON.parse(fs.readFileSync(path.join(AF_HOME, 'hq.json'), 'utf8')); } catch { return {}; } })();
 const BINDS = [].concat(hqCfg.bind || (process.env.AF_HQ_BIND || '127.0.0.1').split(',')).map((b) => b.trim()).filter(Boolean);
-const HQ_OWN_API = /^\/(api\/(projects|chief|new|host|directives|workers)|worker)(\/|$)/;
+const HQ_OWN_API = /^\/(api\/(projects|chief|new|setup|factory|host|directives|workers)|worker)(\/|$)/;
 const HQ_FILES = new Set(fs.readdirSync(PUBLIC).map((f) => `/${f}`));
 /** A console the HQ can proxy: managed and adopted factories run on this host (linked ones run elsewhere). */
 const proxied = (p) => p && (p.kind === 'managed' || p.kind === 'adopted');
@@ -209,7 +209,7 @@ async function projectsWithState() {
     let s = null;
     try { const r = await fetch(`${apiUrl(p)}/api/state`, { signal: AbortSignal.timeout(3000) }); s = r.ok ? await r.json() : null; } catch {}
     const sum = summarize(s);
-    return { slug: p.slug, title: p.title, kind: p.kind, consolePort: p.consolePort || null, appPort: p.appPort || null, url: p.url || null, status: p.status || null, light: light(sum), summary: sum,
+    return { slug: p.slug, title: p.title, kind: p.kind, consolePort: p.consolePort || null, appPort: p.appPort || null, url: p.url || null, liveUrl: p.liveUrl || null, status: p.status || null, light: light(sum), summary: sum,
       consolePath: proxied(p) ? `/p/${p.slug}/v2/` : null };
   }));
 }
@@ -227,6 +227,9 @@ function proxy(req, res, p, rest, prefix = `/p/${p.slug}`) {
   req.pipe(up);
   res.on('close', () => up.destroy()); // req 'close' fires as soon as a GET body is read
 }
+
+/** Only whether a login exists; Claude Code owns and reads it. */
+const claudeConnected = () => !!process.env.ANTHROPIC_API_KEY || !!process.env.CLAUDE_CODE_OAUTH_TOKEN || [path.join(process.env.HOME || '', '.claude/.credentials.json'), path.join(AF_HOME, 'claude-token')].some((f) => { try { return fs.statSync(f).size > 0; } catch { return false; } });
 
 const creating = new Map(); // slug → { proc, log }
 function startNew({ name, pitch, prodUrl }) {
@@ -313,12 +316,18 @@ const server = http.createServer(async (req, res) => {
         const b = await readBody(req);
         return json(res, 200, startNew({ name: String(b.name || '').trim(), pitch: String(b.pitch || '').trim().slice(0, 2000), prodUrl: /^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(b.prodUrl || '') ? b.prodUrl : '' }));
       }
+      if (url.pathname === '/api/setup') return json(res, 200, { claude: claudeConnected() });
+      const sm = url.pathname.match(/^\/api\/factory\/([a-z0-9-]+)\/start$/);
+      if (sm && req.method === 'POST') {
+        if (!find(sm[1])) return json(res, 404, { error: 'no such factory' });
+        return execFile(process.execPath, [path.join(HERE, '../bin/af'), 'start', sm[1]], { timeout: 180_000 }, (e, out, err) => (e ? json(res, 500, { error: String(err || e.message).trim().split('\n').pop() }) : json(res, 200, { ok: true })));
+      }
       const lm = url.pathname.match(/^\/api\/new\/([a-z0-9-]+)\/log$/);
       if (lm) {
         const f = path.join(LOGS, `new-${lm[1]}.log`);
         if (!fs.existsSync(f)) return json(res, 404, { error: 'no log' });
         const t = fs.readFileSync(f, 'utf8');
-        return json(res, 200, { running: creating.has(lm[1]), text: t.slice(-20000) });
+        return json(res, 200, { running: creating.has(lm[1]), marks: t.match(/▶ \d+\/(?:9|10) .*/g) || [], text: t.slice(-20000) });
       }
       return json(res, 404, { error: 'not found' });
     }

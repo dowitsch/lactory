@@ -14,8 +14,8 @@ services:
         AF_HOME_DIR: ${AF_USER_HOME:?run ./af up}
     image: ${AF_IMAGE:-agent-factory:latest}
     container_name: af-hq
-    # host network: consoles, dev apps and previews listen on 127.0.0.1 ports, exactly as on a bare host
-    network_mode: host
+    # Linux: host network, everything listens on 127.0.0.1 as on a bare host. macOS: the network of af-net (see ./af).
+    network_mode: ${AF_NETWORK:-host}
     user: "${AF_UID}:${AF_GID}"
     group_add: ["${DOCKER_GID:?run ./af up}"]
     working_dir: ${AF_REPO}
@@ -28,7 +28,9 @@ services:
       AF_HOME: ${AF_HOME}
       AF_FACTORIES: ${AF_FACTORIES}
       AF_HQ_PORT: ${AF_HQ_PORT:-4300}
-      AF_HQ_BIND: ${AF_HQ_BIND:-127.0.0.1}
+      AF_HQ_BIND: ${AF_HQ_LISTEN:-127.0.0.1}
+      AF_NETWORK: ${AF_NETWORK:-host}
+      AF_LOCAL: ${AF_LOCAL:-}
       AF_IMAGE: ${AF_IMAGE:-agent-factory:latest}
       AF_UID: ${AF_UID}
       AF_GID: ${AF_GID}

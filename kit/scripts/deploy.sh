@@ -83,7 +83,8 @@ app_exec php artisan optimize
 app_exec php artisan storage:link --no-interaction
 app_exec php artisan queue:restart
 echo "▶ 3/4 done"
-docker image prune -f >/dev/null
+# only this project's old images: the machine may host other projects
+docker image prune -f --filter "label=com.docker.compose.project=$PROJECT-prod" >/dev/null
 REMOTE
 # A remote step that swallows stdin ends the remote script early with exit 0 — require the last marker.
 grep -q '3/4 done' "$REMOTE_OUT" || { rm -f "$REMOTE_OUT"; fail "remote steps stopped early (migrate did not run)"; }

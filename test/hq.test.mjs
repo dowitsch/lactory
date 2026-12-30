@@ -10,11 +10,12 @@ process.env.AF_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'af-test-'));
 const { portsFor, nextSlot } = await import('../lib/ports.mjs');
 const { slugify, SLUG, upsert, load, find, remove } = await import('../lib/registry.mjs');
 const { summarize, light } = await import('../lib/summary.mjs');
-const { setEnv, projectEnv, fixGitignore, fixViteConfig, ensureGitIdentity } = await import('../lib/scaffold.mjs');
+const { setEnv, projectEnv, fixGitignore, fixViteConfig, ensureGitIdentity, localDefaults } = await import('../lib/scaffold.mjs');
 const { consoleSpec, dockerRunArgs, containerName } = await import('../lib/runtime.mjs');
+const { hostPorts } = await import('../lib/net-forward.mjs');
 const { owned } = await import('../lib/sync.mjs');
 const { decide, prodDirs, adoptedTrees } = await import('../hq/chief-guard.mjs');
-const { md, esc, boardChips, route, ago } = await import('../hq/public/hq-logic.js');
+const { md, esc, boardChips, route, ago, creationSteps } = await import('../hq/public/hq-logic.js');
 
 test('ports: one fixed block per slot, no overlap between slots', () => {
   const a = portsFor(1); const b = portsFor(2);
@@ -258,4 +259,35 @@ test('ensureGitIdentity: a repo without one can merge; an existing identity is k
   assert.equal(git('config', 'user.name'), 'Ada');
   assert.equal(git('config', 'user.email'), 'ada@example.com');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('net-forward: app, live and preview ports of every slot, never the console', () => {
+  const p = hostPorts([{ slot: 1 }, { slot: 2 }, { kind: 'linked' }]);
+  for (const x of [8101, 8301, 5201, 10200, 10399, 8102, 10400]) assert.ok(p.includes(x), String(x));
+  assert.ok(!p.includes(4301) && !p.includes(4302));
+});
+
+test('runtime: consoles join the shared network when the host uses one', () => {
+  const spec = consoleSpec({ slug: 'shop', kind: 'managed', home: '/home/me/factories/shop', consolePort: 4302 }, 'container:af-net');
+  assert.equal(spec.env.FACTORY_BIND, '127.0.0.1');
+  const a = argv(dockerRunArgs(spec, { ...HOST, network: 'container:af-net', local: true }));
+  assert.match(a, /--network container:af-net/); assert.match(a, /-e AF_NETWORK=container:af-net/); assert.match(a, /-e AF_LOCAL=1/);
+});
+
+test('local install: localhost links, a Live version on this computer, nothing open to the network', () => {
+  assert.deepEqual(localDefaults({}, portsFor(1), true), { hostName: 'localhost', prodUrl: 'http://localhost:8301', bind: '127.0.0.1' });
+  assert.equal(localDefaults({ prodUrl: 'https://x.ch' }, portsFor(1), true).prodUrl, 'https://x.ch');
+  assert.deepEqual(localDefaults({}, portsFor(1), false), {});
+  assert.match(projectEnv({ slug: 'a-b', title: 'A', home: '/h', slot: 1, bind: '127.0.0.1' }), /^PREVIEW_BIND=127\.0\.0\.1$/m);
+  assert.doesNotMatch(projectEnv({ slug: 'a-b', title: 'A', home: '/h', slot: 1 }), /PREVIEW_BIND/);
+});
+
+test('hq-logic: creation log → four plain steps', () => {
+  const st = (t, r) => creationSteps(t, r).map((s) => s.state).join(' ');
+  assert.equal(st('', true), 'now todo todo todo');
+  assert.equal(st('▶ 3/10 Laravel', true), 'now todo todo todo');
+  assert.equal(st('▶ 3/10 x\n▶ 8/10 console', true), 'done now todo todo');
+  assert.equal(st('▶ 7/10 dev stack', false), 'done failed todo todo');
+  assert.equal(st('▶ 10/10 live\n✅ Shop is running.', false), 'done done done done');
+  assert.equal(st('▶ 9/9 baseline', true), 'done done now');
 });

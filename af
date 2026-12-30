@@ -43,6 +43,8 @@ docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing — 
 # Values compose.yaml needs — all derived from your host, nothing to configure.
 . "$REPO/lib/host-env.sh"
 SOCK=/var/run/docker.sock
+# Installed by install.sh: everything (login, state, factories) lives in the folder around this repo, not in your home.
+if [ -f "$REPO/../.af-local" ]; then AF_USER_HOME=${AF_USER_HOME:-$(dirname "$REPO")}; AF_LOCAL=1; fi
 AF_USER_HOME=$(af_home_dir)
 export AF_UID=$(id -u) AF_GID=$(id -g) AF_USER=$(id -un) AF_USER_HOME
 export AF_REPO=$REPO
@@ -51,6 +53,11 @@ export AF_FACTORIES=${AF_FACTORIES:-$AF_USER_HOME/factories}
 export AF_HQ_PORT=${AF_HQ_PORT:-4300}
 export AF_HQ_BIND=${AF_HQ_BIND:-127.0.0.1}
 export AF_IMAGE=${AF_IMAGE:-agent-factory:latest}
+# macOS: Docker's host network is not the Mac's, so HQ + consoles share the network of a small container (lib/net-forward.mjs)
+if [ "$(uname -s)" = Darwin ]; then AF_NETWORK=${AF_NETWORK:-container:af-net}; AF_LOCAL=${AF_LOCAL:-1}; fi
+export AF_NETWORK=${AF_NETWORK:-host} AF_LOCAL=${AF_LOCAL:-}
+if [ "$AF_NETWORK" = host ]; then AF_HQ_LISTEN=$AF_HQ_BIND; else AF_HQ_LISTEN=0.0.0.0; fi # there af-net publishes AF_HQ_BIND
+export AF_HQ_LISTEN
 export DOCKER_GID=${DOCKER_GID:-$(af_docker_gid "$SOCK")}
 TZ=$(af_timezone); export TZ
 [ "$AF_UID" = 0 ] && die "run agent-factory as a normal user, not root (agents get your user's rights)"
@@ -58,6 +65,18 @@ case "$REPO/" in "$AF_USER_HOME"/*) ;; *) echo "⚠ $REPO is outside your home �
 
 hq_up() { [ "$(docker inspect -f '{{.State.Running}}' af-hq 2>/dev/null)" = true ]; }
 in_hq() { local t=(); [ -t 0 ] && [ -t 1 ] && t=(-it); docker exec ${t[@]+"${t[@]}"} -w "$REPO" af-hq "$@"; }
+# The socket's group as containers see it (Docker Desktop 0, Colima and others differ).
+socket_gid() { docker run --rm -v "$SOCK:$SOCK" --entrypoint stat "$AF_IMAGE" -c %g "$SOCK"; }
+net_up() {
+  [ "$AF_NETWORK" = container:af-net ] || return 0
+  [ "$(docker inspect -f '{{.State.Running}}' af-net 2>/dev/null)" = true ] && return 0
+  docker rm -f af-net >/dev/null 2>&1 || true
+  docker run -d --init --name af-net --restart unless-stopped -p "$AF_HQ_BIND:$AF_HQ_PORT:$AF_HQ_PORT" --add-host host.docker.internal:host-gateway \
+    -v "$REPO/lib:$REPO/lib:ro" -v "$AF_HOME:$AF_HOME:ro" -e AF_HOME="$AF_HOME" --entrypoint node "$AF_IMAGE" "$REPO/lib/net-forward.mjs" >/dev/null
+  # whoever used the old network has none now: recreate them (HQ here, consoles by `af resume`)
+  docker ps -aq --filter label=agent-factory.role=console | xargs docker rm -f >/dev/null 2>&1 || true
+  docker rm -f af-hq >/dev/null 2>&1 || true
+}
 logged_in() { [ -s "$AF_HOME/claude-token" ] || [ -s "$AF_USER_HOME/.claude/.credentials.json" ] || [ -n "${ANTHROPIC_API_KEY:-}" ]; }
 
 cmd=${1:-help}
@@ -66,6 +85,8 @@ case "$cmd" in
     mkdir -p "$AF_HOME" "$AF_FACTORIES" "$AF_USER_HOME/.claude"
     echo "▶ building the agent-factory image (first time ~2 min)…"
     docker compose build --pull -q hq
+    if [ "$(uname -s)" = Darwin ]; then DOCKER_GID=$(socket_gid); fi
+    net_up
     docker compose up -d --remove-orphans hq
     for _ in $(seq 1 30); do curl -fs -m 2 "http://127.0.0.1:$AF_HQ_PORT/api/projects" >/dev/null 2>&1 && break; sleep 1; done
     curl -fs -m 2 "http://127.0.0.1:$AF_HQ_PORT/api/projects" >/dev/null 2>&1 || { docker compose logs --tail 30 hq; die "HQ did not come up — logs above"; }
@@ -76,7 +97,7 @@ case "$cmd" in
     ;;
   login)
     hq_up || die "start the HQ first: ./af up"
-    docker exec -it -w "$AF_USER_HOME" af-hq claude
+    docker exec -it -w "$AF_USER_HOME" af-hq claude auth login
     logged_in && echo "✅ Claude Code is logged in — every factory container uses it."
     ;;
   token)

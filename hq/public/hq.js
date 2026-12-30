@@ -1,5 +1,5 @@
 // agent-factory HQ client — hash routes: #/overview · #/chief · #/workers · #/f/<slug>. No build step, no dependencies.
-import { esc, md, ago, boardChips, route, dur, chatItems, spark, paceLabel, workerState, jobCls } from './hq-logic.js';
+import { creationSteps, esc, md, ago, boardChips, route, dur, chatItems, spark, paceLabel, workerState, jobCls } from './hq-logic.js';
 
 const $ = (id) => document.getElementById(id);
 let projects = [];
@@ -41,7 +41,7 @@ function renderRail() {
     const sub = s.up ? (s.working.length ? `⚙ ${s.working.join(', ')}` : s.needs ? 'needs you' : 'idle') : (p.kind === 'linked' ? 'linked · not reachable' : 'console down');
     return `<a class="f-item" role="listitem" href="#/f/${esc(p.slug)}" ${current.slug === p.slug ? 'aria-current="page"' : ''} title="${i < 9 ? `Key ${i + 1}` : ''}">
       <span class="dot ${p.light}" aria-label="${p.light}"></span><span class="label">${esc(p.title)}<span class="sub2">${esc(sub)}</span></span>${s.needs ? `<span class="badge" aria-label="${s.needs} need you">${s.needs}</span>` : ''}</a>`;
-  }).join('') + creating.map((c) => `<div class="f-item"><span class="dot working"></span><span class="label">${esc(c)}<span class="sub2">being created…</span></span></div>`).join('');
+  }).join('') + creating.map((c) => `<button type="button" class="f-item" role="listitem" data-creating="${esc(c)}"><span class="dot working"></span><span class="label">${esc(c)}<span class="sub2">being created…</span></span></button>`).join('');
   for (const a of document.querySelectorAll('[data-nav]')) {
     if (a.dataset.nav === current.view) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -78,6 +78,7 @@ function renderFactory() {
   const src = p.consolePath || p.url;
   const appUrl = p.appPort ? `${location.protocol}//${location.hostname}:${p.appPort}` : '';
   $('fApp').hidden = !appUrl; if (appUrl) $('fApp').href = appUrl;
+  $('fLive').hidden = !p.liveUrl; if (p.liveUrl) $('fLive').href = p.liveUrl;
   $('fOpen').href = src || '#';
   if (frameSlug !== p.slug) {
     frameSlug = p.slug;
@@ -85,7 +86,9 @@ function renderFactory() {
   }
   const down = !p.summary.up && p.kind !== 'linked';
   $('frameMsg').hidden = !down;
-  if (down) $('frameMsg').innerHTML = `<div><h2>${esc(p.title)} is not running</h2><p>Start it: <code>./af start ${esc(p.slug)}</code> · log: <code>./af logs ${esc(p.slug)}</code></p></div>`;
+  if (!down) $('frameMsg').dataset.for = '';
+  if (down && $('frameMsg').dataset.for !== p.slug) $('frameMsg').innerHTML = `<div><h2>${esc(p.title)} is not running</h2><p>Your app and its data are safe.</p><button type="button" class="primary" data-start="${esc(p.slug)}">Start it</button></div>`;
+  if (down) $('frameMsg').dataset.for = p.slug;
 }
 
 const REASON = { human: 'your message', hourly: 'hourly check', directive: 'direction' };
@@ -407,25 +410,58 @@ $('pairForm').addEventListener('submit', async (e) => {
 
 const dlg = $('newDialog');
 let logTimer = null;
-const openNew = () => { $('newForm').reset(); $('newLog').hidden = true; $('newSubmit').disabled = false; dlg.showModal(); };
+let making = null; // { slug, body } the app the dialog shows progress for
+const openNew = () => {
+  clearInterval(logTimer); making = null;
+  $('newForm').reset(); $('newAsk').hidden = false; $('newProgress').hidden = true;
+  $('newSubmit').hidden = false; $('newSubmit').disabled = false; $('newSubmit').textContent = 'Create my app';
+  fetch('/api/setup').then((r) => r.json()).then((d) => { $('newClaude').hidden = d.claude; }).catch(() => {});
+  if (!dlg.open) dlg.showModal();
+};
+const ICON = { done: '✓', now: '●', todo: '○', failed: '✕' };
+async function pollNew() {
+  const d = await fetch(`/api/new/${making.slug}/log`).then((r) => r.json()).catch(() => null);
+  if (!d || d.text === undefined) return;
+  const steps = creationSteps(`${(d.marks || []).join('\n')}\n${d.text}`, d.running);
+  $('newSteps').innerHTML = steps.map((s) => `<li class="${s.state}"><span aria-hidden="true">${ICON[s.state]}</span> ${esc(s.label)}${s.state === 'failed' ? ' <strong>didn’t work</strong>' : ''}</li>`).join('');
+  const log = $('newLog'); log.textContent = d.text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); log.scrollTop = log.scrollHeight;
+  if (d.running) return;
+  clearInterval(logTimer); loadProjects();
+  if (steps.some((s) => s.state === 'failed')) {
+    $('newHint').textContent = 'Nothing is lost. Try again continues where it stopped.';
+    $('newSubmit').hidden = false; $('newSubmit').disabled = false; $('newSubmit').textContent = 'Try again';
+  } else { toast('Your app is ready'); location.hash = `#/f/${making.slug}`; dlg.close(); }
+}
+function showProgress(slug, body) {
+  making = { slug, body };
+  $('newAsk').hidden = true; $('newProgress').hidden = false; $('newSubmit').hidden = true;
+  $('newBuilding').textContent = `Building ${body.name}`; $('newHint').textContent = 'You can close this. It keeps going.';
+  clearInterval(logTimer); logTimer = setInterval(pollNew, 2000); pollNew();
+  if (!dlg.open) dlg.showModal();
+}
 $('newBtn').addEventListener('click', openNew);
-document.addEventListener('click', (e) => { if (e.target.closest('[data-open-new]')) openNew(); });
-$('newCancel').addEventListener('click', () => { dlg.close(); clearInterval(logTimer); });
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-open-new]')) openNew();
+  const c = e.target.closest('[data-creating]'); if (c) showProgress(c.dataset.creating, { name: c.dataset.creating });
+  const s = e.target.closest('[data-start]');
+  if (s) { s.disabled = true; s.textContent = 'Starting…'; post(`/api/factory/${s.dataset.start}/start`).then((r) => { toast(r.ok ? 'Started' : r.data.error || 'Could not start'); loadProjects(); }); }
+});
+$('newIdeas').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-idea]'); if (!b) return;
+  const [name, pitch] = b.dataset.idea.split('|');
+  $('newForm').elements.name.value = name; $('newForm').elements.pitch.value = pitch;
+});
+$('newCancel').addEventListener('click', () => dlg.close());
+dlg.addEventListener('close', () => clearInterval(logTimer));
 $('newForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
+  const feel = String(f.get('feel') || '').trim();
+  const body = making?.body || { name: f.get('name'), pitch: `${f.get('pitch') || ''}${feel ? `\n\nLook and feel: ${feel}` : ''}`.trim(), prodUrl: f.get('prodUrl') };
   $('newSubmit').disabled = true;
-  const r = await post('/api/new', { name: f.get('name'), pitch: f.get('pitch'), prodUrl: f.get('prodUrl') });
+  const r = await post('/api/new', body);
   if (!r.ok) { $('newSubmit').disabled = false; return toast(r.data.error || 'failed'); }
-  const log = $('newLog'); log.hidden = false; log.textContent = 'starting…';
-  clearInterval(logTimer);
-  logTimer = setInterval(async () => {
-    const d = await (await fetch(r.data.log)).json().catch(() => null);
-    if (!d) return;
-    log.textContent = d.text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); log.scrollTop = log.scrollHeight;
-    if (!d.running) { clearInterval(logTimer); loadProjects(); if (/✅ .* is running/.test(d.text)) { toast('Factory ready'); location.hash = `#/f/${r.data.slug}`; } }
-  }, 2000);
-  loadProjects();
+  showProgress(r.data.slug, body); loadProjects();
 });
 
 show();

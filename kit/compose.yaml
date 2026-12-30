@@ -29,7 +29,7 @@ services:
       PHP_DISPLAY_ERRORS: "On"
       AUTORUN_ENABLED: "false"
     ports:
-      - "${APP_PORT:-8080}:8080"
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8080}:8080"
 
   vite:
     <<: *app
@@ -37,7 +37,7 @@ services:
       VITE_PUBLIC_URL: ${VITE_PUBLIC_URL:-}
     command: ["sh", "-c", "[ -x node_modules/.bin/vp ] || [ -x node_modules/.bin/vite ] || npm ci; npm run dev -- --host 0.0.0.0 --port 5173"]
     ports:
-      - "${VITE_PORT:-5173}:5173"
+      - "${APP_BIND:-0.0.0.0}:${VITE_PORT:-5173}:5173"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:5173/@vite/client"]
       interval: 30s
@@ -91,7 +91,7 @@ services:
     image: axllent/mailpit:latest
     ports:
       - "127.0.0.1:${FORWARD_MAILPIT_PORT:-1025}:1025"
-      - "${FORWARD_MAILPIT_DASHBOARD_PORT:-8025}:8025"
+      - "${APP_BIND:-0.0.0.0}:${FORWARD_MAILPIT_DASHBOARD_PORT:-8025}:8025"
 
 volumes:
   pgsql:

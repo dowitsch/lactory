@@ -220,3 +220,13 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .w-spark { width: 100%; height: 36px; } .w-spark path { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .s-load, .k-load { stroke: #e0a83a; color: #e0a83a; } .s-mem, .k-mem { stroke: #6a8fd8; color: #6a8fd8; } .s-busy, .k-busy { stroke: #4cbf7a; color: #4cbf7a; }
 .w-set { display: flex; align-items: center; gap: 6px; } .w-set input { margin: 0; }
+
+.ideas { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
+.note { border: 1px solid var(--amber); border-radius: 10px; padding: 10px 12px; }
+.steps { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 12px; }
+.steps .todo { color: var(--muted); } .steps .done span { color: var(--green); } .steps .failed span { color: var(--red); }
+.steps .now { font-weight: 600; } .steps .now span { color: var(--accent); animation: step-pulse 1.4s ease-in-out infinite; }
+@keyframes step-pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .steps .now span { animation: none; } }
+button.f-item { width: 100%; text-align: left; background: none; border: 0; cursor: pointer; font: inherit; color: inherit; }
+dialog summary { cursor: pointer; color: var(--muted); }

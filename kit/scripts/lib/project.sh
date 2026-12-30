@@ -35,7 +35,7 @@ af_console_restart() {
     before=$(docker inspect -f '{{.State.StartedAt}}' "$c" 2>&1)
     echo "restarting container $c $(date -u +%T) (StartedAt $before)"
     docker rm -f "$r" >/dev/null 2>&1
-    docker run -d --name "$r" --network host --user 0 -v /var/run/docker.sock:/var/run/docker.sock --entrypoint bash -e C="$c" -e B="$before" -e PORT="$CONSOLE_PORT" -e MSG="$msg" \
+    docker run -d --name "$r" --network "${AF_NETWORK:-host}" --user 0 -v /var/run/docker.sock:/var/run/docker.sock --entrypoint bash -e C="$c" -e B="$before" -e PORT="$CONSOLE_PORT" -e MSG="$msg" \
       "${AF_IMAGE:-agent-factory:latest}" -c 'set -x; docker restart -t 30 "$C" || exit 2; [ "$(docker inspect -f "{{.State.StartedAt}}" "$C")" != "$B" ] || { echo "StartedAt unchanged"; exit 3; }; for i in $(seq 1 30); do curl -fs -m 2 "http://127.0.0.1:$PORT/api/state" >/dev/null && break; sleep 2; done; [ -n "$MSG" ] && curl -s -X POST -H "content-type: application/json" -H "x-factory-ui: 1" -d "$(jq -n --arg t "$MSG" "{text:\$t}")" "http://127.0.0.1:$PORT/api/prompt" >/dev/null; true' >/dev/null \
       || echo "❌ could not start the restarter container"
     sleep 120  # a successful restart takes this process down with the container
