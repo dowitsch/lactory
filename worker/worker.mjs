@@ -100,6 +100,10 @@ async function heartbeat() {
     const res = await hq('/worker/api/heartbeat', { info: i, running: runningList(), msgSince: S.msgSince });
     S.conn = { ok: true, error: '', lastOk: Date.now() }; S.hqVersion = res.hqVersion; S.issues = res.issues || [];
     if (res.slots && res.slots !== S.hqSlots && cfg.slotsMode === 'auto') note(`📈 the HQ sets ${Math.min(res.slots, cfg.maxSlots)} job(s) at once (${res.capMode || 'auto'}; your ceiling ${cfg.maxSlots})`);
+    if (res.settings?.policy) {
+      const ch = Object.entries(res.settings.policy).filter(([k, v]) => ['onlyOnPower'].includes(k) && cfg.policy[k] !== !!v);
+      if (ch.length) { for (const [k, v] of ch) cfg.policy[k] = !!v; saveCfg(); note(`⚙ the HQ changed: ${ch.map(([k, v]) => `${k} = ${!!v}`).join(', ')} (saved here; change it back on this page or in the HQ)`); setTimeout(heartbeat, 200); }
+    }
     if (res.slots) S.hqSlots = res.slots; S.capMode = res.capMode || '';
     if (res.name && res.name !== cfg.name) { cfg.name = res.name; saveCfg(); }
     for (const id of res.cancel || []) { const r = S.running.get(id); if (r) abort(r, 'the HQ cancelled it (the factory stopped waiting or it was reassigned)'); }

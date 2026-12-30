@@ -289,6 +289,7 @@ function renderWorkers() {
       <div class="chips">${day ? `<span class="chip">24 h ${day.jobs} jobs</span><span class="chip ok">✅ ${day.passed}</span>${day.failed ? `<span class="chip">❌ ${day.failed}</span>` : ''}${day.infra ? `<span class="chip warn">⚙ ${day.infra} infra</span>` : ''}${day.lost ? `<span class="chip warn">↩ ${day.lost} lost</span>` : ''}<span class="chip">⏱ ${Math.round(day.busyMs / 60000)} min</span>${Object.entries(day.steps).map(([k, v]) => `<span class="chip" title="p50 / max of ${v.n}">${esc(k)} ${v.p50}s${d.baseline && Object.keys(d.baseline).find((b) => b.endsWith('/' + k)) ? ` <span class="muted">(host ${d.baseline[Object.keys(d.baseline).find((b) => b.endsWith('/' + k))]}s)</span>` : ''}</span>`).join('')}` : '<span class="chip">no jobs in 24 h</span>'}
         ${i.agent ? '<span class="chip">🤖 agent on</span>' : ''}${i.autoUpdate ? '<span class="chip">⬆ auto-update</span>' : ''}${d.hqVersion && i.version && i.version !== d.hqVersion ? `<span class="chip warn">code ${esc(String(i.version).slice(0, 7))} ≠ HQ ${esc(d.hqVersion.slice(0, 7))}</span>` : ''}</div>
       ${capBlock(w, d)}
+      <label class="w-set small"><input type="checkbox" data-wpower="${esc(w.id)}" ${(w.wantSettings?.policy?.onlyOnPower ?? i.policy?.onlyOnPower) ? 'checked' : ''}> Only lend while plugged in${w.wantSettings ? ' <span class="muted">— sent, the worker applies it at its next heartbeat</span>' : i.power === 'battery' && i.policy?.onlyOnPower ? ' <span class="muted">— on battery now, so it takes no work</span>' : ''}</label>
       <div class="actions"><button type="button" class="chip-btn" data-wtalk="${esc(w.id)}">💬 Talk</button><button type="button" class="chip-btn" data-wdiag="${esc(w.id)}">🩺 Diagnose</button><button type="button" class="chip-btn" data-wprobe="${esc(w.id)}" ${d.probing || !w.online ? 'disabled' : ''} title="Load test: real CI steps at 1, 2, 3 … at once, finds how much this machine takes">🔬 Load test</button>${w.cap?.pin ? `<button type="button" class="chip-btn" data-wauto="${esc(w.id)}">↺ Auto</button>` : ''}<button type="button" class="chip-btn danger" data-wrevoke="${esc(w.id)}">Revoke</button></div>
     </article>`;
   }).join('') : `<div class="empty"><h2>No workers yet</h2><p>Lend CPU from your laptop or desktop: <b>＋ Add worker</b>, then run <code>./af worker</code> on that machine. Factories send their CI steps there and take them back automatically when the machine goes away.</p></div>`;
@@ -375,6 +376,11 @@ $('wMsgTo').addEventListener('change', (e) => { wMsgTo = e.target.value; renderW
 $('wMsgForm').addEventListener('submit', async (e) => { e.preventDefault(); const t = $('wMsgText').value.trim(); if (!t) return; $('wMsgText').value = ''; await wSend('chat', t); });
 $('wDiag').addEventListener('click', () => wSend('diag'));
 $('wUpdate').addEventListener('click', () => wSend('update'));
+$('wList').addEventListener('change', async (e) => {
+  const c = e.target.closest('input[data-wpower]'); if (!c) return;
+  const r = await post(`/api/workers/${c.dataset.wpower}/settings`, { onlyOnPower: c.checked, by: 'human' });
+  toast(r.ok ? (c.checked ? 'Lends only while plugged in' : 'Lends on battery too') : r.data.error || 'failed'); loadWorkers();
+});
 $('wList').addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.wtalk) { wMsgTo = b.dataset.wtalk; renderWorkers(); $('wMsgText').focus(); }

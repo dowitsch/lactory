@@ -67,6 +67,7 @@ Everything is stored only in `~/.agent-factory-worker/config.json` (mode 600). T
 - **Your rules on the worker page:** lend CPU on/off, *only while plugged in* (default on macOS), *only while I'm away*
   (macOS: no input for 5 min), jobs at the same time, CPU cap per job, pause. Rules apply immediately: a running job is
   handed back as soon as one says no.
+- **From the HQ:** *Only while plugged in* can also be switched from the HQ (Workers → the worker's card): the worker applies it at its next heartbeat and saves it in its own config. The Chief can't change your rules.
 
 ## Tracking and the self-improvement loop
 

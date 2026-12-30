@@ -230,3 +230,15 @@ test('offload: remote share per factory and why steps ran locally; probes do not
     [{ ts: now, factory: 'foli', reason: 'no-worker' }, { ts: now - 2 * 86400_000, factory: 'foli', reason: 'old' }], now);
   assert.deepEqual(o.foli, { remote: 2, local: 1, reasons: { 'no-worker': 1 }, share: 67 });
 });
+
+test('lending rule from the HQ UI: sent with the heartbeat until the worker reports it applied', () => {
+  const W = createWorkers({ repo: process.cwd(), inbox: () => {} });
+  const { token } = W.pairUse(W.pairNew('Lap').code, { cpus: 8 });
+  const lap = W.auth(token);
+  W.heartbeat(lap, { info: { cpus: 8, policy: { onlyOnPower: true } } });
+  assert.throws(() => W.setSettings(lap.id, {}), /nothing/);
+  W.setSettings(lap.id, { onlyOnPower: false });
+  assert.deepEqual(W.heartbeat(lap, { info: { cpus: 8, policy: { onlyOnPower: true } } }).settings.policy, { onlyOnPower: false }, 'not applied yet → sent again');
+  assert.equal(W.heartbeat(lap, { info: { cpus: 8, policy: { onlyOnPower: false } } }).settings, null, 'applied → cleared');
+  assert.equal(W.snapshot().workers.find((w) => w.id === lap.id).wantSettings, null);
+});

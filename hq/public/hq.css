@@ -219,3 +219,4 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .w-cap { border-top: 1px solid var(--line, #2a2f3a); padding-top: 8px; display: grid; gap: 4px; }
 .w-spark { width: 100%; height: 36px; } .w-spark path { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .s-load, .k-load { stroke: #e0a83a; color: #e0a83a; } .s-mem, .k-mem { stroke: #6a8fd8; color: #6a8fd8; } .s-busy, .k-busy { stroke: #4cbf7a; color: #4cbf7a; }
+.w-set { display: flex; align-items: center; gap: 6px; } .w-set input { margin: 0; }
