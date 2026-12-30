@@ -217,6 +217,8 @@ test('probeVerdict: highest level that still adds throughput without slowdown, o
   const Lv = (k, s, o = {}) => ({ k, runMs: Array(k).fill(s * 1000), maxLoad: 0.4, minMem: 60, failed: 0, ...o });
   assert.equal(probeVerdict([Lv(1, 60), Lv(2, 62), Lv(3, 66), Lv(4, 110)]).recommended, 3, '4 at once: p50 1.8× → stop');
   assert.equal(probeVerdict([Lv(1, 60), Lv(2, 62), Lv(3, 64, { maxLoad: 1.9 })]).recommended, 2);
+  assert.equal(probeVerdict([Lv(1, 14), Lv(2, 22), Lv(3, 30, { testFailed: 3 })]).recommended, 2, 'tests that pass alone but fail 3 at once → stop at 2');
+  assert.equal(probeVerdict([Lv(1, 14, { testFailed: 1 }), Lv(2, 15, { testFailed: 1 })]).recommended, 2, 'already red alone → not a concurrency signal');
   assert.equal(probeVerdict([Lv(1, 60), Lv(2, 62, { failed: 1 })]).recommended, 1);
   assert.equal(probeVerdict([Lv(1, 60), Lv(2, 62), Lv(3, 80)]).levels.at(-1).stop, null, '3× at 1.33× still adds 16 % throughput');
   const flat = probeVerdict([Lv(1, 60), Lv(2, 115)]);
