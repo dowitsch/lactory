@@ -600,7 +600,7 @@ function snapshot() {
     readOnly: READ_ONLY,
   };
   // 🏗 architecture model (two layers) for the Floor's big picture — derived from the fields above, no extra I/O
-  out.architecture = layers({ ...out, lanes, runner: run, layerCfg: cfg.layers, product: out.product, ux: out.ux && { ...ux.snapshot(), run: out.ux.run, card: out.ux.card } });
+  out.architecture = layers({ ...out, lanes, runner: run, layerCfg: cfg.layers, janitorEvery: Number(janitorCfg().everyMinutes) || 0, product: out.product, ux: out.ux && { ...ux.snapshot(), run: out.ux.run, card: out.ux.card } });
   return out;
 }
 

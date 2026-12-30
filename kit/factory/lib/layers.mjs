@@ -28,7 +28,7 @@ export function layers(p) {
     id: 'loops', label: 'Continuous loops', icon: '🔁', mode: 'loop',
     purpose: 'Always on, never done: each loop measures, improves one thing, proves it and starts over. Watch them live.',
     units: [
-      { id: 'janitor', label: 'Janitor', kind: 'loop', cadence: 'every 60 min + on trouble', status: status(p.janitor), now: nowText(p.janitor),
+      { id: 'janitor', label: 'Janitor', kind: 'loop', cadence: p.janitorEvery > 0 ? `every ${p.janitorEvery} min + on trouble` : 'on trouble + Chief orders (the Chief runs the hourly analysis)', status: status(p.janitor), now: nowText(p.janitor),
         improves: 'the factory itself: agents, prompts, models, flows, console', lastRun: p.janitor?.lastRun || 0 },
       { id: 'ux', label: 'UX team', kind: 'loop', cadence: 'round after round, ships each round', status: p.ux ? (p.ux.run ? status(p.ux) : 'paused') : 'off', now: nowText(p.ux),
         improves: 'how the app and this console look and feel', release: p.ux?.card || null, releases: releases('UX') },

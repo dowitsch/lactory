@@ -60,6 +60,16 @@ if (s) {
   if (stuck) bad.push(`${stuck} "team seems stuck" alarm(s) in 30 min`);
   // 4. shipping
   if (s.shipping?.now && s.shipping.since && now - s.shipping.since > 40 * 60_000) bad.push(`ship of ${s.shipping.now} running ${min(now - s.shipping.since)} min`);
+  else if (s.shipping?.now && s.shipping.since && now - s.shipping.since > 20 * 60_000) warn.push(`FLOW: ship of ${s.shipping.now} running ${min(now - s.shipping.since)} min (> 20: the one ship queue is the bottleneck)`);
+  // 4b. FLOW — approved cards that don't ship (foli 2026-12-29: T-509 approved 22:59, held by the train behind an unstarted
+  // backlog car for 4 h; the hourly analysis saw only KPIs, the human found it). Approved = the human said go: > 30 min idle is a ⚠.
+  for (const t of open.filter((x) => x.status === 'approved' && x.id !== s.shipping?.now)) {
+    const age = now - Date.parse(t.updated || t.created);
+    if (age > 30 * 60_000) {
+      const why = (t.notes || []).slice(-3).map((n) => n.text || '').reverse().find((x) => /⏸|⏳|hold|wait/i.test(x)) || 'no hold note';
+      warn.push(`FLOW: ${t.id} approved ${min(age)} min ago and not shipped — ${why.slice(0, 120)}`);
+    }
+  }
 }
 
 // 5. drain / restart waiter / unloaded console code
@@ -124,6 +134,18 @@ if (project.prodUrl) {
   if (errs >= 5) bad.push(`PROD: ${errs} errors in the app/nginx log in the last 60 min — read: ${PX}docker logs ${PC} --since 60m | grep -E 'production.ERROR|[error]'`);
   else if (errs > 0) warn.push(`PROD: ${errs} error line(s) in the last 60 min (${PX}docker logs ${PC} --since 60m)`);
 }
+// 6b. host capacity (foli 2026-12-29: swap 4/4 GB, load 28→80, two overlapping phpstan runs — no alarm anywhere)
+try {
+  const mi = Object.fromEntries(fs.readFileSync('/proc/meminfo', 'utf8').split('\n').map((l) => l.split(/:\s+/)).filter((x) => x[1]).map(([k, v]) => [k, parseInt(v, 10)]));
+  const swapUsed = mi.SwapTotal ? 1 - mi.SwapFree / mi.SwapTotal : 0;
+  const memAvail = mi.MemTotal ? mi.MemAvailable / mi.MemTotal : 1;
+  if (swapUsed > 0.9 && memAvail < 0.1) bad.push(`HOST: swap ${Math.round(swapUsed * 100)}% used and only ${Math.round(memAvail * 100)}% RAM free → builds thrash; stop overlapping heavy jobs (make ci / phpstan / e2e) now`);
+  else if (swapUsed > 0.75) warn.push(`HOST: swap ${Math.round(swapUsed * 100)}% used (RAM free ${Math.round(memAvail * 100)}%)`);
+  const load = os.loadavg()[0], cpus = os.cpus().length;
+  if (load > 3 * cpus) warn.push(`HOST: load ${load.toFixed(0)} on ${cpus} CPUs (> 3×) — lanes slow each other down`);
+  const heavy = Number(sh(`pgrep -fc 'phpstan analyse|pest --parallel|playwright test'`) || 0);
+  if (heavy > 2) warn.push(`HOST: ${heavy} heavy test/analysis processes at once (phpstan/pest/playwright) — serialize them`);
+} catch { /* no /proc */ }
 if (!sh(`getent hosts api.anthropic.com`)) bad.push('host cannot resolve api.anthropic.com (DNS down → every agent fails)');
 
 // 7. foreman context size (latest main-session call)
