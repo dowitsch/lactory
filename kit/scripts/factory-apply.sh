@@ -75,7 +75,9 @@ done
 # 3) Console code changed → restart once everybody is idle (never mid-work)
 if echo "$FILES" | grep -qE '^factory/((server|runner|lib)/|design\.json$)'; then
   if ! pgrep -f '^bash .*restart-when-idle\.sh' >/dev/null; then  # anchored: a bare pattern matched shells whose text mentions the script
-    setsid nohup bash "$RUNTIME_TREE/scripts/restart-when-idle.sh" "Console restarted by the janitor to load factory changes. Continue where you were." >"$RELOAD_LOG" 2>&1 < /dev/null &
+    MSG="Console restarted by the janitor to load factory changes. Continue where you were."
+    [[ "$(git log -1 --format=%s "$PINNED")" =~ ^design: ]] && MSG="" # a design save: every idle restart message would cost the human a Builder turn (busy lanes resume by themselves)
+    setsid nohup bash "$RUNTIME_TREE/scripts/restart-when-idle.sh" "$MSG" >"$RELOAD_LOG" 2>&1 < /dev/null &
   fi
   RESTART=" · console restarts when everyone is idle"
 fi
