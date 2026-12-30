@@ -67,7 +67,7 @@
   .dz__tools { flex-wrap: nowrap; overflow-x: auto; } .dz__tools .btn { min-height: var(--touch); flex: none; } .dz__tools .dz__gap { display: none; }
   .dz__side { display: none; } .dz__side.is-open { display: flex; position: fixed; inset: 0; z-index: 26; border: 0; padding: var(--sat) var(--sar) var(--sab) var(--sal); }
   .dz__side .icon-btn { min-width: var(--touch); min-height: var(--touch); } .dz__body input:not([type="checkbox"]), .dz__body select, .dz__body textarea { font-size: 16px; min-height: var(--touch); }
-  .dz-plug { opacity: 1; } .dz-chip { padding: 6px 9px; }
+  .dz-plug { opacity: 1; } .dz-chip { min-height: 44px; padding: 6px 12px; font-size: 15px; } .dz-plug::after { content: ""; position: absolute; inset: -14px; }
 }
 
 .dz__news--move { background: rgba(245, 181, 68, .12); }

@@ -15,11 +15,12 @@ const tree = path.resolve(here, '../..');
 export function parseEnv(text) {
   const out = {};
   for (const line of String(text).split('\n')) {
-    const m = line.match(/^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
+    const m = line.match(/^\s*([A-Z][A-Z0-9_]*)\s*=(.*)$/);
     if (!m) continue;
-    let v = m[2];
-    if (/^(["']).*\1$/.test(v)) v = v.slice(1, -1);
-    else v = v.replace(/\s+#.*$/, '');
+    // like bash: # starts a comment only after whitespace — also when the value is empty ("PROD_SSH=   # user@host" must be '',
+    // else production counts as remote: smoke probe runs ssh without a host, local PROD_DIR drops out of the hard limits)
+    const q = m[2].match(/^\s*(["'])(.*?)\1\s*(?:#.*)?$/);
+    let v = q ? q[2] : m[2].replace(/\s+#.*$/, '').trim();
     out[m[1]] = v.replace(/^~(?=\/|$)/, os.homedir()).replace(/\$HOME|\$\{HOME\}/g, os.homedir());
   }
   return out;
