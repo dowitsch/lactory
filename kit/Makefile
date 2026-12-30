@@ -169,7 +169,8 @@ types: ## Static analysis: PHPStan + vue-tsc
 	@# result cache in the tree's storage (gitignored): lane EXEC is a docker run --rm, whose /tmp/phpstan dies with it → every
 	@# lane run was a cold full analysis (foli 2026-12-30: types step 15–30 min). TMPDIR moves PHPStan's default tmpDir.
 	$(EXEC) env TMPDIR=/var/www/html/storage/framework/cache nice -n 15 vendor/bin/phpstan analyse --memory-limit=1G --no-progress
-	$(EXEC) nice -n 15 npm run types:check
+	@# vue-tsc incremental, buildinfo in the same gitignored storage cache (foli 2026-12-30: cold 175 s → warm 66 s)
+	$(EXEC) nice -n 15 npx vue-tsc --noEmit --incremental --tsBuildInfoFile storage/framework/cache/vue-tsc.tsbuildinfo
 
 ci: ## Full gate: lint + types + tests + build. Agents must pass this. Quiet: 1 line per step; full log only on failure (CI_VERBOSE=1 for everything).
 	@if [ -n "$(CI_VERBOSE)" ]; then $(MAKE) --no-print-directory $(CI_STEPS) && $(FACTORY) event ci-pass || ($(FACTORY) event ci-fail; exit 1); exit $$?; fi; \
