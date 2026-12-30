@@ -38,7 +38,7 @@ for _ in $(seq 1 1440); do
   if [ "$chat" = free ] && [ "${NO_DRAIN:-0}" != 1 ] && { [ $el -lt 1200 ] || [ $el -ge 2700 ]; }; then touch "$DRAIN"; else rm -f "$DRAIN"; fi
   # After 2 h waiting the 🎨 UX loop's foreground turn no longer blocks (autonomous at night; its background agents still do).
   if [ $el -ge 7200 ]; then UXB='[$s.product]'; else UXB='[$s.product, $s.ux]'; fi
-  st=$(curl -s -m 5 http://127.0.0.1:$CONSOLE_PORT/api/state | jq -r '. as $s | [.runner, .product, .janitor, .quick, .laneB, .bob, .ux] | map(select(. != null)) | if all(((.pending // [])|length) == 0 and ((.background // [])|length) == 0) and ($s.shipping.now == null) and ('"$UXB"' | map(select(. != null) | .status) | all(. != "busy")) then "idle" else "busy" end' 2>/dev/null)
+  st=$(curl -s -m 5 http://127.0.0.1:$CONSOLE_PORT/api/state | jq -r '. as $s | [.runner, .product, .janitor, .quick, .laneB, .bob, .ux, ((.teams // {})[])] | map(select(. != null)) | if all(((.pending // [])|length) == 0 and ((.background // [])|length) == 0) and ($s.shipping.now == null) and ('"$UXB"' | map(select(. != null) | .status) | all(. != "busy")) then "idle" else "busy" end' 2>/dev/null)
   # Live human chats (product, 🎨 UX vision) never get cut mid-reply: their foreground turn counts as busy (2026-12-22).
   # sessions resume after a restart (only background subagents and half-done git ops would be lost) → safe = no subagents, no open question, nothing shipping, no git op running
   # "^git …": match real git processes only (a bare pattern also matched claude sessions whose prompt text mentions "git commit")

@@ -172,7 +172,7 @@
   "bob": {
     "enabled": false,
     "model": "sonnet",
-    "note": "First-level user support lane: read-only, woken only by tickets your app posts to /api/bob/* (bearer token in PROJECT_HOME/secrets/bob-token). Off until your app has a client (agent-factory docs/bob.md)."
+    "note": "First-level user support lane: read-only, woken only by tickets your app posts to /api/bob/* (bearer token in PROJECT_HOME/secrets/bob-token). Off until your app has a client (lactory docs/bob.md)."
   },
   "dependencies": {
     "composerMonthly": 50000,
@@ -180,7 +180,7 @@
     "note": "factory dep: packages above these download counts (and not abandoned/deprecated) are auto-approved"
   },
   "layers": {
-    "note": "CONTINUOUS LOOPS (janitor, UX, perf) vs BOARD WORK (Kanban cards built by lanes). Never mixed in UI or KPIs. Model: factory/lib/layers.mjs -> /api/state.architecture.",
+    "note": "CONTINUOUS LOOPS (janitor, UX, perf) vs BOARD WORK (Kanban cards built by lanes). Never mixed in UI or KPIs.",
     "perf": {
       "enabled": false,
       "budgetPerDay": 30,

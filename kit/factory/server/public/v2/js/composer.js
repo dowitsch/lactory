@@ -133,7 +133,7 @@ export async function uploadFiles(files, ctx) {
   const t = $('input');
   const list = [...(files || [])];
   if (!list.length || t.disabled) return;
-  if (uploading) { ctx.toast('📎 still uploading — try again in a moment'); return; }
+  if (uploading) { ctx.toast('Still uploading — try again in a moment'); return; }
   uploading = true;
   setAttachDisabled(t.disabled);
   const paths = [];
@@ -142,9 +142,9 @@ export async function uploadFiles(files, ctx) {
     try {
       const res = await fetch('/api/upload', { method: 'POST', headers: { 'x-factory-ui': '1', 'x-filename': encodeURIComponent(name), 'content-type': 'application/octet-stream' }, body: f });
       const j = await res.json().catch(() => ({}));
-      if (!res.ok) { ctx.toast(`📎 ${name}: ${j.error || `error ${res.status}`}`); continue; }
+      if (!res.ok) { ctx.toast(`${name}: ${j.error || `error ${res.status}`}`); continue; }
       paths.push(j.path);
-    } catch { ctx.toast('📎 upload failed — is the console reachable?'); }
+    } catch { ctx.toast('Upload failed — is the console reachable?'); }
   }
   uploading = false;
   setAttachDisabled(t.disabled);
@@ -153,7 +153,7 @@ export async function uploadFiles(files, ctx) {
   autosize();
   t.focus();
   t.setSelectionRange(t.value.length, t.value.length);
-  ctx.toast(`📎 ${paths.length} file${paths.length > 1 ? 's' : ''} in the context space — add a line and send`);
+  ctx.toast(`${paths.length} file${paths.length > 1 ? 's' : ''} in the context space — add a line and send`);
 }
 
 function initAttach(ctx) {
@@ -184,8 +184,8 @@ function initMic(ctx) {
     if (!v || recording || mic.disabled) return;
     recording = true;
     v.listen(ctx.lane)
-      .then((text) => { if (text) insertTranscript(text); else ctx.toast('🎤 Nothing heard'); })
-      .catch((err) => ctx.toast(`🎤 ${err?.message || 'Microphone not available'}`))
+      .then((text) => { if (text) insertTranscript(text); else ctx.toast('Nothing heard'); })
+      .catch((err) => ctx.toast(`${err?.message || 'Microphone not available'}`))
       .finally(() => { recording = false; });
   };
   const stop = () => { if (recording) ctx.voice?.stop(); };

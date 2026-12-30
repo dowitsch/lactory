@@ -6,6 +6,7 @@ import { esc } from '../../js/model.js';
 import { settingsModel, FULL_SEND_CONFIRM, NO_NOTIFICATIONS } from './logic.js';
 import { voiceInfo, toggleVoice, toggleLaneMute } from './voice.js';
 import { icon } from './icons.js';
+import { setAdvanced } from './simple.js';
 
 const $ = (id) => document.getElementById(id);
 const hasNotify = () => typeof Notification !== 'undefined';
@@ -26,7 +27,7 @@ export function renderSettings(ctx) {
   const s = ctx.S;
   if (!s) return;
   const m = settingsModel(s, { notif: permission(), voice: voiceInfo(ctx) });
-  const next = JSON.stringify(m);
+  const next = JSON.stringify([m, ctx.simple]);
   if (next === sig) return;
   sig = next;
   $('settingsStatus').textContent = `Full send ${m.fullSend.on ? 'on' : 'off'} · notifications ${m.notify.on ? 'on' : 'off'}${m.voice ? ` · voice ${m.voice.on ? 'on' : 'off'}` : ''}`;
@@ -38,15 +39,16 @@ export function renderSettings(ctx) {
     ${m.voice ? `${row('voice', 'Voice replies', m.voice.note, sw('voice', m.voice.on))}${voiceLanes(m.voice.lanes)}` : ''}
     ${row('auto', 'Auto pick-up', m.auto)}
     ${row('usage', 'Usage this session', m.usage)}
-    ${row('about', 'About', 'Agent Factory console')}
+    ${row('advanced', 'Advanced view', 'Shows every lane, Pulse, the Janitor and commands.', sw('advanced', !ctx.simple))}
+    ${row('about', 'About', 'Lactory console')}
   </ul>`;
   if (focused) body.querySelector(`[data-setting="${focused}"]`)?.focus();
 }
 
 export async function toggleFullSend(ctx) {
   const on = !ctx.S?.fullSend?.on;
-  if (on && !window.confirm(`🚀 FULL SEND\n\n${FULL_SEND_CONFIRM}`)) return;
-  if (await ctx.post('/api/fullsend', { on })) ctx.toast(on ? '🚀 FULL SEND — everything ships' : '✋ Full send off — you review again');
+  if (on && !window.confirm(`Full send\n\n${FULL_SEND_CONFIRM}`)) return;
+  if (await ctx.post('/api/fullsend', { on })) ctx.toast(on ? 'Full send is on: everything ships' : 'Full send is off: you review again');
 }
 
 async function toggleNotify(ctx) {
@@ -63,6 +65,7 @@ export function initSettings(ctx) {
     if (!b || b.disabled) return;
     if (b.dataset.setting === 'fs') toggleFullSend(ctx);
     else if (b.dataset.setting === 'notify') toggleNotify(ctx);
+    else if (b.dataset.setting === 'advanced') { setAdvanced(ctx.simple); ctx.render(); }
     else if (b.dataset.setting === 'voice') toggleVoice(ctx);
     else if (b.dataset.setting.startsWith('mute:')) toggleLaneMute(b.dataset.setting.slice(5), ctx);
   });

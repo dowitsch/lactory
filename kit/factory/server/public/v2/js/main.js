@@ -1,6 +1,6 @@
 // Factory console v2 — app shell (R2: shell + conversation + inline needs · R3: board + context panel). No framework, no build.
 // State in via SSE (/api/stream), mutations out via the /api POSTs. Served at / (→ /v2/); shared modules live in ../../js.
-import { visibleLanes, lastReplyTs, needTitle, needItems, laneOf } from '../../js/model.js';
+import { visibleLanes, lastReplyTs, needTitle, needItems, laneOf, syncTeams } from '../../js/model.js';
 import { notifyOnce, setBooted } from '../../js/ui/notify.js'; // shared 'factory-seen' key: v1 and v2 never ping twice
 import { parseHash, writeHashFor, defaultLane, inboxItems, laneNeeds, isLane, withAnswered, LANE_NAME, VIEWS } from './logic.js';
 import { post as rawPost, connectState } from './api.js';
@@ -17,11 +17,12 @@ import { initArchPanel } from './archpanel.js';
 import { initPulse, renderPulse } from './pulse.js';
 import { initJanitor, renderJanitor } from './janitor.js';
 import { initSettings, renderSettings } from './settings.js';
-import { initFloor, renderFloor, syncFloor } from './floor.js';
+import { initDesigner, renderDesigner } from './designer.js';
 import { linkifyIds } from './links.js';
 import { initPalette, togglePalette, refreshPalette } from './palette.js';
 import { initVoice, voiceOnState } from './voice.js';
 import { initViewport } from './viewport.js';
+import { initSimple, renderSimple, simpleOn } from './simple.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -62,6 +63,7 @@ const ctx = {
   openPulse: (key, trigger) => panelPush(ctx, { kind: 'pulse', id: key }, trigger),
   onPanel: () => { writeHash(); markSelected(openCardId(), { scroll: true }); },
 };
+const wantLane = ctx.lane; // may be an own team: known once the first state arrived
 if (!isLane(ctx.lane)) ctx.lane = 'foreman';
 if (initial?.fix) history.replaceState(null, '', writeHashFor({ view: 'lane', lane: ctx.lane, card: initial.card || null, run: initial.run || null })); // unknown #lane=<x>
 /** The card shown in the panel (deepest card entry, so a drill-down from it keeps the board highlight). */
@@ -136,8 +138,7 @@ function safe(fn, ...args) {
   try { return fn(...args); } catch (e) { console.error(`v2 render ${fn.name} failed`, e); return undefined; }
 }
 const seenNeeds = new Set();
-// v1 TURN_TITLE (js/app.js) — same wording, so a ping reads the same in both consoles
-const TURN_TITLE = { foreman: 'Foreman reported back', 'foreman-b': 'Foreman B reported back', product: 'Product replied', quick: 'Quick dev replied', ux: '🎨 UX lead reported', bob: 'Bob replied', janitor: '🧹 Janitor replied' };
+const TURN_TITLE = { foreman: 'Builder replied', 'foreman-b': 'Second builder replied', product: 'Product replied', quick: 'Quick dev replied', ux: 'UX replied', bob: 'Bob replied', janitor: 'Janitor replied' };
 /** Browser notifications + beep with v1's keys (need:, review:, turn:, sig:, jrep:). Before setBooted() keys are only marked seen. */
 function notifyAll(s) {
   for (const i of needItems(s)) notifyOnce(`need:${i.id}`, `${s.project?.title || 'Factory'} needs you`, needTitle(i));
@@ -145,7 +146,7 @@ function notifyAll(s) {
   for (const e of s.timeline || []) {
     if (e.type === 'turn') notifyOnce(`turn:${e.ts}`, TURN_TITLE[laneOf(e)] || 'Reply', e.text);
     else if (e.type === 'signal' && (e.signal === 'deploy-ok' || e.signal === 'deploy-fail')) {
-      notifyOnce(`sig:${e.ts}`, 'Deploy', e.signal === 'deploy-ok' ? `🚀 deployed ${e.detail} → production` : `💥 deploy failed: ${e.detail}`);
+      notifyOnce(`sig:${e.ts}`, 'Deploy', e.signal === 'deploy-ok' ? `Live now: ${e.detail}` : `Publishing failed: ${e.detail}`);
     }
   }
   const rep = s.janitor?.report;
@@ -169,15 +170,18 @@ function markRead() {
 function render(next) {
   if (next) { ctx.raw = next; safe(voiceOnState, next); }
   if (ctx.raw) {
+    syncTeams(ctx.raw);
     pruneAnswers(inboxItems(ctx.raw));
     ctx.S = withAnswered(ctx.raw, answeredKeys()); // header / rail / sheet update right after an answer, not on the next poll
   }
   const s = ctx.S;
   renderBanners(ctx);
   if (!s) return;
+  ctx.simple = simpleOn(s);
   if (!ctx.booted) {
+    if (wantLane !== ctx.lane && isLane(wantLane)) ctx.lane = wantLane;
     document.body.classList.remove('is-loading');
-    if (!ctx.laneFromHash) ctx.lane = defaultLane(s, { stored: ctx.lane });
+    if (!ctx.laneFromHash) ctx.lane = defaultLane(s, { stored: simpleOn(s) && visibleLanes(s).includes('product') ? 'product' : ctx.lane });
     writeHash();
   }
   if (ctx.view === 'lane' && !visibleLanes(s).includes(ctx.lane) && !ctx.laneFromHash) ctx.lane = 'foreman';
@@ -188,8 +192,9 @@ function render(next) {
   $('pulseView').hidden = ctx.view !== 'pulse';
   $('janitorView').hidden = ctx.view !== 'janitor';
   $('settingsView').hidden = ctx.view !== 'settings';
-  $('floorView').hidden = ctx.view !== 'floor';
-  safe(syncFloor, ctx); // pauses the scene when hidden, resizes it on show
+  $('designerView').hidden = ctx.view !== 'designer' && ctx.view !== 'factory';
+  safe(renderSimple, ctx);
+  $('laneView').dataset.lane = ctx.lane;
   safe(renderRail, ctx);
   safe(renderTopbar, ctx);
   safe(renderSignals, ctx);
@@ -212,8 +217,8 @@ function render(next) {
     safe(renderJanitor, ctx);
   } else if (ctx.view === 'settings') {
     safe(renderSettings, ctx);
-  } else if (ctx.view === 'floor') {
-    safe(renderFloor, ctx);
+  } else if (ctx.view === 'designer' || ctx.view === 'factory') {
+    safe(renderDesigner, ctx);
   } else {
     safe(renderBoard, ctx);
   }
@@ -242,7 +247,8 @@ initArchPanel(ctx);
 initPulse(ctx);
 initJanitor(ctx);
 initSettings(ctx);
-initFloor(ctx);
+initSimple(ctx);
+initDesigner(ctx);
 initPalette(ctx);
 // ⌘K / Ctrl+K toggles the palette (never on top of another open sheet)
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent); // Ctrl+K = kill-line in macOS text fields

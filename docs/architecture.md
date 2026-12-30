@@ -4,7 +4,7 @@
 
 | Layer | Process | Owns |
 |---|---|---|
-| **HQ** (`hq/server.mjs`, :4300) | container `af-hq` (`compose.yaml`, started by `./af up`) | the registry in `~/.agent-factory/projects.json`, the factory switcher, the proxy from `/p/<slug>/` to each console, the Chief Janitor session |
+| **HQ** (`hq/server.mjs`, :4300) | container `af-hq` (`compose.yaml`, started by `./lactory up`) | the registry in `~/.lactory/projects.json`, the factory switcher, the proxy from `/p/<slug>/` to each console, the Chief Janitor session |
 | **Chief Janitor** (`hq/chief.mjs`) | a headless `claude -p` session resumed across runs | the kit (`kit/`) and the health of every factory |
 | **Factory console** (`kit/factory/server/server.mjs`, :430n) | container `af-<slug>` (`lib/runtime.mjs`) | one project's board, lanes, hooks and ship |
 | **Lanes** (`kit/factory/server/runner.mjs`) | one headless `claude -p` per lane, inside the factory's container | Foreman (builds cards), Product (your chat), Quick (small fixes), Janitor (hourly), UX loop, Bob |
@@ -20,7 +20,7 @@ No path, port or domain is hard-coded anywhere else.
 
 ## Containers
 
-One image (`Dockerfile`, tag `agent-factory:latest`) runs both the HQ and every factory console. `./af up` builds it with
+One image (`Dockerfile`, tag `lactory:latest`) runs both the HQ and every factory console. `./lactory up` builds it with
 your uid, gid and home path baked in, then starts `af-hq`. The HQ creates one container `af-<slug>` per factory.
 
 - **Host network.** Consoles, dev apps and previews listen on `127.0.0.1:<port>`, as they would on a bare host, and reach each other there.

@@ -13,7 +13,7 @@ import { project, prompt } from '../lib/project.mjs';
  *   name 'foreman' (the team lead, state/runner.json) and 'product' (backlog chat, state/runner-product.json).
  * Events carry `lane` so the console shows each conversation separately.
  */
-export function createRunner({ port, onChange, name = 'foreman', appendSystemPrompt = '', extraArgs = [], cwd = ROOT, prepare = null, env = {} }) {
+export function createRunner({ port, onChange, name = 'foreman', appendSystemPrompt = '', extraArgs = [], cwd = ROOT, prepare = null, env = {}, mcpServers = null }) {
   const FILE = path.join(STATE, name === 'foreman' ? 'runner.json' : `runner-${name}.json`);
   const TOKEN = crypto.randomBytes(24).toString('hex');
   const appendEvent = (e) => appendEventRaw({ lane: name, ...e, agent: e.agent === 'foreman' ? name : e.agent });
@@ -133,6 +133,12 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
         },
       },
     };
+    const extra = mcpServers?.() || {}; let mcpArg = JSON.stringify(mcp);
+    if (Object.keys(extra).length) {
+      mcpArg = path.join(project.dirs.secrets, `.mcp-${name}.json`);
+      fs.mkdirSync(project.dirs.secrets, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(mcpArg, JSON.stringify({ mcpServers: { ...extra, ...mcp.mcpServers } }), { mode: 0o600 });
+    }
     const args = [
       '-p', '--verbose',
       '--input-format', 'stream-json',
@@ -140,7 +146,7 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
       '--include-partial-messages',
       '--permission-mode', cfg.permissionMode || 'default',
       '--permission-prompt-tool', 'mcp__factory__approve',
-      '--mcp-config', JSON.stringify(mcp),
+      '--mcp-config', mcpArg,
       ...extraArgs,
     ];
     const sysPrompt = typeof appendSystemPrompt === 'function' ? appendSystemPrompt() : appendSystemPrompt; // fn = re-read per session (foreman.md edits apply to the next card)

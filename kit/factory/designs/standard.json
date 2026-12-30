@@ -1,0 +1,518 @@
+{
+ "version": 1,
+ "name": "Standard",
+ "description": "The full factory: idea, spec, build, test, review, preview.",
+ "teams": [
+  {
+   "id": "product",
+   "name": "Product",
+   "job": "",
+   "members": [
+    {
+     "agent": "requirements-engineer",
+     "step": "Spec"
+    },
+    {
+     "agent": "release-manager",
+     "step": "Plan"
+    },
+    {
+     "agent": "product-owner"
+    }
+   ],
+   "steps": [
+    "Spec",
+    "Plan"
+   ],
+   "triggers": []
+  },
+  {
+   "id": "foreman",
+   "name": "Builder",
+   "job": "",
+   "members": [
+    {
+     "agent": "product-owner",
+     "step": "Spec"
+    },
+    {
+     "agent": "architect",
+     "step": "Plan"
+    },
+    {
+     "agent": "laravel-engineer",
+     "step": "Build"
+    },
+    {
+     "agent": "laravel-engineer-junior",
+     "step": "Build"
+    },
+    {
+     "agent": "vue-engineer",
+     "step": "Build"
+    },
+    {
+     "agent": "vue-engineer-junior",
+     "step": "Build"
+    },
+    {
+     "agent": "ui-designer",
+     "step": "Build"
+    },
+    {
+     "agent": "test-engineer",
+     "step": "Test"
+    },
+    {
+     "agent": "browser-qa",
+     "step": "Test"
+    },
+    {
+     "agent": "code-reviewer",
+     "step": "Review"
+    },
+    {
+     "agent": "security-auditor",
+     "step": "Review"
+    },
+    {
+     "agent": "quality-auditor",
+     "step": "Review"
+    },
+    {
+     "agent": "devops-engineer"
+    },
+    {
+     "agent": "retro-coach"
+    },
+    {
+     "agent": "ux-critic"
+    },
+    {
+     "agent": "release-manager"
+    }
+   ],
+   "steps": [
+    "Spec",
+    "Plan",
+    "Build",
+    "Test",
+    "Review"
+   ],
+   "triggers": []
+  },
+  {
+   "id": "foreman-b",
+   "name": "Second builder",
+   "job": "",
+   "members": [
+    {
+     "agent": "product-owner",
+     "step": "Spec"
+    },
+    {
+     "agent": "architect",
+     "step": "Plan"
+    },
+    {
+     "agent": "laravel-engineer",
+     "step": "Build"
+    },
+    {
+     "agent": "laravel-engineer-junior",
+     "step": "Build"
+    },
+    {
+     "agent": "vue-engineer",
+     "step": "Build"
+    },
+    {
+     "agent": "vue-engineer-junior",
+     "step": "Build"
+    },
+    {
+     "agent": "ui-designer",
+     "step": "Build"
+    },
+    {
+     "agent": "test-engineer",
+     "step": "Test"
+    },
+    {
+     "agent": "browser-qa",
+     "step": "Test"
+    },
+    {
+     "agent": "code-reviewer",
+     "step": "Review"
+    },
+    {
+     "agent": "security-auditor",
+     "step": "Review"
+    },
+    {
+     "agent": "quality-auditor",
+     "step": "Review"
+    },
+    {
+     "agent": "devops-engineer"
+    },
+    {
+     "agent": "retro-coach"
+    },
+    {
+     "agent": "ux-critic"
+    },
+    {
+     "agent": "release-manager"
+    }
+   ],
+   "steps": [
+    "Spec",
+    "Plan",
+    "Build",
+    "Test",
+    "Review"
+   ],
+   "triggers": []
+  },
+  {
+   "id": "quick",
+   "name": "Quick dev",
+   "job": "",
+   "members": [],
+   "triggers": []
+  },
+  {
+   "id": "ux",
+   "name": "UX",
+   "job": "",
+   "members": [
+    {
+     "agent": "ui-designer"
+    },
+    {
+     "agent": "ux-critic"
+    },
+    {
+     "agent": "ux-qa"
+    },
+    {
+     "agent": "vue-engineer"
+    },
+    {
+     "agent": "vue-engineer-junior"
+    },
+    {
+     "agent": "laravel-engineer"
+    },
+    {
+     "agent": "laravel-engineer-junior"
+    },
+    {
+     "agent": "code-reviewer"
+    },
+    {
+     "agent": "security-auditor"
+    },
+    {
+     "agent": "quality-auditor"
+    },
+    {
+     "agent": "test-engineer"
+    },
+    {
+     "agent": "browser-qa"
+    },
+    {
+     "agent": "architect"
+    }
+   ],
+   "triggers": []
+  },
+  {
+   "id": "janitor",
+   "name": "Janitor",
+   "job": "",
+   "members": [
+    {
+     "agent": "product-owner"
+    },
+    {
+     "agent": "architect"
+    },
+    {
+     "agent": "laravel-engineer"
+    },
+    {
+     "agent": "laravel-engineer-junior"
+    },
+    {
+     "agent": "vue-engineer"
+    },
+    {
+     "agent": "vue-engineer-junior"
+    },
+    {
+     "agent": "ui-designer"
+    },
+    {
+     "agent": "test-engineer"
+    },
+    {
+     "agent": "browser-qa"
+    },
+    {
+     "agent": "code-reviewer"
+    },
+    {
+     "agent": "security-auditor"
+    },
+    {
+     "agent": "quality-auditor"
+    },
+    {
+     "agent": "devops-engineer"
+    },
+    {
+     "agent": "retro-coach"
+    },
+    {
+     "agent": "ux-critic"
+    },
+    {
+     "agent": "release-manager"
+    },
+    {
+     "agent": "requirements-engineer"
+    },
+    {
+     "agent": "ux-qa"
+    }
+   ],
+   "triggers": []
+  },
+  {
+   "id": "bob",
+   "name": "Support (Bob)",
+   "job": "",
+   "members": [],
+   "triggers": []
+  }
+ ],
+ "files": [
+  {
+   "id": "vision",
+   "path": "factory/vision.md",
+   "about": "what the app is for and how it should feel",
+   "write": [
+    "product",
+    "foreman",
+    "janitor",
+    "product-owner"
+   ],
+   "read": "*"
+  },
+  {
+   "id": "learnings",
+   "path": "factory/learnings.md",
+   "about": "rules the factory learned",
+   "write": "*",
+   "read": "*"
+  },
+  {
+   "id": "janitor-notes",
+   "path": "factory/state/janitor-notes.md",
+   "about": "the Janitor's memory",
+   "write": [
+    "janitor"
+   ],
+   "read": "*"
+  }
+ ],
+ "links": [
+  {
+   "from": "product",
+   "to": "foreman",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "foreman",
+   "to": "janitor",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "foreman",
+   "to": "product",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "foreman-b",
+   "to": "janitor",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "quick",
+   "to": "janitor",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "ux",
+   "to": "janitor",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "ux",
+   "to": "foreman",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "janitor",
+   "to": "foreman",
+   "rights": [
+    "talk",
+    "work",
+    "return"
+   ]
+  },
+  {
+   "from": "janitor",
+   "to": "foreman-b",
+   "rights": [
+    "talk",
+    "work",
+    "return"
+   ]
+  },
+  {
+   "from": "janitor",
+   "to": "product",
+   "rights": [
+    "talk"
+   ]
+  },
+  {
+   "from": "janitor",
+   "to": "ux",
+   "rights": [
+    "talk",
+    "work"
+   ]
+  },
+  {
+   "from": "janitor",
+   "to": "quick",
+   "rights": [
+    "talk",
+    "work"
+   ]
+  },
+  {
+   "from": "bob",
+   "to": "foreman",
+   "rights": [
+    "work"
+   ]
+  },
+  {
+   "from": "bob",
+   "to": "janitor",
+   "rights": [
+    "talk"
+   ]
+  }
+ ],
+ "board": {
+  "add": [
+   "product",
+   "foreman",
+   "foreman-b",
+   "quick",
+   "ux",
+   "bob"
+  ],
+  "take": [
+   "foreman",
+   "foreman-b",
+   "ux"
+  ],
+  "return": [
+   "foreman",
+   "foreman-b"
+  ],
+  "approve": [
+   "quick"
+  ]
+ },
+ "checks": {
+  "tests": true,
+  "briefs": true,
+  "format": true,
+  "custom": []
+ },
+ "mcp": {},
+ "layout": {
+  "you": [
+   40,
+   40
+  ],
+  "quick": [
+   40,
+   240
+  ],
+  "bob": [
+   40,
+   440
+  ],
+  "product": [
+   320,
+   40
+  ],
+  "vision": [
+   320,
+   400
+  ],
+  "learnings": [
+   320,
+   620
+  ],
+  "board": [
+   600,
+   40
+  ],
+  "janitor": [
+   600,
+   280
+  ],
+  "janitor-notes": [
+   600,
+   620
+  ],
+  "foreman": [
+   880,
+   40
+  ],
+  "foreman-b": [
+   1160,
+   40
+  ],
+  "ux": [
+   1160,
+   240
+  ]
+ }
+}

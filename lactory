@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# 🏭 lactory — the one command on your host. Needs only Docker.
+#
+#   ./lactory up              build the image, start the HQ (+ every factory that was running), print the URL
+#   ./lactory login           log Claude Code in once (stored in ~/.claude, shared by every container)
+#   ./lactory token           better for 24/7: a 1-year token (claude setup-token) instead of the browser login
+#   ./lactory new "My App" --pitch "…"   create a factory (same as ＋ New factory in the HQ)
+#   ./lactory list | status | start | stop | restart | logs | tell | sync | chief …   → the CLI inside the HQ
+#   ./lactory down            stop the HQ (factories keep running; `./lactory stop-all` stops them too)
+#   ./lactory shell           a shell inside the HQ container
+#   ./lactory install         put `lactory` on your PATH (~/.local/bin/lactory → this script)
+#   ./lactory migrate <slug> <unit> [--when-idle <tree>]   move a systemd-run console into its container (auto-rollback)
+#   ./lactory worker          on ANOTHER machine (Mac/Linux): lend its CPU to an HQ → page on http://127.0.0.1:4400
+set -euo pipefail
+SELF=$(readlink -f "${BASH_SOURCE[0]}")
+REPO=$(dirname "$SELF")
+cd "$REPO"
+# Inside a lactory container `lactory` is the node CLI (never re-enter docker from here).
+if [ -n "${AF_CONTAINER:-}" ]; then exec node "$REPO/bin/lactory" "$@"; fi
+# 🤝 Worker mode — lend THIS machine's CPU to an HQ elsewhere (macOS or Linux; needs Node 22+, git, Docker). Runs on the host,
+# not in a container. Exit code 75 = it updated itself from the HQ → start again.
+if [ "${1:-}" = worker ]; then
+  shift
+  command -v node >/dev/null || { echo "✖ Node.js 22+ is needed for the worker (macOS: brew install node)" >&2; exit 1; }
+  [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ] || { echo "✖ Node.js 22+ is needed (you have $(node --version))" >&2; exit 1; }
+  command -v git >/dev/null || { echo "✖ git is needed" >&2; exit 1; }
+  command -v docker >/dev/null || echo "⚠ Docker CLI not found — install Docker Desktop or OrbStack; the worker waits for it" >&2
+  keep=(); a=("$@"); i=0
+  while [ $i -lt ${#a[@]} ]; do case "${a[$i]}" in --port) keep+=(--port "${a[$((i+1))]:-}"); i=$((i+2));; --no-ui) keep+=(--no-ui); i=$((i+1));; *) i=$((i+1));; esac; done
+  while :; do
+    rc=0; node "$REPO/worker/worker.mjs" "$@" || rc=$?
+    [ "$rc" = 75 ] || exit "$rc"
+    set -- ${keep[@]+"${keep[@]}"} # never pair twice after an update; keep --port / --no-ui
+    echo "↻ restarting the worker on the updated code…"
+  done
+fi
+
+die() { echo "✖ $*" >&2; exit 1; }
+command -v docker >/dev/null || die "Docker is not installed — https://docs.docker.com/engine/install/"
+docker info >/dev/null 2>&1 || die "cannot talk to Docker — is it running, and is your user in the 'docker' group? (sudo usermod -aG docker \$USER, then log in again)"
+docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing — install the docker-compose-plugin"
+
+# Values compose.yaml needs — all derived from your host, nothing to configure.
+. "$REPO/lib/host-env.sh"
+SOCK=/var/run/docker.sock
+# Installed by install.sh: everything (login, state, factories) lives in the folder around this repo, not in your home.
+if [ -f "$REPO/../.af-local" ]; then AF_USER_HOME=${AF_USER_HOME:-$(dirname "$REPO")}; AF_LOCAL=1; fi
+AF_USER_HOME=$(af_home_dir)
+export AF_UID=$(id -u) AF_GID=$(id -g) AF_USER=$(id -un) AF_USER_HOME
+export AF_REPO=$REPO
+export AF_HOME=${AF_HOME:-$(af_state_dir "$AF_USER_HOME")}
+export AF_FACTORIES=${AF_FACTORIES:-$AF_USER_HOME/factories}
+export AF_HQ_PORT=${AF_HQ_PORT:-4300}
+export AF_HQ_BIND=${AF_HQ_BIND:-127.0.0.1}
+export AF_IMAGE=${AF_IMAGE:-lactory:latest}
+# macOS: Docker's host network is not the Mac's, so HQ + consoles share the network of a small container (lib/net-forward.mjs)
+if [ "$(uname -s)" = Darwin ]; then AF_NETWORK=${AF_NETWORK:-container:af-net}; AF_LOCAL=${AF_LOCAL:-1}; fi
+export AF_NETWORK=${AF_NETWORK:-host} AF_LOCAL=${AF_LOCAL:-}
+if [ "$AF_NETWORK" = host ]; then AF_HQ_LISTEN=$AF_HQ_BIND; else AF_HQ_LISTEN=0.0.0.0; fi # there af-net publishes AF_HQ_BIND
+export AF_HQ_LISTEN
+# Docker on a Mac may show shared folders as owned by root, and git then refuses them: trust them in our containers
+export AF_GIT_SAFE=$REPO; [ -z "$AF_LOCAL" ] || AF_GIT_SAFE='*'
+export DOCKER_GID=${DOCKER_GID:-$(af_docker_gid "$SOCK")}
+TZ=$(af_timezone); export TZ
+[ "$AF_UID" = 0 ] && die "run lactory as a normal user, not root (agents get your user's rights)"
+case "$REPO/" in "$AF_USER_HOME"/*) ;; *) echo "⚠ $REPO is outside your home — it is mounted at the same path, that's fine." ;; esac
+
+hq_up() { [ "$(docker inspect -f '{{.State.Running}}' af-hq 2>/dev/null)" = true ]; }
+in_hq() { local t=(); [ -t 0 ] && [ -t 1 ] && t=(-it); docker exec ${t[@]+"${t[@]}"} -w "$REPO" af-hq "$@"; }
+# The socket's group as containers see it (Docker Desktop 0, Colima and others differ).
+socket_gid() { docker run --rm -v "$SOCK:$SOCK" --entrypoint stat "$AF_IMAGE" -c %g "$SOCK"; }
+net_sig() { echo "$AF_HQ_BIND:$AF_HQ_PORT $REPO $AF_HOME"; }
+started_at() { docker inspect -f '{{.State.StartedAt}}' "$1" 2>/dev/null | cut -c1-19; }
+consoles() { docker ps -aq --filter label=lactory.role=console; docker ps -aq --filter label=agent-factory.role=console; } # second: from before the rename
+net_up() {
+  [ "$AF_NETWORK" = container:af-net ] || return 0
+  if [ "$(docker inspect -f '{{.State.Running}}' af-net 2>/dev/null)" = true ] && [ "$(docker inspect -f '{{index .Config.Labels "lactory.net"}}' af-net 2>/dev/null)" = "$(net_sig)" ]; then
+    # af-net restarted on its own: whoever started before it still sits on the network that is gone
+    local c n; n=$(started_at af-net)
+    for c in af-hq $(consoles); do
+      if [[ "$(started_at "$c")" < "$n" ]]; then docker rm -f "$c" >/dev/null 2>&1 || true; fi
+    done
+    return 0
+  fi
+  docker rm -f af-net >/dev/null 2>&1 || true
+  docker run -d --init --name af-net --label "lactory.net=$(net_sig)" --restart unless-stopped -p "$AF_HQ_BIND:$AF_HQ_PORT:$AF_HQ_PORT" --add-host host.docker.internal:host-gateway \
+    -v "$REPO/lib:$REPO/lib:ro" -v "$AF_HOME:$AF_HOME:ro" -e AF_HOME="$AF_HOME" --entrypoint node "$AF_IMAGE" "$REPO/lib/net-forward.mjs" >/dev/null
+  # whoever used the old network has none now: recreate them (HQ here, consoles by `lactory resume`)
+  consoles | xargs docker rm -f >/dev/null 2>&1 || true
+  docker rm -f af-hq >/dev/null 2>&1 || true
+}
+logged_in() { [ -s "$AF_HOME/claude-token" ] || [ -s "$AF_USER_HOME/.claude/.credentials.json" ] || [ -n "${ANTHROPIC_API_KEY:-}" ]; }
+
+cmd=${1:-help}
+case "$cmd" in
+  up)
+    mkdir -p "$AF_HOME" "$AF_FACTORIES" "$AF_USER_HOME/.claude"
+    echo "▶ building the lactory image (first time ~2 min)…"
+    docker compose build --pull -q hq
+    if [ "$(uname -s)" = Darwin ]; then DOCKER_GID=$(socket_gid); fi
+    net_up
+    # an HQ started before the rename belongs to the old compose project and would block the name (its state is in files)
+    if [ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' af-hq 2>/dev/null)" = agent-factory ]; then docker rm -f af-hq >/dev/null; fi
+    docker compose up -d --remove-orphans hq
+    for _ in $(seq 1 30); do curl -fs -m 2 "http://127.0.0.1:$AF_HQ_PORT/api/projects" >/dev/null 2>&1 && break; sleep 1; done
+    curl -fs -m 2 "http://127.0.0.1:$AF_HQ_PORT/api/projects" >/dev/null 2>&1 || { docker compose logs --tail 30 hq; die "HQ did not come up — logs above"; }
+    in_hq node "$REPO/bin/lactory" resume >/dev/null 2>&1 || true   # restart factory containers that should be running (after a reboot they come back by themselves)
+    echo
+    echo "✅ HQ running → http://127.0.0.1:$AF_HQ_PORT   (remote server: ssh -L $AF_HQ_PORT:127.0.0.1:$AF_HQ_PORT you@server)"
+    if ! logged_in; then echo; echo "🔑 One more step: log Claude Code in →  ./lactory token  (1-year token, best for 24/7)  or  ./lactory login"; else echo "   Next: open the HQ → ＋ New factory   or   ./lactory new \"My App\" --pitch \"what it does, for whom\""; fi
+    ;;
+  login)
+    hq_up || die "start the HQ first: ./lactory up"
+    docker exec -it -w "$AF_USER_HOME" af-hq claude auth login
+    logged_in && echo "✅ Claude Code is logged in — every factory container uses it."
+    ;;
+  token)
+    hq_up || die "start the HQ first: ./lactory up"
+    echo "Creates a 1-year Claude Code token for unattended factories (browser logins expire after a few weeks)."
+    docker exec -it -w "$AF_USER_HOME" af-hq claude setup-token
+    echo; read -r -s -p "Paste the token it printed (input hidden): " tok; echo
+    [ -n "$tok" ] || die "no token — nothing saved"
+    umask 077; printf '%s\n' "$tok" > "$AF_HOME/claude-token"
+    echo "✅ saved to $AF_HOME/claude-token (mode 600). Containers pick it up on their next (re)start: ./lactory up && ./lactory restart --all"
+    ;;
+  down) docker stop af-hq >/dev/null; echo "⏹ HQ stopped. Factories keep running (./lactory list after ./lactory up). Stop them too: ./lactory stop-all" ;;
+  stop-all) hq_up && in_hq node "$REPO/bin/lactory" stop --all || true; docker stop af-hq ;;
+  logs) if [ -n "${2:-}" ]; then docker logs -f --tail "${TAIL:-100}" "af-$2"; else docker logs -f --tail "${TAIL:-100}" af-hq; fi ;;
+  shell) hq_up || die "start the HQ first: ./lactory up"; in_hq bash ;;
+  install)
+    bin=$AF_USER_HOME/.local/bin; [ -z "$AF_LOCAL" ] || bin=$HOME/.local/bin # install.sh: AF_USER_HOME is its folder, not your home
+    mkdir -p "$bin"; ln -sf "$SELF" "$bin/lactory"
+    echo "✅ $bin/lactory → $SELF"; case ":$PATH:" in *":$bin:"*) ;; *) echo "⚠ add $bin to your PATH";; esac ;;
+  migrate)
+    shift; exec "$REPO/hq/migrate-systemd.sh" "$@" ;;
+  help|-h|--help)
+    sed -n '2,13p' "$SELF" | sed 's/^# \{0,1\}//'
+    hq_up && { echo; in_hq node "$REPO/bin/lactory" help | sed -n '3,40p'; } || echo "(HQ not running — ./lactory up)"
+    ;;
+  *)
+    hq_up || die "the HQ is not running — start it with: ./lactory up"
+    in_hq node "$REPO/bin/lactory" "$@"
+    ;;
+esac

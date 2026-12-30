@@ -8,7 +8,7 @@
 //     (kit factory/lib/hq-link.mjs) — so no session can "forget" it.
 // The Chief records what it did (plan, checks, enforcement) with this CLI; the HQ UI shows it as the directive's tracker.
 //
-// CLI (the Chief's tool; run from the agent-factory repo):
+// CLI (the Chief's tool; run from the lactory repo):
 //   node hq/directives.mjs list | show D-1
 //   node hq/directives.mjs scope D-1 --factory foli --open            all open cards of foli right now
 //   node hq/directives.mjs scope D-1 --factory foli --cards T-1,T-2   exactly these cards (replaces that factory's scope)
@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const AF_HOME = process.env.AF_HOME || path.join(process.env.HOME || '/tmp', '.agent-factory');
+import { AF_HOME } from '../lib/af-home.mjs';
 export const DIR = path.join(AF_HOME, 'chief');
 export const FILE = path.join(DIR, 'directives.json');
 export const STEPS = path.join(DIR, 'directive-steps.jsonl');

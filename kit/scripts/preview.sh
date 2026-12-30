@@ -54,10 +54,11 @@ CACHE_STORE=file
 QUEUE_CONNECTION=sync
 MAIL_MAILER=log
 ENV
-    if ! docker build -q -f "$WORK/src/docker/php/Dockerfile.prod" -t "$PROJECT-preview:$ID" "$WORK/src" > "$WORK/build.log" 2>&1; then
+    if ! docker build -q -f "$WORK/src/docker/php/Dockerfile.prod" --label "lactory.preview=$PROJECT" -t "$PROJECT-preview:$ID" "$WORK/src" > "$WORK/build.log" 2>&1; then
       tail -30 "$WORK/build.log"; echo "✖ build failed (full log: $WORK/build.log)"; exit 1
     fi
     dc up -d --wait --force-recreate >/dev/null
+    docker image prune -f --filter "label=lactory.preview=$PROJECT" >/dev/null || true # the build this one replaced
     dc exec -T app php artisan migrate --seed --force >/dev/null </dev/null
     dc exec -T app php artisan optimize >/dev/null </dev/null
     code=$(dc exec -T app curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/up </dev/null || true)

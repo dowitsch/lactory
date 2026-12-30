@@ -1,4 +1,4 @@
-# Dev stack (agent-factory kit). Project name, ports and DB credentials come from the app's env file (written by `af new`):
+# Dev stack (lactory kit). Project name, ports and DB credentials come from the app's env file (written by `lactory new`):
 #   COMPOSE_PROJECT_NAME · APP_PORT · VITE_PORT · FORWARD_DB_PORT · FORWARD_REDIS_PORT · FORWARD_MAILPIT_PORT · FORWARD_MAILPIT_DASHBOARD_PORT
 x-app: &app
   build:
@@ -29,7 +29,7 @@ services:
       PHP_DISPLAY_ERRORS: "On"
       AUTORUN_ENABLED: "false"
     ports:
-      - "${APP_PORT:-8080}:8080"
+      - "${APP_BIND:+${APP_BIND}:}${APP_PORT:-8080}:8080"
 
   vite:
     <<: *app
@@ -37,7 +37,7 @@ services:
       VITE_PUBLIC_URL: ${VITE_PUBLIC_URL:-}
     command: ["sh", "-c", "[ -x node_modules/.bin/vp ] || [ -x node_modules/.bin/vite ] || npm ci; npm run dev -- --host 0.0.0.0 --port 5173"]
     ports:
-      - "${VITE_PORT:-5173}:5173"
+      - "${APP_BIND:+${APP_BIND}:}${VITE_PORT:-5173}:5173"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:5173/@vite/client"]
       interval: 30s
@@ -91,7 +91,7 @@ services:
     image: axllent/mailpit:latest
     ports:
       - "127.0.0.1:${FORWARD_MAILPIT_PORT:-1025}:1025"
-      - "${FORWARD_MAILPIT_DASHBOARD_PORT:-8025}:8025"
+      - "${APP_BIND:+${APP_BIND}:}${FORWARD_MAILPIT_DASHBOARD_PORT:-8025}:8025"
 
 volumes:
   pgsql:

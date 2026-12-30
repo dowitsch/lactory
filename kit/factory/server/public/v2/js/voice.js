@@ -27,11 +27,11 @@ export function toggleVoice(ctx = ctxRef) {
   if (!v) return;
   if (!v.enabled()) {
     enable(v);
-    ctx.toast('🔊 Voice replies on (foreman, product, janitor)');
+    ctx.toast('Voice replies on (Builder, Product, Janitor)');
   } else {
     v.setEnabled(false);
     v.stopSpeaking();
-    ctx.toast('🔇 Voice replies off');
+    ctx.toast('Voice replies off');
   }
   ctx.render();
 }
@@ -73,7 +73,7 @@ export function initVoice(ctx) {
       onState: (st) => {
         const prevErr = ctx.voiceState.error;
         ctx.voiceState = { ...ctx.voiceState, ...st };
-        if (st.error && st.error !== prevErr) ctx.toast(`🔊 ${st.error}`);
+        if (st.error && st.error !== prevErr) ctx.toast(`${st.error}`);
         ctx.render();
       },
     });

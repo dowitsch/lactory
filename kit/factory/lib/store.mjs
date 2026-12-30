@@ -1,4 +1,5 @@
 // Shared factory storage. Zero dependencies. Used by hooks, CLI and dashboard server.
+import { RUNNING as MOVING } from './move.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -117,8 +118,13 @@ const laneOf = (t) => t.lane || 'A';
 export const drainPath = () => path.join(STATE, 'drain');
 // Capped at 20 min: a long card in one lane must not idle the other lane for hours (2026-12-20: lane B idled 1 h+ behind T-093).
 export const draining = () => { try { return Date.now() - fs.statSync(drainPath()).mtimeMs < 20 * 60_000; } catch { return false; } };
+/** 🚚 A move to a new factory is running (server/move.mjs): old cards get finished, new ones wait for the new factory. */
+const moving = () => { const m = readJSON(path.join(STATE, 'design-move.json'), null); return m && MOVING.includes(m.phase) ? m : null; };
 export function nextWork(b = board(), { skipShip = false, lane = process.env.FACTORY_LANE || 'A' } = {}) {
   const byRank = (a, c) => a.rank - c.rank;
+  const move = moving(); if (move && move.phase !== 'closing') return null;
+  const leave = new Set((move?.cards || []).filter((c) => c.do !== 'finish').map((c) => c.id)); // goes to another team or back to the board
+  if (leave.size) b = { ...b, tasks: b.tasks.filter((t) => !leave.has(t.id)) };
   const mine = (t) => laneOf(t) === lane;
   const pick = (st) => b.tasks.filter((t) => st.includes(t.status) && mine(t)).sort(byRank)[0];
   const ship = skipShip ? null : pick(['approved']); // the console ships approved cards itself (scripts/ship.sh)
@@ -139,7 +145,7 @@ export function nextWork(b = board(), { skipShip = false, lane = process.env.FAC
     const chain = new Set([t.id, ...trainBefore(b, t.id).map((x) => x.id)]);
     return busy.some((x) => (t.train && x.train === t.train) || chain.has(x.id));
   };
-  if (draining()) return null; // 🧯 console restart pending: finish/fix running cards, start nothing new
+  if (move || draining()) return null; // 🧯 console restart pending: finish/fix running cards, start nothing new
   // 🛤 Fresh cards (< 2 min) are left alone: a foreman that just ran `task add` + `task move building` by hand must win that race (T-084, T-088 collisions).
   const settled = (t) => !t.created || Date.now() - Date.parse(t.created) > 120_000;
   // 🖥 ⚡ PERF cards are optional: under host pressure (HQ host.json) they wait — more CI on a saturated host slows every lane (2026-12-30)

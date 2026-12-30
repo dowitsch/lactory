@@ -4,16 +4,18 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 process.env.AF_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'af-test-'));
 const { portsFor, nextSlot } = await import('../lib/ports.mjs');
 const { slugify, SLUG, upsert, load, find, remove } = await import('../lib/registry.mjs');
 const { summarize, light } = await import('../lib/summary.mjs');
-const { setEnv, projectEnv, fixGitignore, fixViteConfig } = await import('../lib/scaffold.mjs');
+const { setEnv, projectEnv, fixGitignore, fixViteConfig, ensureGitIdentity, localDefaults } = await import('../lib/scaffold.mjs');
 const { consoleSpec, dockerRunArgs, containerName } = await import('../lib/runtime.mjs');
+const { hostPorts } = await import('../lib/net-forward.mjs');
 const { owned } = await import('../lib/sync.mjs');
 const { decide, prodDirs, adoptedTrees } = await import('../hq/chief-guard.mjs');
-const { md, esc, boardChips, route, ago } = await import('../hq/public/hq-logic.js');
+const { md, esc, boardChips, route, ago, creationSteps } = await import('../hq/public/hq-logic.js');
 
 test('ports: one fixed block per slot, no overlap between slots', () => {
   const a = portsFor(1); const b = portsFor(2);
@@ -74,7 +76,7 @@ test('projectEnv carries the slot ports and paths', () => {
   assert.match(env, /^PROD_DIR=\/h\/factories\/shop\/prod$/m); assert.match(env, /^PROJECT_TITLE="Shop X"$/m);
 });
 
-const HOST = { slug: 'shop', uid: 1000, gid: 1000, dockerGid: 999, home: '/home/me', repo: '/home/me/agent-factory', image: 'agent-factory:latest', afHome: '/home/me/.agent-factory', tz: 'Europe/Zurich' };
+const HOST = { slug: 'shop', uid: 1000, gid: 1000, dockerGid: 999, home: '/home/me', repo: '/home/me/lactory', image: 'lactory:latest', afHome: '/home/me/.lactory', tz: 'Europe/Zurich' };
 const argv = (a) => a.join(' ');
 
 test('runtime: managed factory console → container af-<slug> with same-path mounts, host network, docker socket', () => {
@@ -84,18 +86,18 @@ test('runtime: managed factory console → container af-<slug> with same-path mo
   const a = argv(dockerRunArgs(spec, HOST));
   assert.match(a, /--name af-shop /); assert.match(a, /--network host/); assert.match(a, /--restart unless-stopped/);
   assert.match(a, /--user 1000:1000 --group-add 999/); assert.match(a, /-v \/home\/me:\/home\/me /);
-  assert.ok(!a.includes('-v /home/me/agent-factory:'), 'repo inside home is not mounted twice');
+  assert.ok(!a.includes('-v /home/me/lactory:'), 'repo inside home is not mounted twice');
   assert.match(a, /-v \/var\/run\/docker.sock:\/var\/run\/docker.sock/); assert.match(a, /-w \/home\/me\/factories\/shop\/console /);
   assert.match(a, /-e AF_CONTAINER=af-shop /); assert.match(a, /-e AF_ENV_FILE=\/home\/me\/factories\/shop\/secrets\/voice.env /);
-  assert.match(a, /-e PATH=\/home\/me\/agent-factory\/bin:\/home\/me\/.local\/bin:/);
-  assert.match(a, /agent-factory:latest node factory\/server\/server.mjs$/);
+  assert.match(a, /-e PATH=\/home\/me\/lactory\/bin:\/home\/me\/.local\/bin:/);
+  assert.match(a, /lactory:latest node factory\/server\/server.mjs$/);
 });
 
 test('runtime: adopted factory uses its own run spec; linked factories have no runtime', () => {
   const p = { slug: 'home', kind: 'adopted', consolePort: 4321, run: { cwd: '/home/me/home-console', env: { FACTORY_ROOT: '/home/me/home-dev', FACTORY_PORT: '4321' }, envFile: '/home/me/.config/voice.env' } };
-  const a = argv(dockerRunArgs(consoleSpec(p), { ...HOST, slug: 'home', repo: '/opt/agent-factory' }));
+  const a = argv(dockerRunArgs(consoleSpec(p), { ...HOST, slug: 'home', repo: '/opt/lactory' }));
   assert.match(a, /-w \/home\/me\/home-console /); assert.match(a, /-e FACTORY_ROOT=\/home\/me\/home-dev /);
-  assert.match(a, /-v \/opt\/agent-factory:\/opt\/agent-factory /, 'repo outside home is mounted');
+  assert.match(a, /-v \/opt\/lactory:\/opt\/lactory /, 'repo outside home is mounted');
   assert.throws(() => consoleSpec({ slug: 'x', kind: 'linked', url: 'http://h' }));
   assert.equal(containerName('home'), 'af-home');
 });
@@ -112,21 +114,21 @@ test('sync never patches project-owned files', () => {
 });
 
 test('chief guard: hard limits deny, normal work allowed', () => {
-  const ctx = { prod: ['/h/factories/shop/prod'], afHome: '/h/.agent-factory', factories: '/h/factories' };
+  const ctx = { prod: ['/h/factories/shop/prod'], afHome: '/h/.lactory', factories: '/h/factories' };
   const P = 'pu' + 'sh'; // keep the literal out of this file's own command scans
   const denied = [
     ['Bash', { command: 'ls /h/factories/shop/prod/src' }], ['Bash', { command: `git ${P} origin main` }], ['Bash', { command: `git -C x ${P}` }],
     ['Bash', { command: 'make deploy' }], ['Bash', { command: 'make -s prod-sql Q=1' }], ['Bash', { command: 'docker compose -f compose.prod.yaml up' }],
     ['Bash', { command: 'cat /h/factories/shop/app/.env' }], ['Edit', { file_path: '/h/factories/shop/app/.env' }], ['Write', { file_path: '/h/factories/shop/project.env' }],
-    ['Bash', { command: 'rm -rf /h/factories/shop' }], ['Bash', { command: 'rm -r ~/.agent-factory' }], ['Bash', { command: 'docker volume rm shop_pgsql' }],
+    ['Bash', { command: 'rm -rf /h/factories/shop' }], ['Bash', { command: 'rm -r ~/.lactory' }], ['Bash', { command: 'docker volume rm shop_pgsql' }],
     ['Bash', { command: 'docker compose down -v' }], ['Edit', { file_path: '/h/factories/shop/app/app/Models/User.php' }],
     ['Edit', { file_path: '/h/factories/shop/janitor/.claude/hooks/guard.mjs' }],
   ];
   for (const [t, i] of denied) assert.ok(decide(t, i, ctx), `${t} ${JSON.stringify(i)}`);
   const allowed = [
-    ['Bash', { command: 'af list --json' }], ['Bash', { command: 'git commit -qam "chore(chief): x"' }], ['Bash', { command: 'cat /h/factories/shop/app/.env.example' }],
-    ['Edit', { file_path: '/h/.agent-factory/chief/kit-tree/kit/factory/rules/laravel.md' }], ['Read', { file_path: '/h/factories/shop/app/factory/state/janitor-notes.md' }],
-    ['Bash', { command: 'node factory/bin/janitor-report.mjs --hours 6' }], ['Bash', { command: 'af sync --all' }],
+    ['Bash', { command: 'lactory list --json' }], ['Bash', { command: 'git commit -qam "chore(chief): x"' }], ['Bash', { command: 'cat /h/factories/shop/app/.env.example' }],
+    ['Edit', { file_path: '/h/.lactory/chief/kit-tree/kit/factory/rules/laravel.md' }], ['Read', { file_path: '/h/factories/shop/app/factory/state/janitor-notes.md' }],
+    ['Bash', { command: 'node factory/bin/janitor-report.mjs --hours 6' }], ['Bash', { command: 'lactory sync --all' }],
   ];
   for (const [t, i] of allowed) assert.equal(decide(t, i, ctx), null, `${t} ${JSON.stringify(i)}`);
 });
@@ -165,7 +167,7 @@ test('chief guard: adopted factories are read-only for the Chief, their prod dir
   assert.deepEqual(trees, ['/h/home-dev', '/h/home-console']);
   const prod = prodDirs(projects, () => { throw new Error('no env'); });
   assert.deepEqual(prod, ['/h/home-prod']);
-  const ctx = { prod, trees, afHome: '/h/.agent-factory', factories: '/h/factories' };
+  const ctx = { prod, trees, afHome: '/h/.lactory', factories: '/h/factories' };
   assert.ok(decide('Edit', { file_path: '/h/home-dev/factory/foreman.md' }, ctx));
   assert.ok(decide('Bash', { command: 'git -C /h/home-dev reset --hard' }, ctx));
   assert.ok(decide('Bash', { command: 'ls /h/home-prod' }, ctx));
@@ -206,7 +208,7 @@ test('host: parsing, groups, pressure, governor', async () => {
   const H = await import('../lib/host.mjs');
   assert.equal(H.pct('93.22%'), 93.22);
   assert.equal(H.bytes('184.8MiB / 15.4GiB'), Math.round(184.8 * 1024 ** 2));
-  assert.equal(H.groupOf('af-foli', 'agent-factory', ['foli']), 'factory');
+  assert.equal(H.groupOf('af-foli', 'lactory', ['foli']), 'factory');
   assert.equal(H.groupOf('funny_mclean', 'foli-dev', ['foli']), 'factory');
   assert.equal(H.groupOf('foli-pv-ux-app-1', 'foli-pv-ux', ['foli']), 'factory');
   assert.equal(H.groupOf('foli-app-1', 'foli', ['foli']), 'production');
@@ -241,4 +243,66 @@ test('hq-logic: chat items track a human message from sent to answered', async (
   assert.deepEqual(route('#/d/D-12'), { view: 'chief', slug: null, directive: 'D-12' });
   assert.equal(dur(59_000), '59s');
   assert.equal(paceLabel({ status: 'active', pace: { state: 'behind' } }).cls, 'bad');
+});
+
+test('ensureGitIdentity: a repo without one can merge; an existing identity is kept', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-ident-'));
+  const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: path.join(dir, 'global'), GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', env }).trim();
+  git('init', '-q');
+  ensureGitIdentity(dir, env);
+  assert.equal(git('config', 'user.name'), 'lactory');
+  assert.equal(git('config', 'user.email'), 'lactory@localhost');
+  git('config', '--local', '--unset', 'user.name'); git('config', '--local', '--unset', 'user.email');
+  git('config', '--global', 'user.name', 'Ada'); git('config', '--global', 'user.email', 'ada@example.com');
+  ensureGitIdentity(dir, env);
+  assert.equal(git('config', 'user.name'), 'Ada');
+  assert.equal(git('config', 'user.email'), 'ada@example.com');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('net-forward: app, live and preview ports of every slot, never the console', () => {
+  const p = hostPorts([{ slot: 1 }, { slot: 2 }, { kind: 'linked' }]);
+  for (const x of [8101, 8301, 5201, 10200, 10399, 8102, 10400]) assert.ok(p.includes(x), String(x));
+  assert.ok(!p.includes(4301) && !p.includes(4302));
+});
+
+test('runtime: consoles join the shared network when the host uses one', () => {
+  const spec = consoleSpec({ slug: 'shop', kind: 'managed', home: '/home/me/factories/shop', consolePort: 4302 }, 'container:af-net');
+  assert.equal(spec.env.FACTORY_BIND, '127.0.0.1');
+  const a = argv(dockerRunArgs(spec, { ...HOST, network: 'container:af-net', local: true }));
+  assert.match(a, /--network container:af-net/); assert.match(a, /-e AF_NETWORK=container:af-net/); assert.match(a, /-e AF_LOCAL=1/);
+});
+
+test('local install: localhost links, a Live version on this computer, nothing open to the network', () => {
+  assert.deepEqual(localDefaults({}, portsFor(1), true), { hostName: 'localhost', prodUrl: 'http://localhost:8301', bind: '127.0.0.1' });
+  assert.equal(localDefaults({ prodUrl: 'https://x.ch' }, portsFor(1), true).prodUrl, 'https://x.ch');
+  assert.deepEqual(localDefaults({}, portsFor(1), false), {});
+  assert.match(projectEnv({ slug: 'a-b', title: 'A', home: '/h', slot: 1, bind: '127.0.0.1' }), /^PREVIEW_BIND=127\.0\.0\.1$/m);
+  assert.doesNotMatch(projectEnv({ slug: 'a-b', title: 'A', home: '/h', slot: 1 }), /PREVIEW_BIND/);
+});
+
+test('hq-logic: creation log → four plain steps', () => {
+  const st = (t, r) => creationSteps(t, r).map((s) => s.state).join(' ');
+  assert.equal(st('', true), 'now todo todo todo');
+  assert.equal(st('▶ 3/10 Laravel', true), 'now todo todo todo');
+  assert.equal(st('▶ 3/10 x\n▶ 8/10 console', true), 'done now todo todo');
+  assert.equal(st('▶ 7/10 dev stack', false), 'done failed todo todo');
+  assert.equal(st('▶ 10/10 live\n✅ Shop is running.', false), 'done done done done');
+  assert.equal(st('▶ 9/9 baseline', true), 'done done now');
+});
+
+test('hq-logic: one status word per factory, plain last line, lists', async () => {
+  const { factoryStatus, plainLine, md } = await import('../hq/public/hq-logic.js');
+  const f = (o, s) => factoryStatus({ kind: 'managed', status: 'running', ...o, summary: { up: true, working: [], needs: 0, ...s } });
+  assert.deepEqual(f({}, { working: ['foreman', 'quick'] }), { key: 'working', word: 'Builder, Quick dev working' });
+  assert.deepEqual(f({}, { needs: 2, working: ['foreman'] }), { key: 'needs', word: '2 need you' });
+  assert.deepEqual([f({}, {}).word, f({}, { up: false }).word, f({ status: 'creating' }, { up: false }).word, f({ kind: 'linked' }, { up: false }).word], ['Free', 'Stopped', 'Setup not finished', 'Not reachable']);
+  assert.equal(plainLine('**T-001 is live** - **Shipped:** done in `main`'), 'T-001 is live · Shipped: done in main');
+  assert.equal(md('- one\n- <b>'), '• one\n• &lt;b&gt;');
+});
+
+test('HQ and the factory console share one theme and one icon set', () => {
+  const css = fs.readFileSync(new URL('../kit/factory/server/public/v2/css/theme.css', import.meta.url), 'utf8');
+  for (const f of ['../hq/public/hq.css', '../kit/factory/server/public/v2/css/v2.css']) for (const [, v] of fs.readFileSync(new URL(f, import.meta.url), 'utf8').matchAll(/var\((--(?:bg|surface|raised|overlay|line|ink|go|needs|working|ok|info)[a-z0-9-]*)\)/g)) assert.ok(css.includes(`${v}:`), `${f} uses ${v}, theme.css has no such colour`);
 });

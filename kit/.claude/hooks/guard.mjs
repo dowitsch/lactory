@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Safety guard (PreToolUse). deny = never allowed. ask = human in the loop decides.
 import { appendEvent, board, readStdin, readJSON, paths } from '../../factory/lib/store.mjs';
-import { tvViolation } from '../../factory/tv/policy.mjs';
 import { project } from '../../factory/lib/project.mjs';
+
+// optional, only in factories that have it: a missing file must never take the whole guard down
+const { tvViolation } = await import('../../factory/tv/policy.mjs').catch(() => ({ tvViolation: () => null }));
 
 const h = readStdin();
 const tool = h.tool_name;

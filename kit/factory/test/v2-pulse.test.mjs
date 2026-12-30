@@ -143,10 +143,10 @@ test('pipelineRows: A/B/UX always, live stage drives the segments, idle lanes sa
   assert.deepEqual(a.card, { id: 'T-10', title: 'Guest list' });
   assert.deepEqual(a.segments.map((x) => x.state), ['done', 'done', 'now', 'todo', 'todo', 'todo']);
   assert.equal(a.now, 'Build');
-  assert.match(a.aria, /Lane A: T-10 Guest list · stage build · step 3 of 6/);
+  assert.match(a.aria, /Builder: T-10 Guest list · stage build · step 3 of 6/);
   assert.equal(rows[1].card, null);
   assert.equal(rows[1].segments.length, 0);
-  assert.match(rows[1].aria, /^Lane B: asleep$/);
+  assert.match(rows[1].aria, /^Second builder: asleep$/);
   assert.equal(pipelineRows(null).length, 0);
 });
 
@@ -284,7 +284,7 @@ test('liveActivity: newest first, lane names, last-event ago, capped at n', () =
   assert.equal(liveActivity(null), null);
   const a = liveActivity(liveState());
   assert.equal(a.last, '3m');
-  assert.deepEqual(a.items.map((e) => [e.lane, e.text]), [['Lane A', '← vue-engineer done'], ['UX', '→ vue-engineer: R7b']]);
+  assert.deepEqual(a.items.map((e) => [e.lane, e.text]), [['Builder', '← vue-engineer done'], ['UX', '→ vue-engineer: R7b']]);
   const many = liveState({ activity: Array.from({ length: 60 }, (_, i) => ({ ts: i, type: 'note', detail: `e${i}` })) });
   assert.equal(liveActivity(many).items.length, 40);
   assert.equal(liveActivity(many).items[0].text, 'e59');

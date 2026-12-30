@@ -1,9 +1,9 @@
 // Console v2 — pure helpers (no DOM, no globals): node:test imports this file (factory/test/v2.test.mjs).
 // Builds on v1's model.js selectors; everything here takes the /api/state snapshot and returns plain data.
-import { needItems, laneSnap, visibleLanes, timelineItems, groupSteps, lastReplyTs, laneOf, safeHttpUrl, clock, LANES, isBacklog, approveCheck, usageText, VOICE_LANES, workModel, reviewCount } from '../../js/model.js';
+import { needItems, laneSnap, visibleLanes, timelineItems, groupSteps, lastReplyTs, laneOf, safeHttpUrl, clock, LANES, isBacklog, approveCheck, usageText, VOICE_LANES, workModel, reviewCount, LANE_NAMES } from '../../js/model.js';
 
 /** v2 lane names (the rail/top bar show these; v1 LANE_INFO keeps the long labels). */
-export const LANE_NAME = { foreman: 'Lane A', 'foreman-b': 'Lane B', ux: 'UX', product: 'Product', quick: 'Quick', bob: 'Bob', janitor: 'Janitor' };
+export const LANE_NAME = LANE_NAMES; // own teams from the designer join it (model.js syncTeams)
 /** Board lane key (task.lane, s.lanes) → console lane. */
 export const BOARD_LANE = { A: 'foreman', B: 'foreman-b', UX: 'ux' };
 const LANE_KEY = { foreman: 'A', 'foreman-b': 'B', ux: 'UX' };
@@ -91,6 +91,7 @@ export function laneState(s, lane) {
   return 'idle';
 }
 
+export const laneSnapOf = (s, lane) => laneSnap(s, lane);
 /** The card a lane works on right now (or null). */
 export function laneCard(s, lane) {
   const tasks = s?.board?.tasks || [];
@@ -124,7 +125,7 @@ export function statusSentence(s, lane, now = Date.now()) {
   const cardTxt = c ? `${c.id}${c.title ? ` ${c.title}` : ''}` : '';
   if (needs.length) {
     const first = needs[0];
-    const what = first.kind === 'gate' ? `gate ${first.id}` : first.kind === 'permission' ? `allow ${first.tool}?` : 'a question';
+    const what = first.kind === 'gate' ? 'your OK' : first.kind === 'permission' ? `allow ${first.tool}?` : 'a question';
     return `needs you · ${what}${needs.length > 1 ? ` · ${needs.length} open` : ''}`;
   }
   if (!r) return 'not running on this host';
@@ -270,10 +271,10 @@ export function lastReportLine(s, lane) {
 }
 
 /** Non-lane views (each has its own hash and section). */
-export const VIEWS = ['inbox', 'board', 'pulse', 'janitor', 'settings', 'floor'];
+export const VIEWS = ['inbox', 'board', 'pulse', 'janitor', 'settings', 'factory', 'designer'];
 
 /**
- * "#lane=ux" → { view: 'lane', lane: 'ux' } · "#inbox" / "#board" / "#pulse" / "#janitor" / "#settings" / "#floor" → { view } · else null.
+ * "#lane=ux" → { view: 'lane', lane: 'ux' } · "#inbox" / "#board" / "#pulse" / "#janitor" / "#settings" / "#factory" (Watch) / "#designer" (Edit); the old "#floor" → { view } · else null.
  * "#lane=<unknown>" → { view: 'lane', lane: null, fix: true } (fall back + clean the hash).
  * A card panel rides along as "&card=T-12" ("#board&card=T-12"); "#card=T-12" alone opens it over the board.
  * A run panel rides along as "&run=<lane>:<key>"; "#run=ux:live" alone opens it over that lane.
@@ -285,6 +286,7 @@ export function parseHash(hash) {
   const run = cm?.[2] ? parseRunId(cm[2]) : null;
   const extra = cm?.[1] ? { card: cm[1] } : run ? { run: `${run.lane}:${run.key}` } : {};
   if (!h && cm) return cm[1] ? { view: 'board', ...extra } : run ? { view: 'lane', lane: run.lane, ...extra } : null;
+  if (h === 'floor') return { view: 'factory', ...extra }; // old links
   if (VIEWS.includes(h)) return { view: h, ...extra };
   const m = h.match(/^lane=([\w-]+)$/);
   if (!m) return null;
@@ -588,7 +590,7 @@ export function voiceModel(v) {
   const muted = new Set(v.muted || []);
   return {
     on,
-    note: on ? 'Replies from Lane A, Product and Janitor are read aloud.' : 'Read replies from Lane A, Product and Janitor aloud.',
+    note: on ? 'Replies from the Builder, Product and Janitor are read aloud.' : 'Read replies from the Builder, Product and Janitor aloud.',
     lanes: on ? VOICE_LANES.map((lane) => ({ lane, label: LANE_NAME[lane], muted: muted.has(lane) })) : [],
   };
 }
@@ -628,7 +630,8 @@ const PAL_VIEWS = [
   ['pulse', 'Pulse', 'metrics activity runs tokens cost'],
   ['janitor', 'Janitor', 'health tunings incidents agents changes'],
   ['settings', 'Settings', 'preferences full send notifications voice usage'],
-  ['floor', 'Floor', 'floor scene pixel factory crew'],
+  ['factory', 'Factory', 'watch map teams crew floor live who works'],
+  ['designer', 'Edit factory', 'designer design teams agents files rights hooks mcp models'],
 ];
 const PAL_MAX = 30;
 const PAL_CARDS = 8;
@@ -705,7 +708,7 @@ export function attachLines(paths, existing = '') {
 export { visibleLanes };
 
 // ---------- shell signals (R7b): full-send chip, tab title, board badge, background agents, stale warning ----------
-export const STALE_TEXT = 'No output for over 90 s — long thinking or a stuck tool. ■ stops it.';
+export const STALE_TEXT = 'No output for over 90 s — long thinking or a stuck tool. Stop is in the ⋯ menu.';
 export const FULL_SEND_LABEL = 'Full send';
 /** Full send on? since = ms timestamp (or 0). */
 export const fullSendState = (s) => ({ on: !!s?.fullSend?.on, since: s?.fullSend?.since || 0 });

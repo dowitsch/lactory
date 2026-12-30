@@ -15,6 +15,14 @@ export const LANE_INFO = {
   bob: { label: 'Bob', tab: 'Bob', role: '1st-level support: triages, hands fixes to the team' },
   janitor: { label: 'Janitor', tab: 'Janitor', role: 'Keeps the factory running (secret boss)' },
 };
+/** Short lane names (v2). */
+export const LANE_NAMES = { foreman: 'Builder', 'foreman-b': 'Second builder', ux: 'UX', product: 'Product', quick: 'Quick dev', bob: 'Bob', janitor: 'Janitor' };
+/** 🧩 Teams made in the designer become lanes like the built-in ones: chat, status, inbox, board. */
+export function syncTeams(s) {
+  const own = (s?.design?.teams || []).filter((t) => t.own);
+  for (const l of [...LANES]) if (LANE_INFO[l].own && !own.some((t) => t.id === l)) { LANES.splice(LANES.indexOf(l), 1); delete LANE_INFO[l]; delete LANE_NAMES[l]; }
+  for (const t of own) { if (!LANES.includes(t.id)) LANES.push(t.id); LANE_INFO[t.id] = { label: t.name, tab: t.name, role: t.about || 'Your own team', own: true }; LANE_NAMES[t.id] = t.name; }
+}
 export const VIEWS = ['floor', 'board', 'talk'];
 // T-092: stats moved into the ⚙ Factory sheet → an old stored 'stats' view opens the floor.
 const LEGACY_VIEW = { console: 'talk', kanban: 'board', stats: 'floor' };
@@ -87,7 +95,7 @@ export function normalizeView(v) {
 export function laneSnap(s, lane) {
   if (!s) return null;
   if (lane === 'foreman') return s.runner || null;
-  return { 'foreman-b': s.laneB, ux: s.ux, product: s.product, quick: s.quick, bob: s.bob, janitor: s.janitor }[lane] || null;
+  return { 'foreman-b': s.laneB, ux: s.ux, product: s.product, quick: s.quick, bob: s.bob, janitor: s.janitor }[lane] || s.teams?.[lane] || null;
 }
 
 /** Lanes shown as tabs. Hidden on a plain read-only host without product (as before); the preview shows every lane. */
@@ -98,7 +106,10 @@ export function visibleLanes(s) {
   if (s.laneB || has('foreman-b')) out.push('foreman-b');
   if (s.ux || has('ux')) out.push('ux');
   if (s.product || s.readOnly) out.push('product', 'quick', 'bob', 'janitor');
-  return out;
+  if (s.teams) out.push(...Object.keys(s.teams));
+  // switched off in the designer → no chat for it (the Builder stays: it is the fallback lane)
+  const off = s.design?.custom ? s.design.teams.filter((t) => !t.on && t.id !== 'foreman').map((t) => t.id) : [];
+  return out.filter((l) => !off.includes(l));
 }
 
 export const laneOf = (e) => e.lane || (e.type === 'bob' ? 'bob' : 'foreman'); // ticket audit events (CLI, console) carry no lane
@@ -106,7 +117,7 @@ export const laneOf = (e) => e.lane || (e.type === 'bob' ? 'bob' : 'foreman'); /
 // ---------- needs (questions, permissions, gates of ALL lanes) ----------
 export function allPending(s) {
   const out = [];
-  for (const lane of ['foreman', 'foreman-b', 'ux', 'product', 'janitor', 'quick', 'bob']) {
+  for (const lane of ['foreman', 'foreman-b', 'ux', 'product', 'janitor', 'quick', 'bob', ...Object.keys(s?.teams || {})]) {
     for (const p of laneSnap(s, lane)?.pending || []) out.push({ ...p, lane });
   }
   return out;

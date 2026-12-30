@@ -1,6 +1,6 @@
 // 🧹 Chief Janitor runner: one headless Claude Code session (resumed across runs), woken hourly and by the human.
 // Each run = `claude -p <wake message> --resume <session>` with the chief playbook, the chief guard hook and its own
-// worktree of the agent-factory repo. Events (chat, tool lines, reports) go to AF_HOME/chief/events.jsonl for the HQ UI.
+// worktree of the lactory repo. Events (chat, tool lines, reports) go to AF_HOME/chief/events.jsonl for the HQ UI.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

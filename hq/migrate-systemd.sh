@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # 🚚 Move a factory console from a systemd --user unit into its container af-<slug>, with automatic rollback.
-# Runs on the HOST (it needs systemctl). The factory must be registered first (af new … or af adopt …).
+# Runs on the HOST (it needs systemctl). The factory must be registered first (lactory new … or lactory adopt …).
 #
-#   ./af migrate <slug> <unit>                       switch now (running agents are interrupted, sessions resume)
-#   ./af migrate <slug> <unit> --when-idle <tree>    let <tree>/scripts/restart-when-idle.sh pick a moment when nobody
+#   ./lactory migrate <slug> <unit>                       switch now (running agents are interrupted, sessions resume)
+#   ./lactory migrate <slug> <unit> --when-idle <tree>    let <tree>/scripts/restart-when-idle.sh pick a moment when nobody
 #                                                    works, in its own transient unit (survives the console stop)
 #
 # Switch = stop + disable the unit → start the container → console must answer /api/state within 90 s from INSIDE the
@@ -11,16 +11,17 @@
 set -uo pipefail
 SELF=$(readlink -f "$0")
 REPO=$(cd "$(dirname "$SELF")/.." && pwd)
-SLUG=${1:?usage: ./af migrate <slug> <systemd-unit> [--when-idle <team tree>] [--msg "text for the foreman after the switch"]}
-UNIT=${2:?usage: ./af migrate <slug> <systemd-unit> [--when-idle <team tree>]}
+SLUG=${1:?usage: ./lactory migrate <slug> <systemd-unit> [--when-idle <team tree>] [--msg "text for the foreman after the switch"]}
+UNIT=${2:?usage: ./lactory migrate <slug> <systemd-unit> [--when-idle <team tree>]}
 shift 2
 TREE="" MSG=""
 while [ $# -gt 0 ]; do case "$1" in --when-idle) TREE=$2; shift 2;; --msg) MSG=$2; shift 2;; *) echo "unknown option $1"; exit 2;; esac; done
 
-AF_HOME=${AF_HOME:-$HOME/.agent-factory}
+. "$(dirname "$SELF")/../lib/host-env.sh"
+AF_HOME=${AF_HOME:-$(af_state_dir "$HOME")}
 REG="$AF_HOME/projects.json"
 PORT=$(jq -r --arg s "$SLUG" '.projects[] | select(.slug == $s) | .consolePort // empty' "$REG" 2>/dev/null)
-[ -n "$PORT" ] || { echo "✖ $SLUG is not registered (or has no consolePort) — af adopt / af new first"; exit 1; }
+[ -n "$PORT" ] || { echo "✖ $SLUG is not registered (or has no consolePort) — lactory adopt / lactory new first"; exit 1; }
 mkdir -p "$AF_HOME/logs"
 LOG="$AF_HOME/logs/migrate-$SLUG.log"
 
@@ -36,8 +37,8 @@ if [ -n "$TREE" ]; then
 fi
 
 say() { echo "$(date -u +%FT%TZ) $*" | tee -a "$LOG"; }
-in_hq() { docker exec -w "$REPO" af-hq node "$REPO/bin/af" "$@"; }
-[ "$(docker inspect -f '{{.State.Running}}' af-hq 2>/dev/null)" = true ] || { say "✖ HQ not running (./af up) — nothing changed"; exit 1; }
+in_hq() { docker exec -w "$REPO" af-hq node "$REPO/bin/lactory" "$@"; }
+[ "$(docker inspect -f '{{.State.Running}}' af-hq 2>/dev/null)" = true ] || { say "✖ HQ not running (./lactory up) — nothing changed"; exit 1; }
 
 say "▶ $SLUG: stopping systemd unit $UNIT"
 systemctl --user stop "$UNIT"

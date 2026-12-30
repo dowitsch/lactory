@@ -1,6 +1,6 @@
-# {{TITLE}} — built by an agent factory
+# {{TITLE}} — built with Lactory
 
-This app is built by an autonomous agent factory (agent-factory kit). What the app is for: `factory/vision.md`.
+This app is built by an autonomous software factory (Lactory). What the app is for: `factory/vision.md`.
 Who you are comes from your agent definition or your lane's system prompt. **Foreman** (lane A/B, or the human's direct session in the team tree): your playbook is `factory/foreman.md` — Read it first if it isn't in your system prompt. Everyone else: you don't need it.
 
 @AGENTS.md

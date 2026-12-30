@@ -2,11 +2,12 @@
 import { esc, laneSnap, LANE_INFO, clock } from '../../js/model.js';
 import { LANE_NAME, laneState, laneWord, laneLine, visibleLanes, unread, fullSendState, boardBadge, titleText } from './logic.js';
 import { icon } from './icons.js';
+import { railLanes } from './simple-logic.js';
 
 const $ = (id) => document.getElementById(id);
 const STATE_WORD = { needs: 'needs you', working: 'working', idle: 'idle', offline: 'offline' };
 const LANE_COLOR = { foreman: 'var(--lane-command)', 'foreman-b': 'var(--lane-command)', product: 'var(--lane-product)', quick: 'var(--lane-eng)', ux: 'var(--lane-eng)', bob: 'var(--lane-ops)', janitor: 'var(--lane-learning)' };
-export const laneColor = (lane) => LANE_COLOR[lane] || 'var(--line-strong)';
+export const laneColor = (lane) => LANE_COLOR[lane] || 'var(--lane-quality)';
 
 /** Avatar: v1 pixel portrait when available, else the lane initial; lane ring; optional status dot. */
 export function avatar(ctx, lane, { state = null, sm = false } = {}) {
@@ -29,21 +30,22 @@ export function hydrateIcons(root = document) {
 let railSig = '';
 export function renderRail(ctx) {
   const s = ctx.S;
-  const lanes = visibleLanes(s);
+  const lanes = railLanes(visibleLanes(s), ctx.simple, (l) => l === ctx.lane && ctx.view === 'lane' || laneState(s, l) === 'needs');
+  const name = (l) => (ctx.simple && l === 'product' ? 'Chat' : LANE_NAME[l]);
   const rows = lanes.map((l) => [l, laneState(s, l), l !== ctx.lane && unread(s, l, ctx.readMap)]);
   const count = ctx.openItems().length;
-  const sig = JSON.stringify([rows, ctx.lane, ctx.view, count, !!ctx.portraitSVG]);
+  const sig = JSON.stringify([rows, ctx.lane, ctx.view, count, !!ctx.portraitSVG, ctx.simple]);
   if (sig === railSig) return;
   railSig = sig;
   $('railLanes').innerHTML = rows.map(([l, st, un]) => {
     const cur = ctx.view === 'lane' && l === ctx.lane;
     return `<li><button type="button" class="rail__item" data-lane="${esc(l)}"${cur ? ' aria-current="page"' : ''}
-      aria-label="${esc(LANE_NAME[l])} — ${STATE_WORD[st]}${un ? ', new reply' : ''}">${avatar(ctx, l, { state: st })}
-      <span class="rail__tip" aria-hidden="true">${esc(LANE_NAME[l])}<small>${STATE_WORD[st]}</small></span></button></li>`;
+      aria-label="${esc(name(l))} — ${STATE_WORD[st]}${un ? ', new reply' : ''}">${avatar(ctx, l, { state: st })}
+      <span class="rail__tip" aria-hidden="true">${esc(name(l))}<small>${STATE_WORD[st]}</small></span></button></li>`;
   }).join('');
   const inbox = $('railInbox');
   if (ctx.view === 'inbox') inbox.setAttribute('aria-current', 'page'); else inbox.removeAttribute('aria-current');
-  for (const [v, id] of [['board', 'railBoard'], ['pulse', 'railPulse'], ['janitor', 'railJanitor'], ['settings', 'railSettings'], ['floor', 'railFloor']]) { if (ctx.view === v) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current'); }
+  for (const [v, id] of [['board', 'railBoard'], ['pulse', 'railPulse'], ['janitor', 'railJanitor'], ['settings', 'railSettings'], ['factory', 'railDesigner']]) { if (ctx.view === v || (v === 'factory' && ctx.view === 'designer')) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current'); }
   inbox.setAttribute('aria-label', count ? `Inbox — ${count} need${count === 1 ? 's' : ''} you` : 'Inbox — nothing open');
   $('railCount').hidden = !count;
   $('railCount').textContent = String(count);
@@ -53,6 +55,8 @@ export function renderRail(ctx) {
 let sigSignals = '';
 export function renderSignals(ctx) {
   const s = ctx.S;
+  let seen = null; try { seen = localStorage.getItem('factory-design-seen'); } catch { /* private mode */ }
+  const ch = s.design?.change; $('railDesignerNew').hidden = !(seen && ch && ['Janitor', 'Chief'].includes(ch.by) && ch.rev !== seen);
   const fs = fullSendState(s);
   const bb = boardBadge(s);
   const title = titleText(s);
@@ -81,14 +85,14 @@ export function renderTopbar(ctx) {
   const st = laneState(s, l);
   const count = ctx.openItems().length;
   const waiting = (s.board?.tasks || []).filter((t) => t.status === 'waiting').length;
-  const word = ctx.view === 'inbox' ? (count ? `${count} open` : 'all clear') : ctx.view === 'board' ? (waiting ? `${waiting} waiting` : '') : ctx.view === 'pulse' || ctx.view === 'janitor' || ctx.view === 'settings' || ctx.view === 'floor' ? '' : laneWord(s, l);
+  const word = ctx.view === 'inbox' ? (count ? `${count} open` : 'all clear') : ctx.view === 'board' ? (waiting ? `${waiting} waiting` : '') : ctx.view === 'pulse' || ctx.view === 'janitor' || ctx.view === 'settings' || ctx.view === 'factory' || ctx.view === 'designer' ? '' : laneWord(s, l);
   const others = visibleLanes(s).some((x) => x !== l && (unread(s, x, ctx.readMap) || laneState(s, x) === 'needs'));
   const sig = JSON.stringify([l, st, word, count, others, ctx.view, !!ctx.portraitSVG]);
   if (sig === topSig) return;
   topSig = sig;
   const lane = ctx.view === 'lane';
-  const viewName = { inbox: 'Inbox', board: 'Board', pulse: 'Pulse', janitor: 'Janitor', settings: 'Settings', floor: 'Floor' }[ctx.view] || 'Board';
-  $('switcherAvatar').innerHTML = lane ? avatar(ctx, l, { state: st, sm: true }) : icon({ inbox: 'inbox', pulse: 'pulse', janitor: 'broom', settings: 'settings', floor: 'grid' }[ctx.view] || 'board', 20);
+  const viewName = { inbox: 'Inbox', board: 'Board', pulse: 'Pulse', janitor: 'Janitor', settings: 'Settings', factory: 'Factory', designer: 'Factory' }[ctx.view] || 'Board';
+  $('switcherAvatar').innerHTML = lane ? avatar(ctx, l, { state: st, sm: true }) : icon({ inbox: 'inbox', pulse: 'pulse', janitor: 'broom', settings: 'settings', factory: 'factory', designer: 'factory' }[ctx.view] || 'board', 20);
   $('switcherName').textContent = lane ? LANE_NAME[l] : viewName;
   const w = $('switcherWord');
   w.textContent = word;
@@ -103,8 +107,8 @@ export function renderTopbar(ctx) {
     const on = (tab.dataset.go === 'chat' && lane) || tab.dataset.go === ctx.view;
     if (on) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
   }
-  const more = $('moreTab'); // Janitor + Settings + Floor live under More on the phone
-  if (ctx.view === 'janitor' || ctx.view === 'settings' || ctx.view === 'floor') more.setAttribute('aria-current', 'page'); else more.removeAttribute('aria-current');
+  const more = $('moreTab'); // Janitor + Settings + Factory live under More on the phone
+  if (ctx.view === 'janitor' || ctx.view === 'settings' || ctx.view === 'factory' || ctx.view === 'designer') more.setAttribute('aria-current', 'page'); else more.removeAttribute('aria-current');
 }
 
 /** Lane list sheet (phone): each lane with status sentence and its newest report line. */
@@ -181,12 +185,12 @@ export function initShell(ctx) {
     const l = e.target.closest('[data-lane]')?.dataset.lane;
     if (l) { sheet.close(); ctx.setLane(l, { focus: false }); }
   });
-  // phone More: Janitor, Floor, Settings, Commands
+  // phone More: Janitor, Factory, Settings, Commands
   const more = $('moreSheet');
   $('moreTab').addEventListener('click', () => {
     if (typeof more.showModal !== 'function') { more.setAttribute('open', ''); return; }
     if (!more.open) more.showModal();
-    (more.querySelector('[data-go="janitor"]'))?.focus();
+    [...more.querySelectorAll('.more-row')].find((b) => b.offsetParent)?.focus();
   });
   more.addEventListener('click', (e) => {
     if (e.target === more || e.target.closest('[data-close]')) { more.close(); return; }

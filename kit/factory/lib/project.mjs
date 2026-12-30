@@ -2,7 +2,7 @@
 // Every tree of a project is a sibling under PROJECT_HOME (default ~/factories/<slug>):
 //   app/      the team's tree (docker dev stack, board, state)     console/  the console's own checkout of main
 //   janitor/  the janitor's worktree                               quick/    quick-fix lane      lane-b/ lane-ux/ bob/
-// Settings live in PROJECT_HOME/project.env (KEY=value, written by `af new`, read by node, bash and make).
+// Settings live in PROJECT_HOME/project.env (KEY=value, written by `lactory new`, read by node, bash and make).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,11 +15,12 @@ const tree = path.resolve(here, '../..');
 export function parseEnv(text) {
   const out = {};
   for (const line of String(text).split('\n')) {
-    const m = line.match(/^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
+    const m = line.match(/^\s*([A-Z][A-Z0-9_]*)\s*=(.*)$/);
     if (!m) continue;
-    let v = m[2];
-    if (/^(["']).*\1$/.test(v)) v = v.slice(1, -1);
-    else v = v.replace(/\s+#.*$/, '');
+    // like bash: # starts a comment only after whitespace — also when the value is empty ("PROD_SSH=   # user@host" must be '',
+    // else production counts as remote: smoke probe runs ssh without a host, local PROD_DIR drops out of the hard limits)
+    const q = m[2].match(/^\s*(["'])(.*?)\1\s*(?:#.*)?$/);
+    let v = q ? q[2] : m[2].replace(/\s+#.*$/, '').trim();
     out[m[1]] = v.replace(/^~(?=\/|$)/, os.homedir()).replace(/\$HOME|\$\{HOME\}/g, os.homedir());
   }
   return out;
@@ -109,7 +110,8 @@ export function prompt(name) {
 }
 
 /** 🧹 Chief Janitor inbox (HQ): one JSONL line per message from this factory's janitor/foreman. HQ folds it into its next run. */
-export const AF_HOME = process.env.AF_HOME || path.join(os.homedir(), '.agent-factory');
+import { AF_HOME } from './af-home.mjs';
+export { AF_HOME };
 export function chiefInbox(from, text) {
   fs.mkdirSync(AF_HOME, { recursive: true });
   const line = { ts: new Date().toISOString(), project: project.slug, from, text: String(text).slice(0, 4000) };

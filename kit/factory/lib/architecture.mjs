@@ -3,7 +3,6 @@
 // Read-only data for the console Floor's deep dive:
 //   GET /api/architecture            → overview: leads, agents (who/what/model/rules/memory), rule books, who-talks-to-whom (24h)
 //   GET /api/architecture/agent/<id> → depth: full prompt, the rule books it reads, its memory, recent messages in/out, its learnings
-// Layer 0 = /api/state.architecture (live two-layer picture, factory/lib/layers.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -28,8 +27,8 @@ const STAGE = {
 };
 // The long-running chats ("leads") that dispatch the agents above. source = where their instructions live.
 export const LEADS = [
-  { id: 'foreman', label: 'Foreman · lane A', layer: 'build', source: 'CLAUDE.md', what: 'Takes the next Kanban card and runs it through spec → plan → build → review → ship.' },
-  { id: 'foreman-b', label: 'Foreman · lane B', layer: 'build', source: 'CLAUDE.md', what: 'Second foreman under full send: builds another card in parallel.' },
+  { id: 'foreman', label: 'Builder', layer: 'build', source: 'CLAUDE.md', what: 'Takes the next Kanban card and runs it through spec → plan → build → review → ship.' },
+  { id: 'foreman-b', label: 'Second builder', layer: 'build', source: 'CLAUDE.md', what: 'Second builder under full send: builds another card in parallel.' },
   { id: 'product', label: 'Product', layer: 'build', source: 'factory/server/server.mjs (PRODUCT_PROMPT)', what: 'Brainstorms features with you and turns them into Kanban cards.' },
   { id: 'bob', label: 'Bob', layer: 'build', source: 'factory/server/bob.mjs', what: 'User support: takes tickets from the app and hands work to the team.' },
   { id: 'janitor', label: 'Janitor', layer: 'improve', source: 'factory/server/server.mjs (JANITOR_PROMPT)', what: 'The factory boss: keeps everything running and makes it faster, cheaper, better — hourly report.' },
@@ -88,9 +87,21 @@ export function comms(events) {
   return [...pairs.values()].sort((a, b) => b.count - a.count);
 }
 
+/** Which team wrote to which, from the chat log (`factory tell` puts the sender in front of the text). No sender = you. */
+export function teamMessages(events) {
+  const pairs = new Map();
+  for (const e of events) {
+    if (e.type !== 'chat' || e.role !== 'human' || !e.lane || /^Console restarted/.test(e.text || '')) continue;
+    const m = String(e.text || '').match(/^\[(?:from|WORK from|SENT BACK by) ([\w-]+)[^\]]*\]\s*/); const from = m ? m[1] : 'you';
+    const k = `${from}→${e.lane}`; const p = pairs.get(k) || { from, to: e.lane, count: 0, last: '', lastTs: 0 };
+    p.count++; if (e.ts >= p.lastTs) { p.last = String(e.text || '').slice(m ? m[0].length : 0).slice(0, 160); p.lastTs = e.ts; } pairs.set(k, p);
+  }
+  return [...pairs.values()].sort((a, b) => b.count - a.count);
+}
+
 export function overview(root, eventsFile, hours = 24) {
   const ev = recentEvents(eventsFile, Date.now() - hours * 3600e3);
-  return { hours, leads: LEADS, agents: agentCatalog(root), rules: ruleBooks(root), comms: comms(ev) };
+  return { hours, leads: LEADS, agents: agentCatalog(root), rules: ruleBooks(root), comms: comms(ev), messages: teamMessages(ev) };
 }
 
 export function agentDetail(root, eventsFile, id, hours = 24) {

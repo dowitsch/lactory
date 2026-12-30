@@ -1,42 +1,47 @@
-# agent-factory HQ — the layer above all factories (overview, factory switcher, Chief Janitor, new-factory wizard).
-# Start everything with ONE command:  ./af up     (it fills in the ${…} values below from your host and builds the image)
+# lactory HQ — the layer above all factories (overview, factory switcher, Chief Janitor, new-factory wizard).
+# Start everything with ONE command:  ./lactory up     (it fills in the ${…} values below from your host and builds the image)
 # Every factory console runs in its own container (af-<slug>), created by the HQ from the same image.
-name: agent-factory
+name: lactory
 
 services:
   hq:
     build:
       context: .
       args:
-        AF_UID: ${AF_UID:?run ./af up}
-        AF_GID: ${AF_GID:?run ./af up}
+        AF_UID: ${AF_UID:?run ./lactory up}
+        AF_GID: ${AF_GID:?run ./lactory up}
         AF_USER: ${AF_USER:-af}
-        AF_HOME_DIR: ${AF_USER_HOME:?run ./af up}
-    image: ${AF_IMAGE:-agent-factory:latest}
+        AF_HOME_DIR: ${AF_USER_HOME:?run ./lactory up}
+    image: ${AF_IMAGE:-lactory:latest}
     container_name: af-hq
-    # host network: consoles, dev apps and previews listen on 127.0.0.1 ports, exactly as on a bare host
-    network_mode: host
+    # Linux: host network, everything listens on 127.0.0.1 as on a bare host. macOS: the network of af-net (see ./af).
+    network_mode: ${AF_NETWORK:-host}
     user: "${AF_UID}:${AF_GID}"
-    group_add: ["${DOCKER_GID:?run ./af up}"]
+    group_add: ["${DOCKER_GID:?run ./lactory up}"]
     working_dir: ${AF_REPO}
     command: ["node", "hq/server.mjs"]
     environment:
-      HOME: ${AF_USER_HOME:?run ./af up}
-      PATH: ${AF_REPO}/bin:${AF_USER_HOME:?run ./af up}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      HOME: ${AF_USER_HOME:?run ./lactory up}
+      PATH: ${AF_REPO}/bin:${AF_USER_HOME:?run ./lactory up}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       TZ: ${TZ:-UTC}
       AF_REPO: ${AF_REPO}
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: ${AF_GIT_SAFE:-}
       AF_HOME: ${AF_HOME}
       AF_FACTORIES: ${AF_FACTORIES}
       AF_HQ_PORT: ${AF_HQ_PORT:-4300}
-      AF_HQ_BIND: ${AF_HQ_BIND:-127.0.0.1}
-      AF_IMAGE: ${AF_IMAGE:-agent-factory:latest}
+      AF_HQ_BIND: ${AF_HQ_LISTEN:-127.0.0.1}
+      AF_NETWORK: ${AF_NETWORK:-host}
+      AF_LOCAL: ${AF_LOCAL:-}
+      AF_IMAGE: ${AF_IMAGE:-lactory:latest}
       AF_UID: ${AF_UID}
       AF_GID: ${AF_GID}
       DOCKER_GID: ${DOCKER_GID}
       AF_CONTAINER: af-hq
     volumes:
       # same-path mounts: the Docker daemon resolves bind mounts of the dev stacks on the HOST, so paths must match
-      - ${AF_USER_HOME:?run ./af up}:${AF_USER_HOME:?run ./af up}
+      - ${AF_USER_HOME:?run ./lactory up}:${AF_USER_HOME:?run ./lactory up}
       - ${AF_REPO}:${AF_REPO}
       - /var/run/docker.sock:/var/run/docker.sock
       - /etc/localtime:/etc/localtime:ro

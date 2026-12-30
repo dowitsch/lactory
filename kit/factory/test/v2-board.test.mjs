@@ -76,7 +76,7 @@ test('cardLive + cardState + cardSentence describe a card in words', () => {
   const s = state(tasks, { lanes: { B: { stage: 'verify', stageTask: 'T-1' }, A: { stage: 'idle', stageTask: null } } });
   assert.deepEqual(cardLive(s, 'T-1'), { lane: 'foreman-b', stage: 'verify' });
   assert.equal(cardLive(s, 'T-2'), null);
-  assert.equal(cardSentence(s, tasks[0]), 'Lane B is verifying · stage verify');
+  assert.equal(cardSentence(s, tasks[0]), 'Second builder is verifying · stage verify');
   assert.match(cardSentence(s, tasks[1]), /^Ready for your review · open the preview/);
   assert.equal(cardSentence(s, tasks[2]), 'Shipped 2 h ago');
   assert.equal(cardSentence(s, tasks[3]), 'In the backlog · next up');
