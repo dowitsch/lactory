@@ -160,7 +160,9 @@ lint: ## Check PHP (Pint) and JS/Vue (npm run check) + factory lints
 	@d=$$(grep -rhoE '^function [A-Za-z_0-9]+' tests | sort | uniq -d); if [ -n "$$d" ]; then echo "❌ duplicate global Pest helper(s) — Pest loads all test files into one namespace; rename or move to tests/Pest.php:"; for f in $$d; do [ "$$f" = function ] || grep -rnE "^function $$f\b" tests; done; exit 1; fi
 	@bash scripts/lint-test-classes.sh
 	@bash scripts/lint-job-locks.sh
-	$(EXEC) nice -n 15 vendor/bin/pint --test --parallel
+	@# Pint's cache lives in the system temp dir: lane EXEC is docker run --rm → lost every run (foli 2026-12-30: lint 108–229 s in
+	@# lanes vs 10 s in the team tree's long-lived container). Same TMPDIR trick as PHPStan.
+	$(EXEC) env TMPDIR=/var/www/html/storage/framework/cache nice -n 15 vendor/bin/pint --test --parallel
 	$(EXEC) nice -n 15 npm run check
 
 fix: ## Auto-fix PHP and JS/Vue formatting
