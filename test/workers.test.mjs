@@ -253,3 +253,10 @@ test('probeVerdictSteps: each step judged on its own; the slowest-to-scale step 
   assert.equal(effCpus({ cpus: 12, docker: { cpus: 6 } }), 6, 'Docker Desktop VM limit');
   assert.equal(effCpus({ cpus: 8 }), 8);
 });
+
+test('probeVerdict: slower than alone is fine while still clearly faster than the host', () => {
+  const Lv = (k, s) => ({ k, runMs: Array(k).fill(s * 1000), maxLoad: 0.5, minMem: 40, failed: 0 });
+  assert.equal(probeVerdict([Lv(1, 13), Lv(2, 22.5)]).recommended, 1, 'no host time → 1.7× alone stops');
+  assert.equal(probeVerdict([Lv(1, 13), Lv(2, 22.5)], 82_000).recommended, 2, 'host 82 s → 22.5 s is still a win');
+  assert.equal(probeVerdict([Lv(1, 13), Lv(2, 22.5), Lv(3, 70)], 82_000).recommended, 2, '70 s ≈ the host → stop');
+});
