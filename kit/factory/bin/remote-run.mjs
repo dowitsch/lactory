@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // 🤝 Run one CI step on a REMOTE WORKER (another machine lending CPU to the HQ), or say "run it here" — never wait forever.
 //   node factory/bin/remote-run.mjs <step> [project]        (make ci calls it for the steps in CI_REMOTE)
+//   node factory/bin/remote-run.mjs <step> [project] [--env KEY=value …] [--timeout min]   any make target, with variables
+//     (KEY in capitals; empty values are left out). A step that prints `AF-DECLINE: <why>` and fails ON THE WORKER means "not on this machine" → exit 75, run it here.
 // Exit: 0 = passed on a worker · 1 = failed on a worker (a real failure: the log above is the step's own output) ·
 //       75 = not done remotely (no worker free, worker lost, HQ down, infra trouble …) → make ci runs the step locally.
 // The code goes as a git snapshot commit (tracked + untracked, not ignored files; the tree and its index stay untouched) pushed
@@ -13,9 +15,15 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 const LOCAL = 75;
-const step = process.argv[2];
+const argv = process.argv.slice(2); const pos = []; const vars = {}; let timeoutMin = 0;
+for (let i = 0; i < argv.length; i++) {
+  if (argv[i] === '--env') { const m = String(argv[++i] || '').match(/^([A-Z][A-Z0-9_]{0,40})=(.*)$/s); if (m && m[2] !== '') vars[m[1]] = m[2]; }
+  else if (argv[i] === '--timeout') timeoutMin = Number(argv[++i]) || 0;
+  else pos.push(argv[i]);
+}
+const step = pos[0];
 const tree = process.cwd();
-const project = process.argv[3] || process.env.PROJECT || path.basename(tree);
+const project = pos[1] || process.env.PROJECT || path.basename(tree);
 const factory = process.env.AF_FACTORY || project;
 const AF_HOME = process.env.AF_HOME || path.join(os.homedir(), '.agent-factory');
 const HQ = process.env.AF_HQ_URL || `http://127.0.0.1:${process.env.AF_HQ_PORT || 4300}`;
@@ -67,7 +75,7 @@ async function main() {
     { name: 'deps', target: 'worker-deps', keyFiles: ['composer.lock', 'package-lock.json'].filter((f) => fs.existsSync(path.join(tree, f))) },
   ];
   let sub;
-  try { sub = await post('/api/workers/jobs', { factory, project, tree: path.basename(tree), step, ref, sha, prepare }); } catch { return back('HQ not reachable'); }
+  try { sub = await post('/api/workers/jobs', { factory, project, tree: path.basename(tree), step, ref, sha, prepare, env: vars, ...(timeoutMin ? { timeoutMin } : {}) }); } catch { return back('HQ not reachable'); }
   if (!sub.ok) return back(`HQ refused the job: ${sub.j.error || sub.status}`);
 
   // 4) follow it: stream the worker's log; any sign of trouble → hand back (make ci runs it here)

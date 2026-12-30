@@ -50,6 +50,7 @@ for (const f of list) {
     let r = d.match(/^(\S+) total=(\d+)s/);
     if (r && s.includes('ci-pass')) (ci[r[1]] = ci[r[1]] || []).push(Number(r[2]));
     r = d.match(/🚀 shipping (T-\d+)/); if (r) start[r[1]] = e.ts;
+    r = d.match(/🚀 (T-\d+): ✅ T-\d+ already in main/); if (r) { delete start[r[1]]; continue; } // nothing to ship: no ship-ok follows (foli T-554: 'running 43 min')
     r = s.match(/ship-(ok|fail)/); const id = (d.match(/T-\d+/) || [])[0];
     if (r && id && start[id]) { ships.push({ id, min: (e.ts - start[id]) / 60000, ok: r[1] === 'ok' }); delete start[id]; }
   }

@@ -157,9 +157,9 @@ async function flush(r) { if (!r.buf) return send(r, { type: 'log' }); const t =
 const sockGid = () => { try { return fs.statSync('/var/run/docker.sock').gid; } catch { return 0; } };
 function runnerArgs(r, image, target, extraEnv = {}) {
   const user = MAC ? ['--user', '0:0', '-e', 'COMPOSER_ALLOW_SUPERUSER=1'] : ['--user', `${process.getuid()}:${process.getgid()}`, '--group-add', String(sockGid())];
-  const env = { AF_WORKER: '1', AF_JOB_ID: r.job.id, PROJECT: r.job.project, HOME: '/tmp', ...(cfg.maxCpus ? { AF_WORKER_CPUS: String(cfg.maxCpus) } : {}), ...r.job.env, ...extraEnv };
+  const env = { ...r.job.env, AF_WORKER: '1', AF_JOB_ID: r.job.id, PROJECT: r.job.project, HOME: '/tmp', AF_CACHE: path.join(r.dir, '.af-cache'), ...(cfg.maxCpus ? { AF_WORKER_CPUS: String(cfg.maxCpus) } : {}), ...extraEnv };
   return ['run', '--rm', '--name', `af-job-${r.job.id}-${target}`.slice(0, 120), '--label', `af-job=${r.job.id}`, ...user,
-    '-v', '/var/run/docker.sock:/var/run/docker.sock', '-v', `${r.dir}:${r.dir}`, '-w', r.dir,
+    '-v', '/var/run/docker.sock:/var/run/docker.sock', '-v', `${r.dir}:${r.dir}`, ...(r.bare ? ['-v', `${r.bare}:${r.bare}`] : []), '-w', r.dir, // the workdir is a git worktree: its .git points into the bare repo — without it git (merge-base main, diff) fails inside the step
     ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]), image, 'make', '--no-print-directory', target];
 }
 async function execute(r) {
@@ -169,7 +169,7 @@ async function execute(r) {
   try {
     // 1) code: fetch the job's snapshot commit from the HQ into a bare cache, check it out into this tree's warm workdir
     await phase(r, 'fetch');
-    const bare = path.join(HOME, 'repos', `${job.factory}.git`);
+    const bare = path.join(HOME, 'repos', `${job.factory}.git`); r.bare = bare;
     if (!fs.existsSync(bare)) { fs.mkdirSync(bare, { recursive: true }); await run('git', ['init', '-q', '--bare', bare]); }
     const url = hqConn().base + job.git;
     let f = await run('git', [...gitAuth(), '-C', bare, 'fetch', '-q', '--no-tags', '--force', url, `+${job.ref}:${job.ref}`], { timeout: 300_000 });
@@ -182,7 +182,7 @@ async function execute(r) {
       f = await run('git', ['-C', bare, 'worktree', 'add', '-f', '--detach', r.dir, job.sha], { timeout: 120_000 });
     } else {
       f = await run('git', ['-C', r.dir, 'checkout', '-q', '-f', '--detach', job.sha], { timeout: 120_000 });
-      if (f.ok) await run('git', ['-C', r.dir, 'clean', '-fdq'], { timeout: 120_000 }); // ignored files (vendor, node_modules, caches) stay warm
+      if (f.ok) await run('git', ['-C', r.dir, 'clean', '-fdq', '-e', '/.af-cache/'], { timeout: 120_000 }); // ignored files (vendor, node_modules, caches) and .af-cache/ stay warm
     }
     if (!f.ok) throw new Error(`checkout failed: ${f.err.slice(-300)}`);
     // 2) the runner image (make + docker CLI) — built here once, natively for this CPU

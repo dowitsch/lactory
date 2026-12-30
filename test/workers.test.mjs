@@ -217,6 +217,8 @@ test('probeVerdict: highest level that still adds throughput without slowdown, o
   const Lv = (k, s, o = {}) => ({ k, runMs: Array(k).fill(s * 1000), maxLoad: 0.4, minMem: 60, failed: 0, ...o });
   assert.equal(probeVerdict([Lv(1, 60), Lv(2, 62), Lv(3, 66), Lv(4, 110)]).recommended, 3, '4 at once: p50 1.8× → stop');
   assert.equal(probeVerdict([Lv(1, 60), Lv(2, 62), Lv(3, 64, { maxLoad: 1.9 })]).recommended, 2);
+  assert.equal(probeVerdict([Lv(1, 14), Lv(2, 22), Lv(3, 30, { testFailed: 3 })]).recommended, 2, 'tests that pass alone but fail 3 at once → stop at 2');
+  assert.equal(probeVerdict([Lv(1, 14, { testFailed: 1 }), Lv(2, 15, { testFailed: 1 })]).recommended, 2, 'already red alone → not a concurrency signal');
   assert.equal(probeVerdict([Lv(1, 60), Lv(2, 62, { failed: 1 })]).recommended, 1);
   assert.equal(probeVerdict([Lv(1, 60), Lv(2, 62), Lv(3, 80)]).levels.at(-1).stop, null, '3× at 1.33× still adds 16 % throughput');
   const flat = probeVerdict([Lv(1, 60), Lv(2, 115)]);
@@ -259,4 +261,20 @@ test('probeVerdict: slower than alone is fine while still clearly faster than th
   assert.equal(probeVerdict([Lv(1, 13), Lv(2, 22.5)]).recommended, 1, 'no host time → 1.7× alone stops');
   assert.equal(probeVerdict([Lv(1, 13), Lv(2, 22.5)], 82_000).recommended, 2, 'host 82 s → 22.5 s is still a win');
   assert.equal(probeVerdict([Lv(1, 13), Lv(2, 22.5), Lv(3, 70)], 82_000).recommended, 2, '70 s ≈ the host → stop');
+});
+
+test('classify: AF-DECLINE from the step on the worker = "not on this machine" (nowork, no blame)', () => {
+  assert.equal(L.classify({ phase: 'run', exitCode: 2, tail: 'checking…\nAF-DECLINE: preview not reachable\nmake: *** [e2e] Error 1' }), 'nowork');
+  assert.equal(L.classify({ phase: 'run', exitCode: 2, tail: 'AF-DECLINEX' }), 'failed');
+  assert.equal(L.verdict('nowork'), 'local');
+});
+
+test('capacityStep: no knee while the slower jobs are still clearly faster than the host', () => {
+  const { capacityStep: step } = L; const now = 10 * 3600_000;
+  const j = (k, c, s) => ({ id: `h${k}`, workerId: 'w-a', factory: 'foli', step: 'types-php', status: 'passed', endedAt: now - 1000, concurrent: c, phases: { run: s * 1000 } });
+  const w = { id: 'w-a', info: { slotsMode: 'auto', maxSlots: 6, cpus: 12 }, cap: { slots: 2, changedAt: now - 20 * 60_000 } };
+  const hist = [j(1, 1, 6), j(2, 1, 6), j(3, 2, 12), j(4, 2, 12)];
+  const smp = Array.from({ length: 30 }, (_, k) => ({ ts: now - k * 10_000, load1: 3, memFreePct: 50, holding: 0 }));
+  assert.equal(step({ w, samples: smp, history: hist, now })?.knee, 2, 'no host time → knee');
+  assert.equal(step({ w, samples: smp, history: hist, now, baseline: { 'foli/types-php': 21 } })?.knee, undefined, '12 s < 0.7 × 21 s on the host → keep 2');
 });
