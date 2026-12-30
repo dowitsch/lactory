@@ -145,10 +145,10 @@ const commands = {
 
   sync() {
     const slugs = opt.all ? load().projects.filter((p) => trees(p)).map((p) => p.slug) : pos;
-    if (!slugs.length) die('usage: lactory sync <slug…> | --all [--dry-run]');
+    if (!slugs.length) die('usage: lactory sync <slug…> | --all [--dry-run] [--force: past a syncHold]');
     for (const slug of slugs) {
-      const r = opt.dryRun ? { ...syncPlan(slug), status: 'dry-run' } : sync(slug, { report: opt.report });
-      console.log(`${{ 'up-to-date': '✅', 'dry-run': '🔎', applied: '🔄', 'janitor-busy': '⏳', 'applied-with-conflicts': '⚠', conflict: '⚠', 'apply-failed': '✖' }[r.status] || '·'} ${slug}: ${r.status}${r.files?.length ? ` · ${r.files.length} files ${r.from.slice(0, 8)}..${r.to.slice(0, 8)}` : ''}${r.conflicts?.length ? ` · conflicts: ${r.conflicts.join(', ')}` : ''}`);
+      const r = opt.dryRun ? { ...syncPlan(slug), status: 'dry-run' } : sync(slug, { report: opt.report, force: !!opt.force });
+      console.log(`${{ 'up-to-date': '✅', 'dry-run': '🔎', applied: '🔄', 'janitor-busy': '⏳', held: '⏸', 'applied-with-conflicts': '⚠', conflict: '⚠', 'apply-failed': '✖' }[r.status] || '·'} ${slug}: ${r.status}${r.files?.length ? ` · ${r.files.length} files ${r.from.slice(0, 8)}..${r.to.slice(0, 8)}` : ''}${r.conflicts?.length ? ` · conflicts: ${r.conflicts.join(', ')}` : ''}`);
       if (opt.dryRun && r.files?.length) console.log(r.files.map((f) => `   ${f}`).join('\n'));
       if (r.error) console.log(r.error.split('\n').slice(-6).join('\n'));
       if (r.output) console.log(r.output);

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { stateDir } from '../lib/af-home.mjs';
 
@@ -105,4 +105,20 @@ test('setup: Laravel is created aside and moved into place only when complete', 
   assert.ok(!fs.existsSync(app)); assert.match(calls[0], /^rm -f af-setup-s/);
   laravelNew({ slug: 's', home, app, image: 'i' }, (c, a) => { if (a[0] === 'run') { fs.mkdirSync(path.join(home, '.setup/app')); fs.writeFileSync(path.join(home, '.setup/app/artisan'), ''); } });
   assert.ok(fs.existsSync(path.join(app, 'artisan'))); assert.ok(!fs.existsSync(path.join(home, '.setup')));
+});
+
+test('a held factory is not synced without --force; its janitor tree is not touched', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'af-hold-'));
+  const repo = new URL('..', import.meta.url).pathname;
+  const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }).trim();
+  const old = g(repo, 'rev-list', '--max-count=1', 'HEAD~5');
+  const app = path.join(tmp, 'team'); fs.mkdirSync(path.join(app, 'factory'), { recursive: true });
+  fs.writeFileSync(path.join(app, 'factory/kit.json'), JSON.stringify({ commit: old }));
+  g(app, 'init', '-q', '-b', 'main'); g(app, 'add', '-A'); g(app, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x');
+  const home = path.join(tmp, 'home'); fs.mkdirSync(home);
+  fs.writeFileSync(path.join(home, 'projects.json'), JSON.stringify({ projects: [{ slug: 'f', kind: 'adopted', team: app, janitor: path.join(tmp, 'jan'), syncHold: 'by hand' }] }));
+  const run = (force) => execFileSync('node', ['--input-type=module', '-e', `import { sync } from ${JSON.stringify(path.join(repo, 'lib/sync.mjs'))}; const r = sync('f', { force: ${force} }); console.log(r.status)`], { encoding: 'utf8', env: { ...process.env, AF_HOME: home } }).trim();
+  assert.equal(run(false), 'held');
+  assert.equal(fs.existsSync(path.join(tmp, 'jan')), false);
+  fs.rmSync(tmp, { recursive: true, force: true });
 });
