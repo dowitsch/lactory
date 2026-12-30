@@ -13,9 +13,50 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import crypto from 'node:crypto';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// ♻ Input-hash cache (janitor 2026-12-30): the type-checker pass takes 20–90 s under host load and PagePropContractTest's
+// Process has a 60 s cap → 0 green make ci for 2 h. Same inputs (every file under resources/js, tsconfig, this script,
+// the TypeScript version) → same output, printed from storage/framework/cache without loading TypeScript at all.
+const cacheFile = path.join(root, 'storage/framework/cache/page-props.json');
+const inputHash = (() => {
+    const h = crypto.createHash('sha256');
+    const walk = (dir) => {
+        for (const e of fs
+            .readdirSync(dir, { withFileTypes: true })
+            .sort((a, b) => (a.name < b.name ? -1 : 1))) {
+            const full = path.join(dir, e.name);
+            if (e.isDirectory()) walk(full);
+            else if (/\.(vue|ts|tsx|mts|d\.ts)$/.test(e.name))
+                h.update(full).update(fs.readFileSync(full));
+        }
+    };
+    walk(path.join(root, 'resources/js'));
+    for (const f of [
+        'tsconfig.json',
+        'scripts/page-props.mjs',
+        'node_modules/typescript/package.json',
+    ]) {
+        try {
+            h.update(f).update(fs.readFileSync(path.join(root, f)));
+        } catch {
+            h.update(`${f}:missing`);
+        }
+    }
+    return h.digest('hex');
+})();
+try {
+    const cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+    if (cached.hash === inputHash && typeof cached.output === 'string') {
+        process.stdout.write(cached.output);
+        process.exit(0);
+    }
+} catch {
+    /* no cache yet */
+}
+const { default: ts } = await import('typescript');
 const pagesDir = path.join(root, 'resources/js/pages');
 const VIRTUAL_SUFFIX = '.__props.ts';
 
@@ -164,7 +205,7 @@ const program = ts.createProgram({
 });
 const checker = program.getTypeChecker();
 
-/** @returns {ts.TypeNode | undefined} */
+/** @returns {import('typescript').TypeNode | undefined} */
 function definePropsTypeArgument(sourceFile) {
     let found;
 
@@ -236,4 +277,15 @@ for (const page of pages) {
     };
 }
 
-process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+const output = JSON.stringify(result, null, 2) + '\n';
+try {
+    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+    fs.writeFileSync(
+        `${cacheFile}.${process.pid}`,
+        JSON.stringify({ hash: inputHash, output }),
+    );
+    fs.renameSync(`${cacheFile}.${process.pid}`, cacheFile); // atomic: parallel test processes never read half a file
+} catch {
+    /* read-only tree: just no cache */
+}
+process.stdout.write(output);
