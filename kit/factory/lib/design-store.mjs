@@ -22,6 +22,15 @@ export function activeDesign() {
   // unreadable = say so and keep the rules of nobody rather than guessing: the console shows it, the last good version is in git
   return d ? { custom: true, design: normalize(d) } : { custom: false, broken: true, design: normalize(json(STANDARD, {})) };
 }
+// What the console runs right now. Hooks and commands follow THIS, not the newest save: a saved right starts together with the
+// teams it was made for, never in the middle of a card. Written by the console at boot.
+const stateFile = (n) => path.join(project.dirs.team, 'factory/state', n);
+const put = (f, x) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(`${f}.${process.pid}`, JSON.stringify(x)); fs.renameSync(`${f}.${process.pid}`, f); };
+export const markRunning = (a) => put(stateFile('design-active.json'), { custom: a.custom, design: a.design });
+export function runningDesign() { const a = json(stateFile('design-active.json')); return a?.design ? { custom: !!a.custom, design: normalize(a.design) } : activeDesign(); }
+export const readMove = () => json(stateFile('design-move.json'));
+export const writeMove = (m) => put(stateFile('design-move.json'), m);
+export const handovers = () => { try { const d = stateFile('shared'); return fs.readdirSync(d).filter((f) => /^handover-(?!check)[\w-]+\.md$/.test(f) && Date.now() - fs.statSync(path.join(d, f)).mtimeMs < 14 * 86400_000).map((f) => path.join(d, f)); } catch { return []; } };
 export const agentIds = (root = CODE()) => { try { return fs.readdirSync(path.join(root, '.claude/agents')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort(); } catch { return []; } };
 /** Every tree of this project: each has its own copy of the code. */
 export const trees = () => { try { return [project.dirs.team, ...fs.readdirSync(project.home).map((d) => path.join(project.home, d))]; } catch { return [project.dirs.team]; } };
@@ -122,6 +131,12 @@ function publish(t, note) {
     });
   });
 }
+/** Would this save work? Throws with words for the human, changes nothing. */
+export function checkDesign(design, agents = {}) {
+  for (const [id, a] of Object.entries(agents)) { if (!ID.test(id)) throw new Error(`"${id}" isn't a valid agent name (a–z, 0–9 and -)`); if (a && (!a.body?.trim() || !a.description?.trim())) throw new Error(`Agent "${id}" needs a description and instructions`); }
+  const known = new Set(agentIds()); for (const [id, a] of Object.entries(agents)) if (a) known.add(id); else known.delete(id);
+  const bad = validate(design, [...known]); if (bad.length) throw new Error(bad.join(' · '));
+}
 /** Save a design and/or agents. `agents`: { id: { description, model, tools, skills, body } | null (delete) }. Throws with words for the human. */
 export function saveDesign({ design, agents = {}, note = '', rev }) {
   if (applying.busy) throw new Error('The last change is still being applied. Try again in a moment.');
@@ -144,7 +159,8 @@ export function saveDesign({ design, agents = {}, note = '', rev }) {
   git(t, [...id2, 'commit', '-q', '-m', `design: ${title}\n\n${lines.join('\n')}`]);
   return { lines, done: publish(t, `🧩 Factory design: ${lines.slice(0, 5).join('; ') || title}`) };
 }
-export function undo(commit) {
+/** `stop(design)` → true: don't publish, return what the undo would lead to (it makes teams leave, so it needs a move). */
+export function undo(commit, stop = () => false) {
   if (!/^[0-9a-f]{6,40}$/.test(commit || '')) throw new Error('unknown change');
   if (applying.busy) throw new Error('The last change is still being applied. Try again in a moment.');
   if (!history(60).some((h) => h.commit === commit && h.undo)) throw new Error("This change can't be undone here");
@@ -152,6 +168,11 @@ export function undo(commit) {
   try { git(t, [...id2, 'revert', '--no-commit', commit]); } catch { freshTree(); throw new Error('Something newer builds on this change, so it can’t be undone on its own.'); }
   const now = json(path.join(t, 'factory/design.json'));
   const bad = now ? validate(now, agentIds(t)) : []; if (bad.length) { freshTree(); throw new Error(`Undoing this would break the design: ${bad[0]}`); }
+  const goal = normalize(now || json(STANDARD, {}));
+  if (stop(goal)) {
+    const agents = {}; for (const f of git(t, ['diff', '--name-only', 'main', '--', '.claude/agents']).split('\n').filter(Boolean)) { const md = read(path.join(t, f)); const { id: _, ...a } = parseAgent(md); agents[path.basename(f, '.md')] = md ? a : null; }
+    freshTree(); return { move: { design: goal, agents } };
+  }
   git(t, [...id2, 'commit', '-q', '-m', `design: Undo "${subject.slice(0, 80)}"`]);
   return { done: publish(t, `🧩 Undone: ${subject}`) };
 }

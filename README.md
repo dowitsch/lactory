@@ -134,6 +134,16 @@ Open **Designer** in the console. It shows your factory as a map: teams, their a
 - **History:** every change to the factory is listed, also the ones the Janitor makes on its own. Each has an **Undo**.
 - **Save as:** keep a design and pick it for a new app. **Standard** and **Mini** are built in. In the terminal: `./lactory new "My App" --design mini`.
 
+### Move to a new factory
+
+Small changes can be saved while the factory runs. When teams would leave (you switch one off, delete it or load another saved factory), **Save** becomes **Move…** and the old factory closes properly first:
+
+1. No new cards are started. For each open card of a leaving team you choose: finish it first, give it to another team, or put it back on the board.
+2. Unfinished code goes on a branch. Leaving teams write a handover note, and the Janitor checks that nothing is lost.
+3. The new factory starts, and its teams pick up the cards and the notes.
+
+You can cancel until the new factory is being started, or press **Switch now** to skip the waiting. Your app, its database, the board and the Live site are not touched. **Undo** in the history brings the old teams back, not the work done since.
+
 Outside tools (MCP) that need a key read it from `secrets/mcp.env` in the factory's folder, never from the design.
 
 One limit: file rights cover the normal ways to read and write. A write from a script is noticed and put back, but a script that hides which file it reads can't be stopped, so don't use this to keep secrets from an agent.

@@ -9,3 +9,10 @@
 - **Reuse:** `AF_HOME/designs/*.json` (design + its agents), `AF_HOME/library/agents/*.md`.
 - **Locked:** the safety guard, protected files, acting as another team. The Janitor may edit the design (it shows in the history) and always reaches every team and the board.
 - **Not covered:** hiding a file from a script that builds its name at run time; machines (set in the HQ) are not on the map.
+
+## Moving to a new factory
+
+- `lib/move.mjs` (pure: who leaves, card choices, what to write on the board) and `server/move.mjs` (closing → handover → check → switching → done; held / failed / cancelled). State: `factory/state/design-move.json`, so a restart carries on.
+- Every step is code with a time limit (15 min to go idle, 5 min for a note or the check). Agents only add knowledge.
+- Cards change team at the boot of the new factory, never before. The same step catches teams that vanished without a move.
+- Hooks and commands follow `design-active.json` (written at boot): new rights start together with the teams they were made for.

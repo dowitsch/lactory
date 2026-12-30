@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { appendEvent, readStdin, STATE } from '../../factory/lib/store.mjs';
-import { activeDesign, agentIds, trees, sharedPath, hash, fileLog, recordWrites } from '../../factory/lib/design-store.mjs';
+import { runningDesign, agentIds, trees, sharedPath, hash, fileLog, recordWrites } from '../../factory/lib/design-store.mjs';
 import { memberAllowed, fileFor, canRead, canWrite, commandViolation, team } from '../../factory/lib/design.mjs';
 
 const role = process.env.FACTORY_ROLE;
@@ -26,7 +26,11 @@ const pre = h.hook_event_name !== 'PostToolUse';
 if (pre && role !== 'janitor' && ['Edit', 'Write'].includes(tool) && /\/factory\/design\.json$/.test(abs)) deny('only the human and the Janitor change the design');
 if (pre && cmd && /\bFACTORY_ROLE=|\/api\/design\b/.test(cmd)) deny('an agent may not act as another team or change the design');
 
-const { custom, design: d } = activeDesign();
+// The files the rules live in: readable, and only the Janitor may write design.json with a command
+if (pre && cmd) { const why = commandViolation({ files: ['design-active.json', 'design-move.json', ...(role === 'janitor' ? [] : ['design.json'])].map((p) => ({ path: p, write: [], read: '*' })) }, cmd, who); if (why) deny(why); }
+if (pre && ['Edit', 'Write'].includes(tool) && /\/design-(active|move)\.json$/.test(abs)) deny('only the console writes this file');
+
+const { custom, design: d } = runningDesign();
 if (!custom || !team(d, role)) process.exit(0);
 
 const snap = path.join(STATE, `.design-${String(h.tool_use_id || h.session_id || 'x').replace(/[^\w-]/g, '')}`);

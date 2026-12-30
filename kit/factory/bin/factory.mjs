@@ -10,7 +10,8 @@ import {
 } from '../lib/store.mjs';
 import * as bobStore from '../lib/bob.mjs';
 import { project, previewUrl, chiefInbox } from '../lib/project.mjs';
-import { activeDesign } from '../lib/design-store.mjs';
+import { runningDesign, readMove } from '../lib/design-store.mjs';
+import { RUNNING } from '../lib/move.mjs';
 import { boardRight, linkRight, customTeams, BUILTIN } from '../lib/design.mjs';
 
 const [cmd, sub, ...rest] = process.argv.slice(2);
@@ -32,7 +33,7 @@ function flags(list) {
 const agent = process.env.FACTORY_AGENT || 'foreman';
 // 🧩 rights from the factory design: only for sessions the console started, and only once a design was saved
 const ROLE = process.env.FACTORY_ROLE || '';
-const ACTIVE = ROLE ? activeDesign() : { custom: false };
+const ACTIVE = ROLE ? runningDesign() : { custom: false };
 const mayBoard = (right, what) => { if (ACTIVE.custom && !boardRight(ACTIVE.design, ROLE, right)) die(`the factory design doesn't let ${ROLE} ${what}`); };
 const die = (msg) => { console.error(`✖ ${msg}`); process.exit(1); };
 // 🛤 thrown inside the board lock (finally releases it), reported by the top-level catch below
@@ -105,6 +106,7 @@ const commands = {
         if (!STATUSES.includes(status)) die(`status must be one of: ${STATUSES.join(', ')}`);
         if (status === 'approved') mayBoard('approve', 'approve cards');
         else if (status === 'changes') { if (ACTIVE.custom && !['return', 'take'].some((r) => boardRight(ACTIVE.design, ROLE, r))) mayBoard('return', 'send cards back'); } else mayBoard('take', 'move cards');
+        if (ROLE && ['building', 'review'].includes(status) && RUNNING.includes(readMove()?.phase) && ['backlog', 'spec', 'ready'].includes(findTask(board(), id).status)) die('the factory is closing for a move to a new one: start no new cards. End your turn');
         const bounce = status === 'changes' && opt.note && !/^foreman/.test(agent) && ACTIVE.custom; // sent back by another team: the note is the feedback the builder works through
         // 🎨 manualApprove cards (the UX release candidate) always wait for the human's Approve, even under full send
         // 🎨 UX orders never ship on their own: finished = delivered to the UX branch (the UX lead merges it next round)
@@ -352,7 +354,7 @@ const commands = {
     const kind = args.includes('--work') ? 'work' : args.includes('--return') ? 'return' : 'talk';
     const [lane, ...words] = args.filter((a) => a !== '--work' && a !== '--return');
     const text = words.join(' ').trim();
-    const lanes = ['foreman', 'foreman-b', 'product', 'janitor', 'ux', 'quick', ...customTeams(activeDesign().design).map((t) => t.id)];
+    const lanes = ['foreman', 'foreman-b', 'product', 'janitor', 'ux', 'quick', ...customTeams(runningDesign().design).map((t) => t.id)];
     if (!lanes.includes(lane) || !text) die(`usage: tell [--work|--return] <${lanes.join('|')}> "text"`);
     if (ACTIVE.custom && !linkRight(ACTIVE.design, ROLE, lane, kind)) die(`the factory design doesn't let ${ROLE} ${{ talk: 'message', work: 'give work to', return: 'send work back to' }[kind]} ${lane}`);
     const head = { talk: `[from ${agent}]`, work: `[WORK from ${agent}: do this]`, return: `[SENT BACK by ${agent}: fix this]` }[kind];

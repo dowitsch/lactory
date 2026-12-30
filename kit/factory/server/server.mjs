@@ -22,9 +22,10 @@ import { janitorStats, recordHealth } from '../lib/janitor-stats.mjs';
 import { staticTarget } from './static.mjs';
 import { project, prompt, fill } from '../lib/project.mjs';
 import { firstChange } from '../lib/first-change.mjs';
-import { activeDesign, ensureShared, mcpServers, saveDesign, undo, saveAs, savedDesign, savedDesigns, saveToLibrary, library, skills, catalog, history, revision, applying } from '../lib/design-store.mjs';
+import { activeDesign, markRunning, handovers, ensureShared, mcpServers, saveDesign, undo, saveAs, savedDesign, savedDesigns, saveToLibrary, library, skills, catalog, history, revision, applying } from '../lib/design-store.mjs';
 import { isOn, team as designTeam, teamBrief, linkRight, normalize as normalizeDesign, BUILTIN } from '../lib/design.mjs';
 import { createTeams, teamsTick } from './teams.mjs';
+import { createMove, movingNow } from './move.mjs';
 
 const PORT = Number(process.env.FACTORY_PORT || project.consolePort);
 const BIND = (process.env.FACTORY_BIND || '0.0.0.0').split(',');
@@ -241,9 +242,10 @@ const enabled = process.env.FACTORY_RUNNER === '1';
 // 🧩 The design this console runs (read once: a saved change restarts the console when everyone is idle)
 const DESIGN = activeDesign(); const D = DESIGN.design;
 if (DESIGN.custom) try { ensureShared(D); } catch (e) { console.error(`design files: ${e.message}`); }
+if (enabled && !READ_ONLY) try { markRunning(DESIGN); } catch (e) { console.error(`design: ${e.message}`); }
 if (DESIGN.broken) console.error('factory/design.json is not readable: running the Standard design');
 const teamOn = (id, fallback = true) => (DESIGN.custom ? isOn(D, id, fallback) : fallback);
-const brief = (id) => (DESIGN.custom ? `\n\n${teamBrief(D, id, ROOT_DIR_TEAM)}` : '');
+const brief = (id) => { const h = DESIGN.custom ? handovers() : []; return DESIGN.custom ? `\n\n${teamBrief(D, id, ROOT_DIR_TEAM)}${h.length ? `\nTeams that left wrote handover notes. Read one when you take over its card or its job: ${h.join(', ')}` : ''}` : ''; };
 /** Leader model + tools from the design for a built-in team; `own` = what config.json says. */
 const leadArgs = (id, own) => { const m = (DESIGN.custom && designTeam(D, id)?.leader.model) || own; return m && m !== 'inherit' ? ['--model', m] : []; };
 const tools = (id) => (DESIGN.custom ? { mcpServers: () => mcpServers(D, id) } : {});
@@ -309,11 +311,14 @@ const ux = enabled && teamOn('ux', config().ux?.enabled !== false) ? createRunne
 const teams = enabled && DESIGN.custom ? createTeams({ port: PORT, onChange, design: D, playbook: FOREMAN_PLAYBOOK, note: CONTEXT_NOTE(ROOT_DIR_TEAM), root: ROOT_DIR }) : {}; // 🧩 the human's own teams
 const runners = [runner, product, janitor, quick, laneB, bob, ux, ...Object.values(teams)].filter(Boolean);
 const BY_LANE = { foreman: teamOn('foreman') ? runner : null, product, janitor, quick, bob, 'foreman-b': laneB, ux, ...teams };
+const move = createMove({ design: D, custom: DESIGN.custom, runners: BY_LANE, dirs: { foreman: ROOT_DIR_TEAM, 'foreman-b': project.dirs.laneB, ux: UX_DIR, quick: QUICK_DIR, janitor: JANITOR_DIR, ...Object.fromEntries(Object.keys(teams).map((id) => [id, path.join(project.home, `lane-${id}`)])) } });
+if (enabled && !READ_ONLY) try { move.boot(); } catch (e) { console.error(`move: ${e.message}`); }
+let moveAt = 0; let moveErr = '';
 const laneRunner = (lane) => BY_LANE[lane] || (lane && lane !== 'foreman' ? null : runner);
 let lastChange = { at: 0, v: null };
 /** Newest change to how the factory works (git, so at most once a minute): the console shows a dot when it wasn't you. */
 const designChange = () => { if (Date.now() - lastChange.at > 60_000) { let v = null; try { const h = history(30)[0]; v = h && { rev: h.commit, by: h.by }; } catch { /* no git here */ } lastChange = { at: Date.now(), v }; } return lastChange.v; };
-const designInfo = () => ({ change: designChange(), name: D.name, custom: DESIGN.custom, broken: !!DESIGN.broken, applying: applying.busy, error: applying.error, teams: D.teams.map((t) => ({ id: t.id, name: t.name, on: BY_LANE[t.id] !== null && !!BY_LANE[t.id], own: !BUILTIN.includes(t.id), about: t.job })) });
+const designInfo = () => ({ move: move.info(), change: designChange(), name: D.name, custom: DESIGN.custom, broken: !!DESIGN.broken, applying: applying.busy, error: applying.error, teams: D.teams.map((t) => ({ id: t.id, name: t.name, on: BY_LANE[t.id] !== null && !!BY_LANE[t.id], own: !BUILTIN.includes(t.id), about: t.job })) });
 
 
 // ---------- 🌙 night mode: the human is away → decide alone, keep going until the board is done ----------
@@ -786,8 +791,13 @@ async function designPost(what, b) {
       const why = await Promise.race([r.done, new Promise((ok) => setTimeout(() => ok(null), 20_000))]);
       return why ? { error: why } : { ok: true, nothing: !!r.nothing, pending: why === null };
     };
-    if (what === '') return await wait(saveDesign(b));
-    if (what === '/undo') return await wait(undo(b.commit));
+    const leaves = (d) => enabled && move.plan(normalizeDesign(d)).leaving.length > 0;
+    if (what === '/move') { move.start(b); dirty = true; return { ok: true }; }
+    if (what === '/move-cancel') { move.cancel(); dirty = true; return { ok: true }; }
+    if (what === '/move-now') { move.hurry(); dirty = true; return { ok: true }; }
+    if (['', '/undo'].includes(what) && movingNow()) return { error: 'A move to a new factory is running. Wait for it or cancel it first.' };
+    if (what === '') return leaves(b.design) ? { error: 'A team leaves with this change, so it needs a move. Reload the page and save again.' } : await wait(saveDesign(b));
+    if (what === '/undo') { const r = undo(b.commit, leaves); return r.move ? { ok: true, move: r.move } : await wait(r); }
     if (what === '/save-as') return { ok: true, ...saveAs(b) };
     if (what === '/library') { saveToLibrary(b.id); return { ok: true }; }
     return { error: 'unknown' };
@@ -892,7 +902,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/') && req.method === 'POST') return await api(req, res, url);
 
     // 🎨 console v2 lives in public/v2/: a directory serves its index.html (/v2 → /v2/ so relative imports resolve)
-    if (url.pathname === '/lib/design.mjs') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); return fs.createReadStream(path.join(ROOT_DIR, 'factory/lib/design.mjs')).pipe(res); } // the designer checks with the same rules
+    if (/^\/lib\/(design|move)\.mjs$/.test(url.pathname)) { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); return fs.createReadStream(path.join(ROOT_DIR, 'factory', url.pathname)).pipe(res); } // the designer checks with the same rules
     const { file, redirect, temporary } = staticTarget(PUBLIC, url.pathname, url.search);
     if (redirect) { res.writeHead(temporary ? 302 : 301, { Location: redirect }); return res.end(); }
     if (!file) { res.writeHead(404); return res.end('not found'); }
@@ -930,9 +940,10 @@ setInterval(() => {
   nightGates();
   teamNudge();
   // 🖥 UX rounds are an optional loop: they wait while the host is under pressure or an HQ directive is open (2 build lanes, not 3)
-  try { if (!underPressure() && !hqDirectives() && uxTick({ ux, fresh: freshThenPrompt, board: board(), ciAge: makeCiRunning(UX_DIR) })) dirty = true; } catch (e) { appendEvent({ type: 'runner', agent: 'ux', detail: `ux tick failed: ${String(e.message || e).slice(0, 120)}` }); }
+  try { if (Date.now() - moveAt > 2000 && enabled && !READ_ONLY) { moveAt = Date.now(); if (move.tick()) dirty = true; } } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== moveErr) { moveErr = m; appendEvent({ type: 'runner', agent: 'janitor', detail: `move: ${m}` }); } }
+  try { if (!movingNow() && !underPressure() && !hqDirectives() && uxTick({ ux, fresh: freshThenPrompt, board: board(), ciAge: makeCiRunning(UX_DIR) })) dirty = true; } catch (e) { appendEvent({ type: 'runner', agent: 'ux', detail: `ux tick failed: ${String(e.message || e).slice(0, 120)}` }); }
   watchdog();
-  try { if (DESIGN.custom && enabled && teamsTick({ design: D, runners: BY_LANE, fresh: freshThenPrompt, paused: draining() || underPressure() })) dirty = true; } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== teamsErr) { teamsErr = m; appendEvent({ type: 'runner', agent: 'janitor', detail: `team wake-up failed: ${m}` }); } }
+  try { if (DESIGN.custom && enabled && teamsTick({ design: D, runners: BY_LANE, fresh: freshThenPrompt, paused: !!movingNow() || draining() || underPressure() })) dirty = true; } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== teamsErr) { teamsErr = m; appendEvent({ type: 'runner', agent: 'janitor', detail: `team wake-up failed: ${m}` }); } }
   try { // 🛟 deliver handoffs, report finished cards, wake Bob (cheap: plain reads unless something is pending)
     const r = bobTick({ bob, lanes: { janitor, quick, foreman: runner }, timeline, board: board(), fresh: freshThenPrompt, bobDir: BOB_DIR });
     if (r.delivered || r.woke) dirty = true;

@@ -11,8 +11,8 @@ const input = h.tool_input || {};
 const type = String(input.subagent_type || '');
 if (!/-engineer(-junior)?$/.test(type)) process.exit(0); // builders only (laravel/vue/homelab/… engineers)
 
-const { activeDesign } = await import('../../factory/lib/design-store.mjs');
-if (!activeDesign().design.checks.briefs) process.exit(0); // switched off in the designer
+const { runningDesign } = await import('../../factory/lib/design-store.mjs');
+if (!runningDesign().design.checks.briefs) process.exit(0); // switched off in the designer
 
 const prompt = String(input.prompt || '');
 // Code paths only: spec/plan paths (docs/, factory/, .claude/) passed the gate without a pack (foli 12-29: T-486 S1 $10, T-487

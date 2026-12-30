@@ -3,11 +3,11 @@
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { appendEvent, readStdin, readJSON, writeJSON, STATE } from '../../factory/lib/store.mjs';
-import { activeDesign } from '../../factory/lib/design-store.mjs';
+import { runningDesign } from '../../factory/lib/design-store.mjs';
 
 const role = process.env.FACTORY_ROLE; const h = readStdin();
 if (!role || h.stop_hook_active) process.exit(0);
-const { custom, design } = activeDesign();
+const { custom, design } = runningDesign();
 const checks = custom ? design.checks.custom.filter((c) => c.teams === '*' || (c.teams || []).includes(role)) : [];
 if (!checks.length) process.exit(0);
 const cwd = process.env.CLAUDE_PROJECT_DIR || process.cwd(); const file = path.join(STATE, 'design-checks.json');

@@ -67,3 +67,8 @@
   .dz__side .icon-btn { min-width: var(--touch); min-height: var(--touch); } .dz__body input:not([type="checkbox"]), .dz__body select, .dz__body textarea { font-size: 16px; min-height: var(--touch); }
   .dz-plug { opacity: 1; } .dz-chip { padding: 6px 9px; }
 }
+
+.dz__news--move { background: rgba(245, 181, 68, .12); }
+.dz-ol { margin: 0; padding-left: 20px; color: var(--ink-2); display: grid; gap: 4px; }
+.dz-rows .dz-mv { display: grid; gap: 8px; } .dz-rows .dz-mv select { width: 100%; }
+@media (max-width: 1023px) { .dz__news { flex-wrap: wrap; } .dz__news span { flex-basis: 100%; } .dz__news .btn { min-height: var(--touch); } }

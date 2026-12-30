@@ -6,6 +6,7 @@ import { icon } from './icons.js';
 import { hydrateIcons } from './shell.js';
 import { laneState } from './logic.js';
 import * as D from '../../lib/design.mjs';
+import { movePlan, choose } from '../../lib/move.mjs';
 
 const $ = (id) => document.getElementById(id);
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -21,6 +22,7 @@ const ABOUT = {
 };
 const PLACE = { product: 'the app folder', foreman: 'the app folder', janitor: 'its own copy, for changes to the factory', quick: 'its own copy, so small changes never wait', ux: 'its own copy', bob: 'its own folder, no code', 'foreman-b': 'its own copy' };
 
+let picks = {}; // move: card id → 'finish' | 'board' | 'hand:<team>'
 let info = null; // last GET /api/design
 let draft = null; let base = ''; let edits = {}; // edits: agent id → { description, model, tools, skills, body } | null
 let sel = { kind: 'home' };
@@ -222,12 +224,33 @@ const homePanel = () => `<p>Click a card to change it. Drag its dot onto another
   <div class="dz-btns" role="group" aria-label="Arrows on the map">${[['talk', 'Messages'], ['board', 'Board'], ['files', 'Files']].map(([k, l]) => `<button type="button" class="btn" data-show="${k}" aria-pressed="${show[k]}">${l}</button>`).join('')}</div>
   ${field('Name of this factory', `<input data-act="d-name" value="${esc(draft.name)}" maxlength="40">`)}${info.custom ? '' : '<p class="dz-note">This is the standard factory. From your first save on, the rules on this map are enforced.</p>'}`;
 
-const TITLE = { home: 'How this factory works', board: 'Board', agents: 'Agents', rules: 'Checks', mcp: 'Outside tools', saved: 'Saved factories', history: 'History', newagent: 'New agent', you: 'You' };
+const plan = () => movePlan(JSON.parse(base), draft, ctx.S?.board?.tasks || [], (ctx.S?.design?.teams || []).filter((t) => t.on).map((t) => t.id));
+const CARD_STATE = { building: 'being built', review: 'being checked', changes: 'being reworked' };
+function movePanel() {
+  const p = plan(); const names = (l) => esc(l.map((t) => t.name).join(', ')); const n = p.cards.length;
+  if (!p.leaving.length) return '<p>No team leaves any more. You can simply save.</p>';
+  return `<p>Teams leave with this change, so the old factory closes properly first. Your app, its data, the board and the Live site stay as they are.</p>
+    ${sect('Teams', `<ul class="dz-rows"><li><span>Leaving</span><b>${names(p.leaving)}</b></li>${p.staying.length ? `<li><span>Staying</span><b>${names(p.staying)}</b></li>` : ''}${p.coming.length ? `<li><span>New</span><b>${names(p.coming)}</b></li>` : ''}</ul>`)}
+    ${sect('Open cards', n ? `<ul class="dz-rows dz-rows--big">${p.cards.map((c) => { const cur = picks[c.id] || c.do; return `<li class="dz-mv"><span><b>${esc(c.id)} ${esc(c.title)}</b><small>${esc(`${nameOf2(c.from)}, ${CARD_STATE[c.status]}`)}</small></span><select data-act="mv:${esc(c.id)}" aria-label="${esc(`What happens with ${c.id}`)}">${opt('finish', 'Finish it first', cur)}${p.heirs.map((h) => opt(`hand:${h.id}`, `Give it to ${h.name}`, cur)).join('')}${opt('board', 'Back to the board', cur)}</select></li>`; }).join('')}</ul>` : '<p class="dz-none">Leaving teams have nothing open.</p>', n ? 'Unfinished code is kept on a branch.' : '')}
+    ${p.follow.length && p.heirs.length ? `<p class="dz-note">${esc(p.follow.join(', '))}: already built. ${esc(p.heirs[0].name)} looks after ${p.follow.length > 1 ? 'them' : 'it'} from now on.</p>` : ''}
+    ${sect('What happens', '<ol class="dz-ol"><li>No new cards are started.</li><li>The cards above are finished or passed on.</li><li>Leaving teams write down what they know. The Janitor checks it.</li><li>The new factory starts.</li></ol>')}
+    <div class="dz-btns">${btn('mv-start', 'Start the move', 'btn--primary')}${btn('mv-now', 'Switch now')}</div><p class="dz-note">“Switch now” stops the leaving teams, doesn’t wait for cards and skips their notes. Code is still kept.</p>`;
+}
+const nameOf2 = (id) => D.team(JSON.parse(base), id)?.name || id;
+function paintMove() {
+  const m = ctx.S?.design?.move; const on = m && (m.phase !== 'done' || Date.now() - m.doneAt < 10 * 60_000); $('dzMove').hidden = !on; if (!on) return;
+  const left = m.left.length; const text = { closing: left ? `Closing this factory: ${left} card${left > 1 ? 's' : ''} left (${m.left.join(', ')})` : 'Closing this factory', handover: 'The leaving teams hand over', check: 'The Janitor checks the handover', switching: `Starting “${m.name}” as soon as everyone is free`, held: `The Janitor found a problem: ${m.problem}`, failed: `The move stopped: ${m.problem}`, done: `Moved to “${m.name}”` }[m.phase];
+  const html = `<span>${esc(text)}</span>${['closing', 'handover'].includes(m.phase) ? btn('mv-hurry', 'Switch now') : m.phase === 'held' ? btn('mv-hurry', 'Switch anyway') : ''}${['switching', 'done'].includes(m.phase) ? '' : btn('mv-cancel', 'Cancel move', 'btn--ghost')}`;
+  if ($('dzMove').dataset.h !== html) { $('dzMove').dataset.h = html; $('dzMove').innerHTML = html; }
+}
+const moving = () => { const p = ctx.S?.design?.move?.phase; return !!p && p !== 'done'; };
+
+const TITLE = { move: 'Move to a new factory', home: 'How this factory works', board: 'Board', agents: 'Agents', rules: 'Checks', mcp: 'Outside tools', saved: 'Saved factories', history: 'History', newagent: 'New agent', you: 'You' };
 function paintPanel(ctx) {
   const t = sel.kind === 'team' && teamOf(sel.id); const f = sel.kind === 'file' && draft.files.find((x) => x.id === sel.id); const a = sel.kind === 'agent' && agent(sel.id);
   if ((sel.kind === 'team' && !t) || (sel.kind === 'file' && !f) || (sel.kind === 'agent' && !a)) sel = { kind: 'home' };
   $('dzSideTitle').textContent = t ? t.name : f ? f.path : a ? a.id : TITLE[sel.kind];
-  $('dzSideBody').innerHTML = t ? teamPanel(t, ctx.S) : f ? filePanel(f) : a ? agentPanel(a) : { home: homePanel, board: boardPanel, agents: listPanel, rules: rulesPanel, mcp: mcpPanel, saved: savedPanel, history: historyPanel, newagent: newAgentPanel, you: () => '<p>Write to any team in its chat. Teams come to you for approvals and questions.</p>' }[sel.kind]();
+  $('dzSideBody').innerHTML = t ? teamPanel(t, ctx.S) : f ? filePanel(f) : a ? agentPanel(a) : { home: homePanel, board: boardPanel, agents: listPanel, rules: rulesPanel, mcp: mcpPanel, saved: savedPanel, history: historyPanel, newagent: newAgentPanel, move: movePanel, you: () => '<p>Write to any team in its chat. Teams come to you for approvals and questions.</p>' }[sel.kind]();
   $('dzSide').classList.toggle('is-open', sel.kind !== 'home'); $('dzClose').hidden = sel.kind === 'home';
   if (ctx.S?.readOnly) for (const el of $('dzSideBody').querySelectorAll('input,select,textarea,button[data-act]')) el.disabled = true;
 }
@@ -235,8 +258,8 @@ function paintBar(ctx) {
   const d = dirty(); const bad = d ? problems() : []; const list = d ? changes() : []; const stale = d && info.latest && info.latest !== info.rev;
   $('dzBar').hidden = !d;
   $('dzBarText').innerHTML = bad.length ? `<b class="is-bad">${esc(bad[0])}</b>${bad.length > 1 ? `<span>and ${bad.length - 1} more</span>` : ''}` : stale ? '<b class="is-bad">The factory changed meanwhile.</b><span>Discard to load the new state, then make your change again.</span>' : `<b>${list.length || 1} change${list.length > 1 ? 's' : ''}</b><span>${esc(list.join(' · ') || 'Cards moved')}</span>`;
-  $('dzSave').disabled = saving || bad.length > 0 || stale || !!ctx.S?.readOnly; $('dzSave').textContent = saving ? 'Saving…' : 'Save';
-  const news = seenNews(); $('dzNews').hidden = !news.length || sel.kind === 'history';
+  $('dzSave').disabled = saving || moving() || bad.length > 0 || stale || !!ctx.S?.readOnly; $('dzSave').textContent = saving ? 'Saving…' : d && !bad.length && plan().leaving.length ? 'Move…' : 'Save';
+  paintMove(); const news = moving() ? [] : seenNews(); $('dzNews').hidden = !news.length || sel.kind === 'history';
   if (news.length) $('dzNewsText').textContent = `${news[0].by} changed the factory: ${news[0].lines[0] || news[0].subject}${news.length > 1 ? ` (and ${news.length - 1} more)` : ''}`;
   const st = info.error ? `Last change failed: ${info.error}` : info.applying ? 'Saving your change…' : info.waiting ? 'Saved. Starts when your teams are free.' : info.broken ? 'The saved design can’t be read. Running Standard. Use History to undo.' : draft.name;
   $('designerStatus').textContent = st; $('designerStatus').classList.toggle('is-needs', !!info.error || !!info.broken);
@@ -307,12 +330,17 @@ async function send(what, body) {
   return null;
 }
 async function save() {
-  if (saving || problems().length) return; saving = true; paintBar(ctx);
+  if (saving || problems().length) return; if (plan().leaving.length) { pick('move'); return; } saving = true; paintBar(ctx);
   const r = await send('', { design: draft, agents: edits, rev: info.rev }); saving = false;
   if (r) { base = JSON.stringify(draft); edits = {}; ctx.toast(r.pending ? 'Saving takes a moment…' : 'Saved'); await load(); } else paintBar(ctx);
 }
+async function startMove(now) {
+  const p = plan(); try { choose(p, picks); } catch (e) { ctx.toast(e.message); return; }
+  if (await send('/move', { design: draft, agents: edits, cards: picks, now })) { picks = {}; sel = { kind: 'home' }; draft = null; edits = {}; ctx.toast(now ? 'Switching' : 'The factory is closing'); await load(); }
+}
 const val = (id) => $(id)?.value.trim() || '';
 const ACT = {
+  'mv-start': () => startMove(false), 'mv-now': () => startMove(true), 'mv-hurry': async () => { if (await send('/move-now', {})) ctx.toast('Switching'); }, 'mv-cancel': async () => { if (await send('/move-cancel', {})) ctx.toast('Cancelled. Everything goes on as before.'); },
   reload: () => load(), 'team-del': () => { removeTeam(sel.id); pick('home'); }, 'file-del': () => { draft.files = draft.files.filter((f) => f.id !== sel.id); for (const t of draft.teams) t.triggers = t.triggers.filter((g) => g.file !== sel.id); delete draft.layout[sel.id]; pick('home'); },
   'a-del': () => { if (info.agents.some((a) => a.id === sel.id)) edits[sel.id] = null; else delete edits[sel.id]; for (const f of draft.files) { if (f.write !== '*') f.write = f.write.filter((x) => x !== sel.id); if (f.read !== '*') f.read = f.read.filter((x) => x !== sel.id); } pick('agents'); },
   'a-lib': async () => { if (edits[sel.id]) { ctx.toast('Save the factory first, then keep the agent.'); return; } if (await send('/library', { id: sel.id })) { ctx.toast('Kept. You find it in every factory.'); await load({ keep: true }); } },
@@ -336,7 +364,7 @@ async function act(name, el) {
   if (k === 'lib-add') { useLib(a); pick('agent', a); return; }
   if (k === 'm-del') t.members.splice(a, 1); else if (k === 't-del') t.triggers.splice(a, 1); else if (k === 'chk-del') draft.checks.custom.splice(a, 1);
   else if (k === 'mcp-del') { delete draft.mcp[a]; for (const x of draft.teams) x.mcp = x.mcp.filter((m) => m !== a); }
-  else if (k === 'undo') { if (dirty()) { ctx.toast('Save or discard your own changes first.'); return; } el.disabled = true; el.textContent = 'Undoing…'; const r = await send('/undo', { commit: a }); if (r) ctx.toast('Undone'); await load(); return; }
+  else if (k === 'undo') { if (dirty()) { ctx.toast('Save or discard your own changes first.'); return; } el.disabled = true; el.textContent = 'Undoing…'; const r = await send('/undo', { commit: a }); if (r?.move) { draft = D.normalize(r.move.design); edits = r.move.agents; pick('move'); return; } if (r) ctx.toast('Undone'); await load(); return; }
   else if (k === 'use') {
     const r = await fetch(`/api/design/saved/${encodeURIComponent(a)}`); if (!r.ok) { ctx.toast('That design can’t be loaded'); return; } const d = await r.json();
     for (const [id, md] of Object.entries(d.agents || {})) { const { id: _, ...x } = D.parseAgent(md); const cur = agent(id); if (!cur || D.writeAgent(id, cur) !== D.writeAgent(id, x)) edits[id] = x; }
@@ -348,6 +376,7 @@ async function act(name, el) {
 function change(name, el) {
   const [k, a, b] = name.split(':'); const v = el.type === 'checkbox' ? el.checked : el.value; const t = sel.kind === 'team' ? teamOf(sel.id) : null; const f = sel.kind === 'file' ? draft.files.find((x) => x.id === sel.id) : null; const list = (arr, x, on) => (on ? [...new Set([...arr, x])] : arr.filter((y) => y !== x));
   switch (k) {
+    case 'mv': picks[a] = v; break;
     case 'd-name': draft.name = v; return 'soft';
     case 'team-name': t.name = v; $('dzSideTitle').textContent = v; return 'soft';
     case 'team-job': t.job = v; return 'soft';
