@@ -43,7 +43,9 @@ if (s) {
     // its make ci OR a direct test run (docker/flock … artisan test | vendor/bin/pest) in the lane tree = work (same rule as the console's
     // makeCiRunning); ❌ only when nothing runs or the run is older than 120 min (foli 2026-12-30: lock queue → 100-min CIs, false ❌ wakes)
     const ciMin = Number(sh(`for p in $(pgrep -f '^make ci|artisan test|vendor/bin/pest'); do [ "$(readlink /proc/$p/cwd)" = "${laneTree}" ] && ps -o etimes= -p $p; done | sort -n | tail -1`) || 0) / 60;
-    if (idle && mine.length && idleMin > 15 && ciMin > 0 && ciMin < 120) warn.push(`FLOW: lane ${lane} idle ${Math.round(idleMin)} min on ${mine[0].id} while its test run is ${Math.round(ciMin)} min old (heavy-step lock queue / slow host)`);
+    // usage-limit pause with an auto-resume scheduled = not stuck; a ❌ here woke the janitor into the same limit (foli 2026-12-30)
+    if (idle && mine.length && r.resumeAt > now) warn.push(`FLOW: lane ${lane} paused on the usage limit — auto-resume ${new Date(r.resumeAt).toISOString().slice(11, 16)} UTC (${mine[0].id})`);
+    else if (idle && mine.length && idleMin > 15 && ciMin > 0 && ciMin < 120) warn.push(`FLOW: lane ${lane} idle ${Math.round(idleMin)} min on ${mine[0].id} while its test run is ${Math.round(ciMin)} min old (heavy-step lock queue / slow host)`);
     else if (idle && mine.length && idleMin > 15) bad.push(`FLOW: lane ${lane} idle ${Math.round(idleMin)} min while its card ${mine[0].id} is ${mine[0].status}${ciMin ? ` and its test run is ${Math.round(ciMin)} min old` : ''} — wake its foreman (continue ${mine[0].id})`);
     if (idle && !mine.length && startable.length) {
       // drop the "🛤 lane B: you work ONLY in …" banner, it hid the verdict from the regex (false ⚠ 16:02 + 17:0x)
