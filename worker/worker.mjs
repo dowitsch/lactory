@@ -247,15 +247,16 @@ async function reply(text, kind = 'chat', replyTo = null, from = 'worker', data 
 async function diagnostics() {
   dockerCache.at = 0;
   const i = await info();
-  const [imgs, df, gitv, st, prune] = await Promise.all([
+  const [imgs, df, gitv, st, prune, dctx] = await Promise.all([
     run('docker', ['images', '--format', '{{.Repository}}:{{.Tag}} {{.Size}}']), run('docker', ['system', 'df']), run('git', ['--version']),
     run('git', ['-C', REPO, 'status', '--porcelain']), run('du', ['-sh', path.join(HOME, 'work')]),
+    run('docker', ['context', 'show']),
   ]);
   const fails = S.recent.filter((x) => x.exitCode).slice(0, 3);
   return [
     `WORKER ${cfg.name} · ${i.os} ${i.arch} · ${i.cpus} CPUs · ${i.memGB} GB · load ${i.load1} · disk free ${i.diskFreeGB} GB · power ${i.power} · idle ${i.userIdleMin ?? '?'} min`,
     `blocked: ${i.blocked || 'no'} · paused ${cfg.paused} · slots ${cfg.slots} · maxCpus ${cfg.maxCpus || 'all'} · policy ${JSON.stringify(cfg.policy)} · autoUpdate ${cfg.autoUpdate} · agent ${cfg.agent.enabled}`,
-    `docker: ${i.docker?.ok ? i.docker.version : `✖ ${i.docker?.error}`} · ${gitv.out} · node ${process.version} · worker code ${String(i.version).slice(0, 8)}${st.out ? ' (local changes!)' : ''} · HQ ${String(S.hqVersion).slice(0, 8)}`,
+    `docker: ${i.docker?.ok ? i.docker.version : `✖ ${i.docker?.error}`} · context ${dctx.out.trim() || '?'} · ${gitv.out} · node ${process.version} · worker code ${String(i.version).slice(0, 8)}${st.out ? ' (local changes!)' : ''} · HQ ${String(S.hqVersion).slice(0, 8)}`,
     `connection: ${S.conn.ok ? 'ok' : `✖ ${S.conn.error}`} · running ${S.running.size} · work dir ${prune.out.split('\t')[0] || '?'}`,
     `images:\n${imgs.out.split('\n').filter((l) => /af-runner|-app:dev/.test(l)).join('\n') || '(none of ours yet)'}`,
     `docker df:\n${df.out}`,
@@ -287,7 +288,8 @@ async function runAgent(m) {
       if (diff || untracked) {
         await run('git', ['-C', REPO, 'add', '-N', '.']);
         const full = (await run('git', ['-C', REPO, 'diff'])).out;
-        await reply(`My agent changed the worker code to fix this. Please review and apply it to the repo; I reverted it here and will pick it up with the next update from the HQ.\n\nFiles: ${(await run('git', ['-C', REPO, 'diff', '--stat'])).out}`, 'patch', m.id, 'worker-agent', { diff: full, base: versionCache });
+        // run() trims its output; a patch needs its final newline or git calls it corrupt
+        await reply(`My agent changed the worker code to fix this. Please review and apply it to the repo; I reverted it here and will pick it up with the next update from the HQ.\n\nFiles: ${(await run('git', ['-C', REPO, 'diff', '--stat'])).out}`, 'patch', m.id, 'worker-agent', { diff: `${full}\n`, base: versionCache });
         await run('git', ['-C', REPO, 'checkout', '--', '.']); await run('git', ['-C', REPO, 'clean', '-fdq']);
       }
     }
@@ -305,7 +307,7 @@ async function maybeUpdate() {
     if (!f.ok) { S.updateNote = `update fetch failed: ${f.err.slice(-200)}`; S.wantUpdate = false; return; }
     const before = versionCache;
     const mg = await run('git', ['-C', REPO, 'merge', '-q', '--ff-only', 'FETCH_HEAD']);
-    if (!mg.ok) { if (S.updateNote !== 'update blocked') reply(`I cannot fast-forward to the HQ's code (my checkout has commits the HQ doesn't): ${mg.err.slice(-200)}`, 'report'); S.updateNote = 'update blocked'; S.wantUpdate = false; return; }
+    if (!mg.ok) { if (S.updateNote !== 'update blocked') reply(/unrelated histories/.test(mg.err) ? `I cannot update: my checkout and the HQ's repo share no history (was the HQ's history rewritten, e.g. for publishing?). Fix: re-clone this worker from the same repo the HQ runs, then ./af worker again (pairing survives in ${HOME}).` : `I cannot fast-forward to the HQ's code (my checkout has commits the HQ doesn't): ${mg.err.slice(-200)}`, 'report'); S.updateNote = 'update blocked'; S.wantUpdate = false; return; }
     const after = await version();
     S.wantUpdate = false;
     if (after !== before) {
