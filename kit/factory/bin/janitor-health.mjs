@@ -128,7 +128,10 @@ for (const line of ps.split('\n').filter(Boolean)) {
     const test = sh(`docker inspect ${name} --format '{{json .Config.Healthcheck.Test}}'`) || '';
     const oneOff = sh(`docker inspect ${name} --format '{{.Config.Image}}|{{.HostConfig.AutoRemove}}'`) || '';
     if (oneOff === `${project.slug}-app:dev|true`) continue; // lane/ship one-off `docker run --rm` test runner: inherits the app's HTTP healthcheck, nothing listens
-    bad.push(`container ${name} unhealthy`);
+    // an open card already names this container = known + owned → ⚠, not a fresh ❌ wake every check (foli 2026-12-30: z2m → T-554, woke the janitor twice)
+    const card = (s?.board?.tasks || []).find((c) => !['done', 'dropped'].includes(c.status) && (c.title || '').includes(name));
+    if (card) warn.push(`container ${name} unhealthy — known, card ${card.id} (${card.status}) owns it`);
+    else bad.push(`container ${name} unhealthy`);
   }
 }
 // 7. 🔥 production: same smoke as ship.sh (pending migrations, 5xx on any page, >7k headers) + error rate in the app log
