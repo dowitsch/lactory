@@ -1,0 +1,40 @@
+// lib/host-env.sh — what `af` learns about the host, run under /bin/bash (3.2 on macOS) with fake system tools.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function run(fn, { env = {}, tools = {} } = {}) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'af-tools-'));
+  try {
+    for (const [name, body] of Object.entries(tools)) fs.writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+    return execFileSync('/bin/bash', ['-c', `set -euo pipefail; . lib/host-env.sh; ${fn}`], {
+      cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { HOME: '/fallback', PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, ...env },
+    }).trim();
+  } finally { fs.rmSync(bin, { recursive: true, force: true }); }
+}
+
+const mac = { uname: 'echo Darwin' };
+const linux = { uname: 'echo Linux' };
+
+test('home: explicit value wins and keeps spaces', () =>
+  assert.equal(run('af_home_dir', { env: { AF_USER_HOME: '/tmp/My Home' }, tools: mac }), '/tmp/My Home'));
+test('home: no getent falls back to HOME', () =>
+  assert.equal(run('af_home_dir', { env: { HOME: '/Users/x' }, tools: { ...mac, getent: 'exit 127' } }), '/Users/x'));
+test('home: Linux passwd entry beats a rewritten HOME (snap)', () =>
+  assert.equal(run('af_home_dir', { env: { HOME: '/home/x/snap/docker/1' }, tools: { ...linux, getent: 'echo x:x:1:1::/home/x:/bin/bash' } }), '/home/x'));
+test('docker gid: Mac is 0 even with GNU stat', () =>
+  assert.equal(run('af_docker_gid /s', { tools: { ...mac, stat: 'echo 20' } }), '0'));
+test('docker gid: Linux uses the socket group', () =>
+  assert.equal(run('af_docker_gid /s', { tools: { ...linux, stat: 'echo 998' } }), '998'));
+test('timezone: Mac reads the localtime link', () =>
+  assert.equal(run('af_timezone', { tools: { ...mac, readlink: 'echo /var/db/timezone/zoneinfo/Europe/Zurich' } }), 'Europe/Zurich'));
+test('timezone: unreadable falls back to UTC', () =>
+  assert.equal(run('af_timezone', { tools: { ...mac, readlink: 'exit 1' } }), 'UTC'));
+test('af has no bare empty-array expansion', () =>
+  assert.doesNotMatch(fs.readFileSync(path.join(REPO, 'af'), 'utf8'), /docker exec "\$\{t\[@\]\}"/));

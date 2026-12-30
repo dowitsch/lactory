@@ -41,9 +41,9 @@ docker info >/dev/null 2>&1 || die "cannot talk to Docker — is it running, and
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing — install the docker-compose-plugin"
 
 # Values compose.yaml needs — all derived from your host, nothing to configure.
+. "$REPO/lib/host-env.sh"
 SOCK=/var/run/docker.sock
-# Your real home (snap's docker CLI rewrites $HOME to ~/snap/docker/<rev> for everything it runs, compose included)
-AF_USER_HOME=$(getent passwd "$(id -un)" | cut -d: -f6); AF_USER_HOME=${AF_USER_HOME:-$HOME}
+AF_USER_HOME=$(af_home_dir)
 export AF_UID=$(id -u) AF_GID=$(id -g) AF_USER=$(id -un) AF_USER_HOME
 export AF_REPO=$REPO
 export AF_HOME=${AF_HOME:-$AF_USER_HOME/.agent-factory}
@@ -51,13 +51,13 @@ export AF_FACTORIES=${AF_FACTORIES:-$AF_USER_HOME/factories}
 export AF_HQ_PORT=${AF_HQ_PORT:-4300}
 export AF_HQ_BIND=${AF_HQ_BIND:-127.0.0.1}
 export AF_IMAGE=${AF_IMAGE:-agent-factory:latest}
-export DOCKER_GID=${DOCKER_GID:-$(stat -c %g "$SOCK" 2>/dev/null || echo 0)}
-export TZ=${TZ:-$(cat /etc/timezone 2>/dev/null || timedatectl show -p Timezone --value 2>/dev/null || echo UTC)}
+export DOCKER_GID=${DOCKER_GID:-$(af_docker_gid "$SOCK")}
+TZ=$(af_timezone); export TZ
 [ "$AF_UID" = 0 ] && die "run agent-factory as a normal user, not root (agents get your user's rights)"
 case "$REPO/" in "$AF_USER_HOME"/*) ;; *) echo "⚠ $REPO is outside your home — it is mounted at the same path, that's fine." ;; esac
 
 hq_up() { [ "$(docker inspect -f '{{.State.Running}}' af-hq 2>/dev/null)" = true ]; }
-in_hq() { local t=(); [ -t 0 ] && [ -t 1 ] && t=(-it); docker exec "${t[@]}" -w "$REPO" af-hq "$@"; }
+in_hq() { local t=(); [ -t 0 ] && [ -t 1 ] && t=(-it); docker exec ${t[@]+"${t[@]}"} -w "$REPO" af-hq "$@"; }
 logged_in() { [ -s "$AF_HOME/claude-token" ] || [ -s "$AF_USER_HOME/.claude/.credentials.json" ] || [ -n "${ANTHROPIC_API_KEY:-}" ]; }
 
 cmd=${1:-help}

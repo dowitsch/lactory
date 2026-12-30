@@ -13,6 +13,16 @@ jobs:
       - name: syntax-check every node file
         run: |
           for f in bin/af $(git ls-files '*.mjs' '*.js'); do node --check "$f" || exit 1; done
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: af parses on the stock bash 3.2
+        run: /bin/bash -n af
+      - run: npm test
   image:
     runs-on: ubuntu-latest
     steps:
