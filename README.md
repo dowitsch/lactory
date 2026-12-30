@@ -20,7 +20,8 @@ Open the HQ, click **＋ New factory**, give it a name and one paragraph about t
 
 - [How it fits together](#how-it-fits-together)
 - [Requirements](#requirements)
-- [Quick start](#quick-start)
+- [Start on this computer](#start-on-this-computer)
+- [Quick start (server)](#quick-start-server)
 - [Your first feature](#your-first-feature)
 - [Day to day](#day-to-day)
 - [What you get in every factory](#what-you-get-in-every-factory)
@@ -65,9 +66,21 @@ Open the HQ, click **＋ New factory**, give it a name and one paragraph about t
 - **Docker Engine** with Compose v2, and your user in the `docker` group. That's all the host needs.
 - **A Claude subscription** (Max recommended) or Anthropic API credits. A busy factory uses a lot of tokens; the console shows $ per lane and per card.
 
-macOS and Windows are not supported as hosts: the containers use host networking. You can of course use the HQ from any browser, and a Mac (or any Linux box) can **lend its CPU** to your server as a [worker](#borrow-cpu-from-other-machines).
+macOS works for a factory on your own computer (see below); Windows is not supported as a host. You can of course use the HQ from any browser, and a Mac (or any Linux box) can **lend its CPU** to your server as a [worker](#borrow-cpu-from-other-machines).
 
-## Quick start
+## Start on this computer
+
+For trying it out or building on your own Mac or Linux machine. You need Docker and a Claude subscription.
+
+```bash
+git clone https://github.com/<you>/agent-factory && bash agent-factory/install.sh
+```
+
+It installs into `~/AgentFactory`, opens Claude Code's own sign-in, then opens http://localhost:4300. Describe your app there.
+**Preview** shows a proposed change, **Live** shows what you approved; both run on `localhost` and are closed to your network.
+Work pauses while the computer sleeps. The rest of this README is about a server that runs day and night.
+
+## Quick start (server)
 
 ```bash
 git clone https://github.com/<you>/agent-factory ~/agent-factory
