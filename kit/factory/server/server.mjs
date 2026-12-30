@@ -310,7 +310,10 @@ const teams = enabled && DESIGN.custom ? createTeams({ port: PORT, onChange, des
 const runners = [runner, product, janitor, quick, laneB, bob, ux, ...Object.values(teams)].filter(Boolean);
 const BY_LANE = { foreman: teamOn('foreman') ? runner : null, product, janitor, quick, bob, 'foreman-b': laneB, ux, ...teams };
 const laneRunner = (lane) => BY_LANE[lane] || (lane && lane !== 'foreman' ? null : runner);
-const designInfo = () => ({ name: D.name, custom: DESIGN.custom, broken: !!DESIGN.broken, applying: applying.busy, error: applying.error, teams: D.teams.map((t) => ({ id: t.id, name: t.name, on: BY_LANE[t.id] !== null && !!BY_LANE[t.id], own: !BUILTIN.includes(t.id), about: t.job })) });
+let lastChange = { at: 0, v: null };
+/** Newest change to how the factory works (git, so at most once a minute): the console shows a dot when it wasn't you. */
+const designChange = () => { if (Date.now() - lastChange.at > 60_000) { let v = null; try { const h = history(30)[0]; v = h && { rev: h.commit, by: h.by }; } catch { /* no git here */ } lastChange = { at: Date.now(), v }; } return lastChange.v; };
+const designInfo = () => ({ change: designChange(), name: D.name, custom: DESIGN.custom, broken: !!DESIGN.broken, applying: applying.busy, error: applying.error, teams: D.teams.map((t) => ({ id: t.id, name: t.name, on: BY_LANE[t.id] !== null && !!BY_LANE[t.id], own: !BUILTIN.includes(t.id), about: t.job })) });
 
 
 // ---------- 🌙 night mode: the human is away → decide alone, keep going until the board is done ----------
@@ -774,7 +777,8 @@ function janitorStatsCached(hours) {
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 
 // ---------- 🧩 designer ----------
-const designGet = () => { const a = activeDesign(); return { design: a.design, custom: a.custom, broken: !!a.broken, rev: revision(), agents: catalog(), library: library(), skills: skills(), saved: savedDesigns(), history: history(), applying: applying.busy, error: applying.error }; };
+const NOW_RUNNING = JSON.stringify({ ...D, layout: 0 });
+const designGet = () => { const a = activeDesign(); return { waiting: JSON.stringify({ ...a.design, layout: 0 }) !== NOW_RUNNING, design: a.design, custom: a.custom, broken: !!a.broken, rev: revision(), agents: catalog(), library: library(), skills: skills(), saved: savedDesigns(), history: history(), applying: applying.busy, error: applying.error }; };
 async function designPost(what, b) {
   try {
     const wait = async (r) => { // quick in the normal case; behind a running ship it can take a while → the page keeps polling
@@ -888,6 +892,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/') && req.method === 'POST') return await api(req, res, url);
 
     // 🎨 console v2 lives in public/v2/: a directory serves its index.html (/v2 → /v2/ so relative imports resolve)
+    if (url.pathname === '/lib/design.mjs') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); return fs.createReadStream(path.join(ROOT_DIR, 'factory/lib/design.mjs')).pipe(res); } // the designer checks with the same rules
     const { file, redirect, temporary } = staticTarget(PUBLIC, url.pathname, url.search);
     if (redirect) { res.writeHead(temporary ? 302 : 301, { Location: redirect }); return res.end(); }
     if (!file) { res.writeHead(404); return res.end('not found'); }

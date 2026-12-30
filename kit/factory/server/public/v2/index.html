@@ -31,6 +31,7 @@
   <link rel="stylesheet" href="css/live.css">
   <link rel="stylesheet" href="css/map.css">
   <link rel="stylesheet" href="css/talk.css">
+  <link rel="stylesheet" href="css/designer.css">
 </head>
 <body class="is-loading">
   <a class="skip" href="#main">Skip to conversation</a>
@@ -51,6 +52,7 @@
       <button type="button" class="rail__item" id="railBoard" data-go="board" aria-label="Board"><span class="rail__icon" data-icon="board"></span><span class="rail__count" id="railBoardCount" hidden></span><span class="rail__tip" aria-hidden="true">Board</span></button>
       <button type="button" class="rail__item" id="railPulse" data-adv data-go="pulse" aria-label="Pulse"><span class="rail__icon" data-icon="pulse"></span><span class="rail__tip" aria-hidden="true">Pulse</span></button>
       <button type="button" class="rail__item" id="railJanitor" data-adv data-go="janitor" aria-label="Janitor"><span class="rail__icon" data-icon="broom"></span><span class="rail__tip" aria-hidden="true">Janitor</span></button>
+      <button type="button" class="rail__item" id="railDesigner" data-go="designer" aria-label="Designer"><span class="rail__icon" data-icon="design"></span><i class="rail__count" id="railDesignerNew" aria-label="changed" hidden>•</i><span class="rail__tip" aria-hidden="true">Designer</span></button>
       <button type="button" class="rail__item" id="railFloor" data-go="floor" aria-label="Floor"><span class="rail__icon" data-icon="grid"></span><span class="rail__tip" aria-hidden="true">Floor</span></button>
       <button type="button" class="rail__item" id="railPalette" data-adv aria-label="Commands (⌘K)" aria-keyshortcuts="Meta+K Control+K" aria-haspopup="dialog" aria-controls="palette"><span class="rail__icon" data-icon="search"></span><span class="rail__tip" aria-hidden="true">Commands<small>⌘K</small></span></button>
       <button type="button" class="rail__item" id="railSettings" data-go="settings" aria-label="Settings"><span class="rail__icon" data-icon="settings"></span><span class="rail__tip" aria-hidden="true">Settings</span></button>
@@ -201,6 +203,38 @@
           <div class="floor__msg" id="floorMsg" role="status" aria-live="polite" hidden></div>
         </div>
       </section>
+      <section class="view dz" id="designerView" aria-labelledby="designerTitle" hidden>
+        <header class="lane-head">
+          <span class="lane-head__icon" data-icon="design"></span>
+          <div class="lane-head__text">
+            <h1 id="designerTitle">Designer</h1>
+            <p class="lane-head__status" id="designerStatus" role="status"></p>
+          </div>
+        </header>
+        <div class="dz__news" id="dzNews" hidden><span id="dzNewsText"></span><button type="button" class="btn" id="dzNewsOpen">Show changes</button></div>
+        <div class="dz__msg" id="dzMsg" hidden></div>
+        <div class="dz__work" id="dzWork" hidden>
+          <div class="dz__tools">
+            <button type="button" class="btn dz__add" id="dzAddTeam">Add team</button>
+            <button type="button" class="btn dz__add" id="dzAddFile">Add file</button>
+            <button type="button" class="btn btn--ghost" data-act="open:agents">Agents</button>
+            <button type="button" class="btn btn--ghost" data-act="open:rules">Checks</button>
+            <button type="button" class="btn btn--ghost" data-act="open:mcp">Outside tools</button>
+            <button type="button" class="btn btn--ghost" data-act="open:saved">Saved factories</button>
+            <button type="button" class="btn btn--ghost" data-act="open:history">History</button>
+            <span class="dz__gap"></span>
+            <button type="button" class="btn btn--ghost dz__z" id="dzOut" aria-label="Zoom out">−</button>
+            <button type="button" class="btn btn--ghost dz__z" id="dzIn" aria-label="Zoom in">+</button>
+            <button type="button" class="btn btn--ghost" id="dzFit">Fit</button>
+          </div>
+          <div class="dz__canvas" id="dzCanvas"><div id="dzPlane"><div class="dz__map" id="dzMap"><svg class="dz__arrows" id="dzArrows" aria-hidden="true"></svg></div></div></div>
+          <aside class="dz__side" id="dzSide" aria-labelledby="dzSideTitle">
+            <header><h2 id="dzSideTitle"></h2><button type="button" class="icon-btn" id="dzClose" aria-label="Close" hidden><span data-icon="x"></span></button></header>
+            <div class="dz__body" id="dzSideBody"></div>
+          </aside>
+          <div class="dz__bar" id="dzBar" hidden><div id="dzBarText" role="status"></div><button type="button" class="btn btn--ghost" id="dzDiscard">Discard</button><button type="button" class="btn btn--primary" id="dzSave">Save</button></div>
+        </div>
+      </section>
     </main>
 
     <!-- Context panel: right panel on desktop, full-height stacked sheet on phone (panel.js) -->
@@ -233,6 +267,7 @@
     <div class="sheet__head"><h2 id="moreSheetTitle">More</h2><button type="button" class="icon-btn" data-close aria-label="Close"><span data-icon="x"></span></button></div>
     <ul class="lane-list">
       <li data-adv><button type="button" class="lane-row more-row" data-go="janitor"><span class="more-row__icon" data-icon="broom"></span><span><span class="lane-row__name">Janitor</span><span class="lane-row__line">Health, tunings, incidents, agents, changes</span></span></button></li>
+      <li><button type="button" class="lane-row more-row" data-go="designer"><span class="more-row__icon" data-icon="design"></span><span><span class="lane-row__name">Designer</span><span class="lane-row__line">Teams, agents, files and who may do what</span></span></button></li>
       <li><button type="button" class="lane-row more-row" data-go="floor"><span class="more-row__icon" data-icon="grid"></span><span><span class="lane-row__name">Floor</span><span class="lane-row__line">Pixel factory scene</span></span></button></li>
       <li><button type="button" class="lane-row more-row" data-go="settings"><span class="more-row__icon" data-icon="settings"></span><span><span class="lane-row__name">Settings</span><span class="lane-row__line">Full send, notifications, usage</span></span></button></li>
       <li data-adv><button type="button" class="lane-row more-row" data-palette aria-haspopup="dialog" aria-controls="palette"><span class="more-row__icon" data-icon="search"></span><span><span class="lane-row__name">Commands</span><span class="lane-row__line">Go to, cards, switches</span></span></button></li>

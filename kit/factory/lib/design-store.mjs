@@ -82,7 +82,12 @@ export function skills() {
 const PATHS = ['factory/design.json', '.claude/agents', '.claude/hooks', '.claude/settings.json', 'factory/prompts', 'factory/foreman.md', 'factory/rules', 'factory/config.json'];
 export const revision = () => { try { return git(CODE(), ['log', '-1', '--format=%h', 'main', '--', ...PATHS]).trim(); } catch { return ''; } };
 const at = (rev, f) => { try { return git(CODE(), ['show', `${rev}:${f}`]); } catch { return ''; } };
+const histCache = { rev: '', limit: 0, list: [] };
 export function history(limit = 30) {
+  const rev = revision(); if (rev && histCache.rev === rev && histCache.limit === limit) return histCache.list;
+  return Object.assign(histCache, { rev, limit, list: readHistory(limit) }).list;
+}
+function readHistory(limit) {
   let log = ''; try { log = git(CODE(), ['log', `-${limit}`, '--name-only', '--format=%x01%h%x02%ct%x02%s', 'main', '--', ...PATHS]); } catch { return []; }
   return log.split('\x01').filter(Boolean).map((block) => {
     const [head, ...files] = block.split('\n').filter(Boolean); const [commit, ts, subject] = head.split('\x02');

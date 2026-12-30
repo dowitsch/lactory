@@ -7,7 +7,7 @@ import { railLanes } from './simple-logic.js';
 const $ = (id) => document.getElementById(id);
 const STATE_WORD = { needs: 'needs you', working: 'working', idle: 'idle', offline: 'offline' };
 const LANE_COLOR = { foreman: 'var(--lane-command)', 'foreman-b': 'var(--lane-command)', product: 'var(--lane-product)', quick: 'var(--lane-eng)', ux: 'var(--lane-eng)', bob: 'var(--lane-ops)', janitor: 'var(--lane-learning)' };
-export const laneColor = (lane) => LANE_COLOR[lane] || 'var(--line-strong)';
+export const laneColor = (lane) => LANE_COLOR[lane] || 'var(--lane-quality)';
 
 /** Avatar: v1 pixel portrait when available, else the lane initial; lane ring; optional status dot. */
 export function avatar(ctx, lane, { state = null, sm = false } = {}) {
@@ -45,7 +45,7 @@ export function renderRail(ctx) {
   }).join('');
   const inbox = $('railInbox');
   if (ctx.view === 'inbox') inbox.setAttribute('aria-current', 'page'); else inbox.removeAttribute('aria-current');
-  for (const [v, id] of [['board', 'railBoard'], ['pulse', 'railPulse'], ['janitor', 'railJanitor'], ['settings', 'railSettings'], ['floor', 'railFloor']]) { if (ctx.view === v) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current'); }
+  for (const [v, id] of [['board', 'railBoard'], ['pulse', 'railPulse'], ['janitor', 'railJanitor'], ['settings', 'railSettings'], ['floor', 'railFloor'], ['designer', 'railDesigner']]) { if (ctx.view === v) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current'); }
   inbox.setAttribute('aria-label', count ? `Inbox — ${count} need${count === 1 ? 's' : ''} you` : 'Inbox — nothing open');
   $('railCount').hidden = !count;
   $('railCount').textContent = String(count);
@@ -55,6 +55,8 @@ export function renderRail(ctx) {
 let sigSignals = '';
 export function renderSignals(ctx) {
   const s = ctx.S;
+  let seen = null; try { seen = localStorage.getItem('factory-design-seen'); } catch { /* private mode */ }
+  const ch = s.design?.change; $('railDesignerNew').hidden = !(seen && ch && ['Janitor', 'Chief'].includes(ch.by) && ch.rev !== seen);
   const fs = fullSendState(s);
   const bb = boardBadge(s);
   const title = titleText(s);
@@ -83,14 +85,14 @@ export function renderTopbar(ctx) {
   const st = laneState(s, l);
   const count = ctx.openItems().length;
   const waiting = (s.board?.tasks || []).filter((t) => t.status === 'waiting').length;
-  const word = ctx.view === 'inbox' ? (count ? `${count} open` : 'all clear') : ctx.view === 'board' ? (waiting ? `${waiting} waiting` : '') : ctx.view === 'pulse' || ctx.view === 'janitor' || ctx.view === 'settings' || ctx.view === 'floor' ? '' : laneWord(s, l);
+  const word = ctx.view === 'inbox' ? (count ? `${count} open` : 'all clear') : ctx.view === 'board' ? (waiting ? `${waiting} waiting` : '') : ctx.view === 'pulse' || ctx.view === 'janitor' || ctx.view === 'settings' || ctx.view === 'floor' || ctx.view === 'designer' ? '' : laneWord(s, l);
   const others = visibleLanes(s).some((x) => x !== l && (unread(s, x, ctx.readMap) || laneState(s, x) === 'needs'));
   const sig = JSON.stringify([l, st, word, count, others, ctx.view, !!ctx.portraitSVG]);
   if (sig === topSig) return;
   topSig = sig;
   const lane = ctx.view === 'lane';
-  const viewName = { inbox: 'Inbox', board: 'Board', pulse: 'Pulse', janitor: 'Janitor', settings: 'Settings', floor: 'Floor' }[ctx.view] || 'Board';
-  $('switcherAvatar').innerHTML = lane ? avatar(ctx, l, { state: st, sm: true }) : icon({ inbox: 'inbox', pulse: 'pulse', janitor: 'broom', settings: 'settings', floor: 'grid' }[ctx.view] || 'board', 20);
+  const viewName = { inbox: 'Inbox', board: 'Board', pulse: 'Pulse', janitor: 'Janitor', settings: 'Settings', floor: 'Floor', designer: 'Designer' }[ctx.view] || 'Board';
+  $('switcherAvatar').innerHTML = lane ? avatar(ctx, l, { state: st, sm: true }) : icon({ inbox: 'inbox', pulse: 'pulse', janitor: 'broom', settings: 'settings', floor: 'grid', designer: 'design' }[ctx.view] || 'board', 20);
   $('switcherName').textContent = lane ? LANE_NAME[l] : viewName;
   const w = $('switcherWord');
   w.textContent = word;
@@ -106,7 +108,7 @@ export function renderTopbar(ctx) {
     if (on) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
   }
   const more = $('moreTab'); // Janitor + Settings + Floor live under More on the phone
-  if (ctx.view === 'janitor' || ctx.view === 'settings' || ctx.view === 'floor') more.setAttribute('aria-current', 'page'); else more.removeAttribute('aria-current');
+  if (ctx.view === 'janitor' || ctx.view === 'settings' || ctx.view === 'floor' || ctx.view === 'designer') more.setAttribute('aria-current', 'page'); else more.removeAttribute('aria-current');
 }
 
 /** Lane list sheet (phone): each lane with status sentence and its newest report line. */

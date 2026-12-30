@@ -1,9 +1,9 @@
 // Console v2 — pure helpers (no DOM, no globals): node:test imports this file (factory/test/v2.test.mjs).
 // Builds on v1's model.js selectors; everything here takes the /api/state snapshot and returns plain data.
-import { needItems, laneSnap, visibleLanes, timelineItems, groupSteps, lastReplyTs, laneOf, safeHttpUrl, clock, LANES, isBacklog, approveCheck, usageText, VOICE_LANES, workModel, reviewCount } from '../../js/model.js';
+import { needItems, laneSnap, visibleLanes, timelineItems, groupSteps, lastReplyTs, laneOf, safeHttpUrl, clock, LANES, isBacklog, approveCheck, usageText, VOICE_LANES, workModel, reviewCount, LANE_NAMES } from '../../js/model.js';
 
 /** v2 lane names (the rail/top bar show these; v1 LANE_INFO keeps the long labels). */
-export const LANE_NAME = { foreman: 'Lane A', 'foreman-b': 'Lane B', ux: 'UX', product: 'Product', quick: 'Quick', bob: 'Bob', janitor: 'Janitor' };
+export const LANE_NAME = LANE_NAMES; // own teams from the designer join it (model.js syncTeams)
 /** Board lane key (task.lane, s.lanes) → console lane. */
 export const BOARD_LANE = { A: 'foreman', B: 'foreman-b', UX: 'ux' };
 const LANE_KEY = { foreman: 'A', 'foreman-b': 'B', ux: 'UX' };
@@ -270,7 +270,7 @@ export function lastReportLine(s, lane) {
 }
 
 /** Non-lane views (each has its own hash and section). */
-export const VIEWS = ['inbox', 'board', 'pulse', 'janitor', 'settings', 'floor'];
+export const VIEWS = ['inbox', 'board', 'pulse', 'janitor', 'settings', 'floor', 'designer'];
 
 /**
  * "#lane=ux" → { view: 'lane', lane: 'ux' } · "#inbox" / "#board" / "#pulse" / "#janitor" / "#settings" / "#floor" → { view } · else null.
@@ -629,6 +629,7 @@ const PAL_VIEWS = [
   ['janitor', 'Janitor', 'health tunings incidents agents changes'],
   ['settings', 'Settings', 'preferences full send notifications voice usage'],
   ['floor', 'Floor', 'floor scene pixel factory crew'],
+  ['designer', 'Designer', 'design teams agents files rights hooks mcp models'],
 ];
 const PAL_MAX = 30;
 const PAL_CARDS = 8;

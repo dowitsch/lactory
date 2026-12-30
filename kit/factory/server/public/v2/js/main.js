@@ -1,6 +1,6 @@
 // Factory console v2 — app shell (R2: shell + conversation + inline needs · R3: board + context panel). No framework, no build.
 // State in via SSE (/api/stream), mutations out via the /api POSTs. Served at / (→ /v2/); shared modules live in ../../js.
-import { visibleLanes, lastReplyTs, needTitle, needItems, laneOf } from '../../js/model.js';
+import { visibleLanes, lastReplyTs, needTitle, needItems, laneOf, syncTeams } from '../../js/model.js';
 import { notifyOnce, setBooted } from '../../js/ui/notify.js'; // shared 'factory-seen' key: v1 and v2 never ping twice
 import { parseHash, writeHashFor, defaultLane, inboxItems, laneNeeds, isLane, withAnswered, LANE_NAME, VIEWS } from './logic.js';
 import { post as rawPost, connectState } from './api.js';
@@ -18,6 +18,7 @@ import { initPulse, renderPulse } from './pulse.js';
 import { initJanitor, renderJanitor } from './janitor.js';
 import { initSettings, renderSettings } from './settings.js';
 import { initFloor, renderFloor, syncFloor } from './floor.js';
+import { initDesigner, renderDesigner } from './designer.js';
 import { linkifyIds } from './links.js';
 import { initPalette, togglePalette, refreshPalette } from './palette.js';
 import { initVoice, voiceOnState } from './voice.js';
@@ -63,6 +64,7 @@ const ctx = {
   openPulse: (key, trigger) => panelPush(ctx, { kind: 'pulse', id: key }, trigger),
   onPanel: () => { writeHash(); markSelected(openCardId(), { scroll: true }); },
 };
+const wantLane = ctx.lane; // may be an own team: known once the first state arrived
 if (!isLane(ctx.lane)) ctx.lane = 'foreman';
 if (initial?.fix) history.replaceState(null, '', writeHashFor({ view: 'lane', lane: ctx.lane, card: initial.card || null, run: initial.run || null })); // unknown #lane=<x>
 /** The card shown in the panel (deepest card entry, so a drill-down from it keeps the board highlight). */
@@ -170,6 +172,7 @@ function markRead() {
 function render(next) {
   if (next) { ctx.raw = next; safe(voiceOnState, next); }
   if (ctx.raw) {
+    syncTeams(ctx.raw);
     pruneAnswers(inboxItems(ctx.raw));
     ctx.S = withAnswered(ctx.raw, answeredKeys()); // header / rail / sheet update right after an answer, not on the next poll
   }
@@ -178,6 +181,7 @@ function render(next) {
   if (!s) return;
   ctx.simple = simpleOn(s);
   if (!ctx.booted) {
+    if (wantLane !== ctx.lane && isLane(wantLane)) ctx.lane = wantLane;
     document.body.classList.remove('is-loading');
     if (!ctx.laneFromHash) ctx.lane = defaultLane(s, { stored: simpleOn(s) && visibleLanes(s).includes('product') ? 'product' : ctx.lane });
     writeHash();
@@ -191,6 +195,7 @@ function render(next) {
   $('janitorView').hidden = ctx.view !== 'janitor';
   $('settingsView').hidden = ctx.view !== 'settings';
   $('floorView').hidden = ctx.view !== 'floor';
+  $('designerView').hidden = ctx.view !== 'designer';
   safe(syncFloor, ctx); // pauses the scene when hidden, resizes it on show
   safe(renderSimple, ctx);
   $('laneView').dataset.lane = ctx.lane;
@@ -216,6 +221,8 @@ function render(next) {
     safe(renderJanitor, ctx);
   } else if (ctx.view === 'settings') {
     safe(renderSettings, ctx);
+  } else if (ctx.view === 'designer') {
+    safe(renderDesigner, ctx);
   } else if (ctx.view === 'floor') {
     safe(renderFloor, ctx);
   } else {
@@ -248,6 +255,7 @@ initJanitor(ctx);
 initSettings(ctx);
 initSimple(ctx);
 initFloor(ctx);
+initDesigner(ctx);
 initPalette(ctx);
 // ⌘K / Ctrl+K toggles the palette (never on top of another open sheet)
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent); // Ctrl+K = kill-line in macOS text fields
