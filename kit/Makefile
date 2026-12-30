@@ -147,11 +147,17 @@ assets: ## Production asset build
 test-js: ## Run JS unit tests if the project has them (npm run test:js)
 	@if grep -q '"test:js"' package.json; then $(EXEC) nice -n 15 npm run test:js -- --run; else echo "⏭ test-js: no test:js script"; fi
 
+# Worker workdirs never have public/build (gitignored build output) → every HTTP test died on 'Vite manifest not found'
+# (foli 2026-12-30: 1413 false reds). public/hot makes @vite emit dev-server tags, no manifest needed (= ship.sh). Local: no-op.
+WORKER_VITE := $(if $(AF_WORKER),[ -f public/build/manifest.json ] || [ -f public/hot ] || echo http://127.0.0.1:5173 > public/hot,:)
+
 test: ## Run Pest (ARGS="--filter=Login")
+	@$(WORKER_VITE)
 	$(EXEC) php artisan config:clear --ansi >/dev/null
 	$(if $(ARGS),,$(PEST_LOCK)) $(EXEC) nice -n 15 php artisan test --compact $(ARGS) # full suite: one lane at a time (parallel suites on few cores are slower than serial)
 
 test-redis: ## Pest group 'redis' against a throwaway real Redis — string read-backs like prod (part of make ci)
+	@$(WORKER_VITE)
 	@if ! grep -rqE "group\(['\"]redis" tests 2>/dev/null; then echo "⏭ test-redis: no test in group 'redis'"; exit 0; fi; \
 	docker rm -f $(REDIS_TEST) >/dev/null 2>&1 || true; \
 	trap 'docker rm -f $(REDIS_TEST) >/dev/null 2>&1' EXIT; \
@@ -162,6 +168,7 @@ test-redis: ## Pest group 'redis' against a throwaway real Redis — string read
 	  sh -c 'php artisan config:clear --ansi >/dev/null && php artisan test --compact --group=redis $(ARGS)'
 
 test-timeshift: ## Pest on a clock shifted +3 days (time bombs: data created at now() before travelTo). Default: changed travelling test files; ALL=1 every one; SHIFT="+200 days"
+	@$(WORKER_VITE)
 	@files=$$( { if [ -n "$(ALL)" ]; then git ls-files tests; else git diff --name-only main -- tests 2>/dev/null; git ls-files -o --exclude-standard tests; fi; } | sort -u | grep -E '\.php$$' | while read -r f; do [ -f "$$f" ] && grep -lE 'travelTo|travel\(|freezeTime|freezeSecond|setTestNow' "$$f"; done | grep -v '^tests/TestCase.php$$' | tr '\n' ' '); \
 	if [ -z "$$files" ]; then echo "⏭ test-timeshift: no changed test file travels in time"; exit 0; fi; \
 	$(EXEC) php artisan config:clear --ansi >/dev/null; \
@@ -292,9 +299,17 @@ preview-down: ## Remove a preview (ID=T-004)
 previews: ## List running previews
 	@scripts/preview.sh list
 
-e2e: ## Playwright e2e suite (headless) against a preview: make e2e URL=<preview url> [SPEC=specs/x.spec.ts] [PROJECT=phone]
+# PROJECT= on the command line is the Playwright viewport here; without it PROJECT is the compose project, never a viewport.
+E2E_VIEW := $(if $(filter command line,$(origin PROJECT)),$(PROJECT))
+e2e: ## Playwright e2e suite (headless) against a preview: make e2e URL=<preview url> [SPEC=specs/x.spec.ts] [PROJECT=phone] — on a remote worker when one is free, else here
 	@test -n "$(URL)" || { echo "usage: make e2e URL=<preview url> [SPEC=…] [PROJECT=…]"; exit 2; }
-	@E2E_PROJECT=$(PROJECT) scripts/e2e.sh $(URL) $(SPEC)
+ifndef AF_WORKER
+	@if [ "$${AF_REMOTE:-1}" != 0 ] && [ -f factory/bin/remote-run.mjs ]; then rc=0; node factory/bin/remote-run.mjs e2e $(call envval,COMPOSE_PROJECT_NAME,$(notdir $(CURDIR))) --timeout 60 --env URL="$(URL)" --env SPEC="$(SPEC)" --env E2E_PROJECT="$(E2E_VIEW)" --env E2E_PIN="$$(hostname -I | awk '{print $$1}')" || rc=$$?; [ $$rc = 75 ] || { [ $$rc = 0 ] || echo "(ran on a remote worker — traces stay there; for traces rerun this call with AF_REMOTE=0)"; exit $$rc; }; fi; \
+	E2E_PROJECT=$(E2E_VIEW) scripts/e2e.sh $(URL) $(SPEC)
+else
+	@host=$$(echo "$(URL)" | sed -E 's#^https?://([^/:]+).*#\1#'); curl -sk -o /dev/null --max-time 8 --resolve "$$host:443:$(E2E_PIN)" "$(URL)" || { echo "AF-DECLINE: $$host not reachable from this machine via $(E2E_PIN)"; exit 1; }; \
+	E2E_PROJECT=$(E2E_PROJECT) E2E_RESOLVE=$(E2E_PIN) E2E_CACHE=$(AF_CACHE)/e2e scripts/e2e.sh $(URL) $(SPEC)
+endif
 
 factory-reload: ## Restart the console once nobody is working (safe for running agents), in the background
 	@nohup scripts/restart-when-idle.sh > factory/state/reload.log 2>&1 & echo "⏳ reload scheduled — happens when the team is idle (log: factory/state/reload.log)"

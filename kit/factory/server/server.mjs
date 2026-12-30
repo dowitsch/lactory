@@ -344,7 +344,9 @@ function janitorDecision(req) {
 function nightGates() {
   const teamAuto = config().team?.auto !== false;
   if ((!night.on && !teamAuto) || !runner) return;
-  for (const g of gates().items.filter((x) => x.status === 'open')) {
+  // kind 'question' = a taste question for the human that never blocks anyone (the asker continues on its default): it stays
+  // OPEN for the human; auto-approving it (2026-12-30: UX director G-7 closed 60 ms after opening) hid it from the board.
+  for (const g of gates().items.filter((x) => x.status === 'open' && x.kind !== 'question')) {
     // Day + team mode: spec/merge/deploy gates are handled by the Kanban (approve = ship); risky kinds wait for the human
     // but never block the loop (the card is parked in waiting). Night: risky kinds are deferred.
     if (!night.on && HELD_GATES.has(g.kind) && g.kind !== 'deploy') continue;

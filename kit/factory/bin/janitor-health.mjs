@@ -160,6 +160,16 @@ try {
   const heavy = Number(sh(`pgrep -fc 'phpsta[n] analyse|pes[t] --parallel|playwrigh[t] test'`) || 0);
   if (heavy > 2) warn.push(`HOST: ${heavy} heavy test/analysis processes at once (phpstan/pest/playwright) — serialize them`);
 } catch { /* no /proc */ }
+// 6c. compose limits shipped but not live (foli 2026-12-30: mem_limit shipped, dev containers still unlimited for an hour, swap 97 %).
+// main's compose.yaml (the team tree may sit on an older card branch) vs the running dev containers.
+try {
+  const cfg = JSON.parse(sh(`git -C ${ROOT} show main:compose.yaml | docker compose --project-directory ${ROOT} -f - config --format json 2>/dev/null`) || '{}');
+  for (const [svc, def] of Object.entries(cfg.services || {})) {
+    if (!def.mem_limit) continue;
+    const live = sh(`docker inspect ${cfg.name}-${svc}-1 --format '{{.HostConfig.Memory}}' 2>/dev/null`);
+    if (live && Number(live) !== Number(def.mem_limit)) warn.push(`LIMITS NOT LIVE: ${cfg.name}-${svc}-1 memory ${Math.round(Number(live) / 2 ** 20)} MB, main's compose.yaml says ${Math.round(Number(def.mem_limit) / 2 ** 20)} MB → janitor: recreate that dev service from main's compose when no test runs (dev only, no volumes)`);
+  }
+} catch { /* compose unavailable */ }
 if (!sh(`getent hosts api.anthropic.com`)) bad.push('host cannot resolve api.anthropic.com (DNS down → every agent fails)');
 
 // 7. foreman context size (latest main-session call)

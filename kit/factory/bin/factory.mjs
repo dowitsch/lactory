@@ -483,7 +483,7 @@ const commands = {
     const { pos, opt } = flags(rest);
     if (sub === 'open') {
       const question = pos.join(' ');
-      if (!question) die('usage: gate open "question" [--task T-001] [--kind spec|merge|agent-change|dependency|destructive]');
+      if (!question) die('usage: gate open "question" [--task T-001] [--kind spec|merge|agent-change|dependency|destructive|question]');
       const g = withLock('gates', () => {
         const all = gates();
         all.seq += 1;

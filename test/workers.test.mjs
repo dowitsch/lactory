@@ -278,3 +278,16 @@ test('capacityStep: no knee while the slower jobs are still clearly faster than 
   assert.equal(step({ w, samples: smp, history: hist, now })?.knee, 2, 'no host time → knee');
   assert.equal(step({ w, samples: smp, history: hist, now, baseline: { 'foli/types-php': 21 } })?.knee, undefined, '12 s < 0.7 × 21 s on the host → keep 2');
 });
+
+test('config.json refuse: a refused step is rejected at submit (→ the factory runs it locally), other steps and factories pass', async () => {
+  const { FILES } = await import('../lib/workers.mjs');
+  const W = createWorkers({ repo: process.cwd() });
+  const spec = (factory, step, n) => ({ factory, tree: 'lane-b', step, ref: `refs/af-jobs/refuse${n}`, sha: 'a'.repeat(40) });
+  fs.mkdirSync(path.dirname(FILES.cfg), { recursive: true });
+  fs.writeFileSync(FILES.cfg, JSON.stringify({ refuse: { shop: ['test'] } }));
+  try {
+    assert.throws(() => W.submit(spec('shop', 'test', 1)), /refused by the Chief/);
+    assert.equal(W.submit(spec('shop', 'test-js', 2)).status, 'queued');
+    assert.equal(W.submit(spec('other', 'test', 3)).status, 'queued');
+  } finally { fs.unlinkSync(FILES.cfg); for (const n of [2, 3]) W.cancel(`refuse${n}`); }
+});

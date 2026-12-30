@@ -11,6 +11,7 @@
 //   node hq/workers.mjs update <w-…>               ask the worker to update its agent-factory code from this HQ (when idle)
 //   node hq/workers.mjs capacity [<w-…> auto|<n> ["why"]]   jobs at once: the HQ's auto tuning log, or pin n (≤ the human's ceiling) / back to auto
 //   node hq/workers.mjs probe <w-…> [--factory slug] [--steps types,test-js] [--max n] [--wait]   load test: real CI steps at 1, 2, 3 … at once
+//   node hq/workers.mjs refuse|accept <factory> <step…>   keep a step off all workers for one factory (runs locally), or allow it again
 //   node hq/workers.mjs probes                     past probes: per level p50, jobs/min, load, where it stopped, the recommendation
 //   node hq/workers.mjs offload                    per factory: steps done remotely vs locally (and why locally) in 24 h
 //
@@ -100,13 +101,24 @@ async function main() {
       }
       console.log(`… no answer within ${wait}s (offline? check: node hq/workers.mjs status). Answers also arrive in your inbox.`);
     }
+  } else if (cmd === 'refuse' || cmd === 'accept') { // refuse|accept <factory> <step…> — keep a step off all workers for one factory
+    const { FILES } = await import('../lib/workers.mjs'); const fs = await import('node:fs');
+    const [slug, ...steps] = args.slice(1);
+    let c = {}; if (fs.existsSync(FILES.cfg)) c = JSON.parse(fs.readFileSync(FILES.cfg, 'utf8'));
+    if (slug && !steps.length) throw new Error(`usage: ${cmd} <factory> <step…>`);
+    if (slug) {
+      const cur = new Set(c.refuse?.[slug] || []); for (const s of steps) cmd === 'refuse' ? cur.add(s) : cur.delete(s);
+      c.refuse = { ...(c.refuse || {}), [slug]: [...cur] }; if (!cur.size) delete c.refuse[slug];
+      fs.writeFileSync(`${FILES.cfg}.tmp`, JSON.stringify(c, null, 2)); fs.renameSync(`${FILES.cfg}.tmp`, FILES.cfg);
+    }
+    console.log(`refused steps (run locally): ${JSON.stringify(c.refuse || {})}`);
   } else if (cmd === 'messages') {
     const id = /^w-/.test(args[1] || '') ? args[1] : '';
     const m = (await get(`/api/workers/messages${id ? `?worker=${id}` : ''}`)).messages;
     for (const x of m.slice(-Number(opt('--n', 20)))) printMsg(x);
   } else {
     const fs = await import('node:fs');
-    console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 14).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+    console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 15).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   }
 }
 function by() { return process.env.FACTORY_AGENT === 'chief-janitor' ? 'chief' : 'human'; }
