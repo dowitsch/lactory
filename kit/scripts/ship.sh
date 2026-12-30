@@ -4,6 +4,9 @@
 # Run by the console automatically when the human clicks Approve. Exit codes: 0 shipped · 3 merge conflict · 4 tests failed · 5 deploy failed.
 set -uo pipefail
 . "$(dirname "$0")/lib/project.sh" # DEV = the team's tree; PROD_URL empty = no production (ship = merge to main)
+# Sibling scripts come from HERE (this runtime tree, follows main), never $DEV/scripts: the team tree sits on a card branch
+# that may lack helpers merged since (foli 2026-12-30: T-504 ship "pest-parallel.sh: No such file", nightly red after 0 s).
+HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$DEV"
 ID=${1:?usage: ship.sh T-004}
 CLI="node $DEV/factory/bin/factory.mjs"
@@ -118,14 +121,14 @@ if ! git update-ref refs/heads/main HEAD "$OLD"; then
 fi
 [ -n "${BR_SRC:-}" ] && { git branch -q -D ship-tmp 2>/dev/null; BR=$BR_SRC; }
 case "$BR" in ux/*) ;; *) [ "$(git -C "$DEV" branch --show-current)" = "$BR" ] || git -C "$DEV" branch -q -D "$BR" 2>/dev/null || true ;; esac  # 🎨 ux/main is long-lived (UX lane)
-"$DEV/scripts/preview.sh" down "$ID" >/dev/null 2>&1 || true
+"$HERE/preview.sh" down "$ID" >/dev/null 2>&1 || true
 # 6) 🔥 production smoke (most prod-only bugs: skipped migrations, 8k nginx header limit,
 #    redis types). Read-only in-process GET of every page as guest + user, pending migrations, header size.
 #    A failure never rolls back: the card is done, a HOTFIX card goes to the TOP of the board at once.
 SMOKENOTE=""; SMOKE="(no production)"
 PX=""; [ -n "$PROD_SSH" ] && PX="ssh -o BatchMode=yes $PROD_SSH"
 if [ -n "$PROD_URL" ]; then log "prod smoke"; fi
-if [ -n "$PROD_URL" ] && ! SMOKE=$(timeout 180 $PX docker exec -i "$PROJECT-prod-app-1" php < "$DEV/scripts/prod-smoke.php" 2>&1); then
+if [ -n "$PROD_URL" ] && ! SMOKE=$(timeout 180 $PX docker exec -i "$PROJECT-prod-app-1" php < "$HERE/prod-smoke.php" 2>&1); then
   SMOKENOTE=" · 🔥 PROD SMOKE FAILED → hotfix card"
   $CLI event ship-fail "$ID: prod smoke failed after deploy: $(echo "$SMOKE" | sed -n 2p | cut -c1-200)" >/dev/null
   $CLI task add "HOTFIX prod smoke after $ID: $(echo "$SMOKE" | sed -n 2p | sed 's/^ - //' | cut -c1-90)" --top --size S \
@@ -138,7 +141,7 @@ for T in $(node -e 'import(process.argv[1]).then(({board,trainBefore})=>console.
   TID=${T%%:*}; TB=${T#*:}
   if git merge-base --is-ancestor "$TB" HEAD 2>/dev/null || { [ -n "${BR_SRC:-}" ] && git merge-base --is-ancestor "$TB" "$BR_SRC" 2>/dev/null; }; then
     $CLI task move "$TID" done --note "Shipped with its train ($ID)" >/dev/null
-    "$DEV/scripts/preview.sh" down "$TID" >/dev/null 2>&1 || true
+    "$HERE/preview.sh" down "$TID" >/dev/null 2>&1 || true
     [ "$(git -C "$DEV" branch --show-current)" = "$TB" ] || git -C "$DEV" branch -q -D "$TB" 2>/dev/null || true
     echo "✅ $TID shipped with the train"; SHIPPED_IDS="${SHIPPED_IDS:-} $TID"
   fi
