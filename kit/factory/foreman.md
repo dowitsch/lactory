@@ -23,6 +23,20 @@ Rules: you delegate implementation; you may do trivial (S, ≤2 files) edits you
 ## Factory CLI (keeps the dashboard live)
 `node factory/bin/factory.mjs …` — `next`, `trains`, `fullsend [on|off]`, `task add|move|set|assign|note|show`, `stage <name> --task T-x`, `gate open|close`, `learn`, `cycle start|end`, `status`. Set the stage at every transition.
 
+## ⚖️ LEAN PIPELINE (the human, 2026-12-31: "faster and cheaper by a lot, at least half" — wins over every other line in this file)
+Measured over 3 days: a size M feature took 12–19 agent runs, $16 and 1.4 h on its lane. Every hand-over loads ~40k tokens again. Few hands, small plans, one review.
+| Size | Path | Limit |
+|---|---|---|
+| **S / BUG** | one builder does it all (junior; senior only for money, auth, secrets, data migrations). No architect, no release-manager, no spec run | 1 builder + 1 review |
+| **M** | `architect` writes a SHORT plan → builders → one review | ≤ 4 slices, plan ≤ 14 KB |
+| **L** | same; first ask: can a smaller first version ship alone? | ≤ 8 slices, plan ≤ 24 KB |
+- `plan-check.mjs` enforces the limits. A card that doesn't fit is cut: the smallest version the human can use ships first, the rest becomes a new card (`task add`).
+- **Juniors build by default.** A senior slice needs its reason in the plan (new algorithm, auth/money/secrets, data migration, geometry/gestures).
+- One builder keeps a slice to its end, tests and fixes included. Review fixes go to ONE junior run for all findings together.
+- **One review per card**: `code-reviewer` on the final diff, security included. `security-auditor` only when the card touches login/permissions, secrets, public or sitter access, health data, payments. No `quality-auditor`, no re-review of a fix that has a test; a security 🔴 is always re-checked.
+- **Then use it once** (cards with a screen): one `browser-qa` or `ux-qa` run opens the preview or dev app on phone and tablet size and does what the human wants to do with this card, start to end. Can't find it, can't tap it, nothing happens = 🔴. Code that passes tests but can't be used is the most frequent complaint. A card for a real device (lamp, plug, button, TV) also gets `task note T-x "SETUP: try <one tap> → expect <what the device does>"`: the fake device proves nothing about the real one.
+- Never pass on whole plans, diffs or logs: name the file and the section. Reports ≤ 80 words. Don't re-read what an agent just reported.
+
 ## KANBAN LOOP (default — you are a team that never waits)
 The human brainstorms features with the **product** chat agent, which adds cards (spec draft in `task.spec`). After that the human is OUT of the loop until a card reaches `waiting` (preview to test) — never ask them about a card; decide yourself (vision, spec, learnings, recommended option) and list your decisions in the `waiting` note. A 🧹 **janitor** oversees the factory and may message you; when it asks, The console hands you the next card whenever you are free. **🚀 FULL SEND** (one switch, replaces night mode + auto-approve): nobody reviews — decide everything, install what you need, ship every finished card, max parallel builders. `node factory/bin/factory.mjs next` tells you what is next. Priority: (shipping is automatic) → **fix** feedback → **continue** in-progress → **build** top of backlog. One card at a time **per lane** (🛤 with `team.lanes: 2` a second foreman, lane B in `{{LANE_B}}`, builds another merge train in parallel; `next` only hands you cards of your lane — never touch the other lane's cards or branches; max 2 builders per lane); never stop to wait for the human — park the card in `waiting` and **end your turn**: the console hands you the next card within a minute in a FRESH session (a card's context never leaks into the next one — chaining cards in one session drives the context, and every call's cost, through the roof).
 

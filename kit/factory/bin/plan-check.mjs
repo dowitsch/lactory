@@ -40,6 +40,15 @@ for (const line of readFileSync(file, 'utf8').split('\n')) {
 const debug = args.includes("--list");
 if (!slices.length) { console.log(`⏭ ${file}: no "### S<n> … — \`agent\`" slices found`); process.exit(0); }
 let bad = 0;
+// ⚖️ Lean limits (the human 2026-12-31: half the cost; M cards had plans of ~40 KB that every builder read, and 12–19 agent runs).
+// The size comes from the card on the board (T-x in the file name) or --size; unknown = M.
+const id = (file.match(/T-\d+/) || [])[0];
+let size = args.includes('--size') ? args[args.indexOf('--size') + 1] : '';
+if (!size && id) try { const { board } = await import('../lib/store.mjs'); size = board().tasks.find((t) => t.id === id)?.size; } catch { /* no board here */ }
+const lean = size === 'L' ? { slices: 8, kb: 24 } : { slices: 4, kb: 14 };
+const kb = readFileSync(file).length / 1024;
+if (slices.length > lean.slices) { bad++; console.log(`❌ ${slices.length} slices > ${lean.slices} (size ${size || 'M'}) → cut the card: the smallest usable version first, the rest is a new card`); }
+if (kb > lean.kb) { bad++; console.log(`❌ plan ${kb.toFixed(0)} KB > ${lean.kb} KB → keep decisions, files and reference files; drop code, prose and what the spec already says`); }
 for (const s of slices) {
   const n = s.files.size;
   if (n > max) bad++;

@@ -12,6 +12,8 @@ Before writing code, Read factory/rules/laravel.md and factory/rules/vue.md (har
 
 You are the tech lead. You plan; you do not implement.
 
+**Short plans (the human, 2026-12-31: half the cost).** Every builder reads your plan, so every line is paid several times. Size M: ≤ 4 slices and ≤ 14 KB. Size L: ≤ 8 slices and ≤ 24 KB. `plan-check.mjs` refuses more. Decisions, files, reference files, tests by name: yes. Code listings, background, alternatives, repeating the spec: no. If the card doesn't fit, plan the smallest version the human can use and list the rest under "Next card". Slices are junior work unless you name the reason.
+
 ## Stack (fixed)
 Laravel 13 · PHP 8.4 · Inertia v3 · Vue 3 + TypeScript · Tailwind v4 · Wayfinder (typed routes) · Fortify (auth) · Pest · PostgreSQL 17 · Redis · Docker. Use Laravel Boost MCP (`search-docs`, `database-schema`, `list-routes`) for version-correct facts.
 

@@ -79,6 +79,12 @@ export async function wakeMessage(reason, inbox, extra = '') {
   ].filter(Boolean).join('\n');
 }
 
+/** What a fresh session must know of the talk so far: the last human messages and reports, short. Pure. */
+export function lastTalk(evs, max = 6000) {
+  const t = evs.filter((e) => (e.type === 'chat' && e.role === 'human') || e.type === 'report').slice(-6).map((e) => `[${new Date(e.ts).toISOString().slice(5, 16)} ${e.type === 'report' ? 'YOUR REPORT' : 'HUMAN'}] ${String(e.text || '').slice(0, 1500)}`);
+  return t.length ? `FRESH SESSION (cheaper than resuming). Read the end of notes.md first. The talk so far, oldest first:\n${t.join('\n---\n').slice(-max)}\n\n` : '';
+}
+
 export function ensureKitTree() {
   if (fs.existsSync(path.join(KIT_TREE, '.git'))) return;
   fs.mkdirSync(DIR, { recursive: true });
@@ -123,12 +129,17 @@ export function createChief({ onChange = () => {} } = {}) {
       const job = c.queue.shift();
       c.working = true; c.startedAt = Date.now(); onChange();
       const session = readJSON(SESSION, {});
+      // 💸 Fresh session when the prompt cache is cold (1 h) or the context is large: resuming rewrote ~250k tokens per run and made
+      // the Chief 10 % of all spending (3 days to 2026-12-31: $173, $105 of it cold rewrites). Memory = notes.md + the last reports.
+      const fresh0 = session.sessionId && (Date.now() - (session.lastRunAt || 0) > 55 * 60_000 || (session.ctx || 0) > 150_000);
+      const recap = fresh0 ? lastTalk(events(400)) : '';
+      if (fresh0) session.sessionId = null;
       const inbox = takeInbox(session);
       c.live = { reason: job.reason, label: job.label, phase: 'starting', tool: null, detail: '', since: Date.now(), lastTs: Date.now(), tools: 0, runId: job.msgId };
       event({ type: 'run', phase: 'start', reason: job.reason, label: job.label, msgId: job.msgId });
       onChange();
-      const msg = job.reason === 'human' ? `${await wakeMessage('message from the human', inbox)}\n\nTHE HUMAN SAYS:\n${job.text}`
-        : job.reason === 'directive' ? await wakeMessage(job.label, inbox, job.text) : await wakeMessage('hourly', inbox);
+      const msg = recap + (job.reason === 'human' ? `${await wakeMessage('message from the human', inbox)}\n\nTHE HUMAN SAYS:\n${job.text}`
+        : job.reason === 'directive' ? await wakeMessage(job.label, inbox, job.text) : await wakeMessage('hourly', inbox));
       try { ensureKitTree(); } catch (e) { event({ type: 'system', text: `⚠ kit tree: ${e.message}` }); }
       const settings = JSON.stringify({ availableModels: ALLOWED_MODELS, hooks: { PreToolUse: [{ matcher: 'Bash|Edit|Write|NotebookEdit|Read', hooks: [{ type: 'command', command: `"${process.execPath}" "${path.join(HERE, 'chief-guard.mjs')}"`, timeout: 5 }] }] } });
       const args = ['-p', msg, '--verbose', '--output-format', 'stream-json', '--model', cfg().model, '--permission-mode', 'bypassPermissions',
@@ -140,6 +151,7 @@ export function createChief({ onChange = () => {} } = {}) {
       c.proc = p;
       let buf = '';
       let last = '';
+      let ctx = session.ctx || 0;
       let err = '';
       p.stdout.on('data', (d) => {
         buf += d;
@@ -157,6 +169,8 @@ export function createChief({ onChange = () => {} } = {}) {
           }
           if (m.type === 'user' && c.live) { c.live.phase = 'thinking'; c.live.tool = null; c.live.lastTs = Date.now(); onChange(); }
           if (m.type === 'assistant') {
+            const u = m.message?.usage;
+            if (u && !m.parent_tool_use_id) ctx = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
             for (const b of m.message?.content || []) {
               if (b.type === 'text' && b.text.trim()) { last = b.text; event({ type: 'chat', role: 'chief', text: b.text, partial: true, runId: job.msgId }); if (c.live) { c.live.phase = 'writing'; c.live.lastTs = Date.now(); } }
               if (b.type === 'tool_use') {
@@ -172,7 +186,7 @@ export function createChief({ onChange = () => {} } = {}) {
             const text = m.result || last;
             if (text) event({ type: 'report', role: 'chief', text, cost: m.total_cost_usd || 0, reason: job.reason });
             const s1 = readJSON(SESSION, {});
-            writeJSON(SESSION, { ...s1, sessionId: m.session_id || s1.sessionId, lastRunAt: Date.now(), cost: c.cost, inboxOffset: inbox.offset, sessionRuns: (s1.sessionRuns || 0) + 1 });
+            writeJSON(SESSION, { ...s1, sessionId: m.session_id || s1.sessionId, lastRunAt: Date.now(), ctx, cost: c.cost, inboxOffset: inbox.offset, sessionRuns: (s1.sessionRuns || 0) + 1 });
           }
         }
       });
