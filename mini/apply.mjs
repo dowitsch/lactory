@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { watchEdits } from './watch.mjs';
 
 const HOME = path.resolve(process.argv[2] || '');
 const APP = path.join(HOME, 'app');
@@ -42,7 +43,7 @@ cfg.roster = {
   qa: { dept: 'Quality', icon: 'check', role: 'One check per card: real bugs, security, uses the screen once' },
   bob: R.bob,
 };
-cfg.team = { auto: true, lanes: 2, planAhead: false, contextCap: 120000 };
+cfg.team = { auto: true, lanes: 2, planAhead: false, contextCap: 0 };
 cfg.models = { default: 'sonnet', L: 'opus', note: 'builder model by card size; a card\'s own model setting wins' };
 cfg.janitor = { enabled: false }; cfg.ux = { enabled: false }; cfg.quick = { enabled: false }; cfg.avengers = { enabled: false };
 cfg.layers = { perf: { enabled: false } };
@@ -131,4 +132,5 @@ edit('scripts/restart-when-idle.sh', [
   [`AF_CONTAINER=\${CONSOLE_CONTAINER:-af-foli}`, `AF_CONTAINER=\${CONSOLE_CONTAINER:-af-${path.basename(HOME)}}`],
   [`\${FACTORY_ROOT:-$HOME/foli-dev}`, `\${FACTORY_ROOT:-${APP}}`],
 ]);
+watchEdits(edit, HOME);
 console.log('✅ mini layer applied to', APP);

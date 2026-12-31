@@ -51,6 +51,9 @@ export function takeInbox(session) {
   return { lines, offset: text.length };
 }
 
+/** 🔔 A mini factory has no janitor: its console writes "⚠ …" (stuck builder, failed deploy, health) and that wakes the Chief, at most once per 20 min. */
+export const alarms = (lines) => lines.filter((l) => l.from === 'console' && /^⚠/.test(String(l.text || '')));
+
 /** The wake message: every factory at a glance + new inbox lines. Pure except for the fetches. */
 export async function wakeMessage(reason, inbox, extra = '') {
   const projects = load().projects;
@@ -95,7 +98,7 @@ const fill = (s) => s.replaceAll('{{AF_HOME}}', AF_HOME).replaceAll('{{KIT_TREE}
 
 export function createChief({ onChange = () => {} } = {}) {
   const c = {
-    working: false, queue: [], proc: null, startedAt: 0, lastRunAt: readJSON(SESSION, {}).lastRunAt || 0, cost: readJSON(SESSION, {}).cost || 0,
+    working: false, queue: [], down: {}, proc: null, startedAt: 0, lastRunAt: readJSON(SESSION, {}).lastRunAt || 0, cost: readJSON(SESSION, {}).cost || 0,
     // live state for the UI: what the running turn is doing right now
     live: null, // { reason, label, phase: starting|thinking|tool|writing, tool, detail, since, lastTs, tools, runId }
     snapshot() {
@@ -203,11 +206,23 @@ export function createChief({ onChange = () => {} } = {}) {
         c.next();
       });
     },
+    async watchConsoles() { // a console that is down can't raise its own alarm
+      for (const p of load().projects.filter((x) => x.mini && x.status === 'running')) {
+        const ok = await fetch(`http://127.0.0.1:${p.consolePort}/api/state`, { signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
+        const n = (c.down[p.slug] = ok ? 0 : (c.down[p.slug] || 0) + 1);
+        if (n === 5) fs.appendFileSync(INBOX, JSON.stringify({ ts: new Date().toISOString(), project: p.slug, from: 'console', text: `⚠ the factory console has not answered for 5 minutes (docker logs af-${p.slug})` }) + '\n');
+      }
+    },
     tick() {
       const k = cfg();
       const lv = usageLimit(); // 📉 say every change of level once, with the numbers
       if (lv && lv.level !== c.limitLevel) { if (c.limitLevel || lv.level !== 'ok') event({ type: 'system', kind: 'limit', text: limitLine(lv, true) }); c.limitLevel = lv.level; }
-      if (LEVELS.indexOf(lv?.level || 'ok') >= LEVELS.indexOf('brake')) return; // the hourly run is optional too
+      const at = LEVELS.indexOf(lv?.level || 'ok');
+      if (at < LEVELS.indexOf('stop') && cfg().enabled && !c.working && !c.queue.length && !avengerFactories().length && Date.now() - (c.lastAlarmAt || 0) > 20 * 60_000) {
+        const a = alarms(takeInbox(readJSON(SESSION, {})).lines);
+        if (a.length) { c.lastAlarmAt = Date.now(); c.prompt('ALARM from a factory: find the cause, fix it, check it runs again. Look only at this problem. End with 2–4 lines for the human.', { reason: 'directive', label: `alarm: ${String(a.at(-1).text).slice(2, 80)}`, fromHuman: false, key: 'alarm' }); return; }
+      }
+      if (at >= LEVELS.indexOf('brake')) return; // the hourly run is optional too
 
       if (avengerFactories().length) return; // 🦸 a factory runs in Avenger mode: the Chief pauses (the week's limit is shared)
       if (!k.enabled || c.working || c.queue.length || !load().projects.length) return; // nothing to oversee = no paid run

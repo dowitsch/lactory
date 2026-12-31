@@ -53,6 +53,7 @@ const readBody = (req, max = 64 * 1024) => new Promise((resolve, reject) => {
 let version = 0;
 const chief = createChief({ onChange: () => { version++; } });
 setInterval(() => chief.tick(), 60_000).unref();
+setInterval(() => chief.watchConsoles().catch(() => {}), 60_000).unref();
 
 // 🖥 host monitor + governor (every 30 s): busy = any factory lane working or shipping
 let lastStates = {}; // slug → /api/state (refreshed by the directive engine and the projects list)
