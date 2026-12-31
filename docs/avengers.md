@@ -1,7 +1,7 @@
 # 🦸 Avenger mode
 
 A budget mode for when the week's usage limit is close. One switch in a factory's **Settings** (next to Full send, also in
-the command palette): only the **Avengers** keep working — a small senior team, one expert per role, every one on Fable.
+the command palette): only the **Avengers** keep working — a small senior team, one expert per role, every one on Opus.
 Everything else pauses.
 
 | | Normal mode | Avenger mode |
@@ -13,7 +13,7 @@ Everything else pauses.
 | Shipping approved cards, previews, workers | as usual | as usual (no tokens) |
 
 ## The team (designer → Avengers)
-Built-in team `avengers` in the Standard and Mini designs: leader model `fable`, members product-owner, architect,
+Built-in team `avengers` in the Standard and Mini designs: leader model `opus`, members product-owner, architect,
 ui-designer, laravel-engineer, vue-engineer, test-engineer, code-reviewer (one each). In the designer you change the
 members, the leader's model or switch the team off. Subagents run on the leader's model too
 (`CLAUDE_CODE_SUBAGENT_MODEL`, and the prompt tells the leader to pass the model on every Agent call).

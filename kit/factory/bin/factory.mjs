@@ -182,7 +182,7 @@ const commands = {
       case 'set': { // task set T-004 --branch feat/T-004 --preview https://… --base feat/T-002
         const [id] = pos;
         const allowed = ['branch', 'preview', 'base', 'commit', 'size', 'title', 'why', 'train', 'after', 'model'];
-        if (opt.model !== undefined && !['fable', 'opus', 'sonnet', 'none'].includes(opt.model)) die('--model must be fable|opus|sonnet|none (none = default)');
+        if (opt.model !== undefined && !['opus', 'sonnet', 'none'].includes(opt.model)) die('--model must be opus|sonnet|none (none = default)');
         const t = saveBoard((b) => {
           const task = findTask(b, id);
           if (opt.branch && opt.branch !== 'none' && (/^foreman/.test(agent) || (ROLE && !BUILTIN.includes(ROLE)))) { // 🛤 setting the branch = this lane owns the card

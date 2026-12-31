@@ -10,7 +10,7 @@ import { icon } from './icons.js';
 
 const DRAFTS = {}; // feedback typing per card, survives redraws
 const openNotes = new Set();
-const MODELS = [['', 'Default (opus)'], ['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet']];
+const MODELS = [['', 'Default (opus)'], ['opus', 'Opus'], ['sonnet', 'Sonnet']];
 let jan = { state: 'idle', data: null }; // idle | loading | ready | missing
 
 const taskOf = (ctx, id) => (ctx.S?.board?.tasks || []).find((t) => t.id === id) || null;

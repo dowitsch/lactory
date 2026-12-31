@@ -7,6 +7,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { ROOT, STATE, appendEvent as appendEventRaw, readJSON, writeJSON, config, avengerHolds, AVENGERS } from '../lib/store.mjs';
 import { project, prompt } from '../lib/project.mjs';
+import { allowedModel, withModelWall } from '../lib/models.mjs';
+import { noteLimit } from '../lib/usage-limit.mjs';
 
 /**
  * One headless Claude Code session. Several can run side by side:
@@ -33,7 +35,7 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
     live: null, // what the foreman is doing right now: { phase, label, since, chars }
     steps: [], // CLI-style step list of the current turn
     resumeAt: saved.resumeAt || 0, // usage limit hit → when to continue on our own
-    model: saved.model || null, // 🎛 per-card model (task.model, e.g. fable) — overrides config.runner.model for this lane
+    model: allowedModel(saved.model) || null, // 🎛 per-card model (task.model, e.g. sonnet) — overrides config.runner.model for this lane
   };
   let resumeTimer = null;
   const agentOf = new Map(); // Agent tool_use id → subagent type
@@ -161,7 +163,7 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
     const bin = process.env.CLAUDE_BIN || (fs.existsSync(path.join(os.homedir(), '.local/bin/claude')) ? path.join(os.homedir(), '.local/bin/claude') : 'claude');
     r.costBase += r.costProc;
     r.costProc = 0;
-    const proc = spawn(bin, args, {
+    const proc = spawn(bin, withModelWall(args), { // 🧱 only the allowed models, enforced by the CLI
       cwd,
       env: { ...process.env, MCP_TOOL_TIMEOUT: String(24 * 3600 * 1000), CLAUDE_PROJECT_DIR: cwd, FACTORY_ROOT: ROOT, FACTORY_ROLE: name, FACTORY_AGENT: name, FACTORY_PORT: String(port), CONSOLE_PORT: String(port), ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -216,6 +218,7 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
   function handle(line) {
     let m;
     try { m = JSON.parse(line); } catch { return; }
+    if (m.type === 'rate_limit_event') { noteLimit(m.rate_limit_info, name); return; } // 📉 real 5-hour + weekly usage of the account
     if (m.parent_tool_use_id) bg.set(m.parent_tool_use_id, { who: agentOf.get(m.parent_tool_use_id) || 'agent', last: Date.now() });
     // A background agent finished: its <task-notification> names the Agent tool_use id → drop it now (not 2 min later via bgActive's timeout).
     if (!m.parent_tool_use_id && line.includes('task-notification')) {

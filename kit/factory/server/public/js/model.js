@@ -13,7 +13,7 @@ export const LANE_INFO = {
   quick: { label: 'Quick dev', tab: 'Quick', role: 'Small tweaks, straight to production' },
   ux: { label: 'UX lead', tab: 'UX', role: 'UI/UX team: polishes the whole app on ux/main, ships only on your Approve' },
   bob: { label: 'Bob', tab: 'Bob', role: '1st-level support: triages, hands fixes to the team' },
-  avengers: { label: 'Avengers', tab: 'Avengers', role: 'Senior team on Fable: one expert per role. Avenger mode lets them run the factory alone' },
+  avengers: { label: 'Avengers', tab: 'Avengers', role: 'Senior team on Opus: one expert per role. Avenger mode lets them run the factory alone' },
   janitor: { label: 'Janitor', tab: 'Janitor', role: 'Keeps the factory running (secret boss)' },
 };
 /** Short lane names (v2). */

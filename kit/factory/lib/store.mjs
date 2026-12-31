@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isOptional, underPressure } from './hq-link.mjs';
+import { savingLimit } from './usage-limit.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = process.env.FACTORY_ROOT || path.resolve(here, '../..');
@@ -149,7 +150,7 @@ export function nextWork(b = board(), { skipShip = false, lane = process.env.FAC
   // 🛤 Fresh cards (< 2 min) are left alone: a foreman that just ran `task add` + `task move building` by hand must win that race (T-084, T-088 collisions).
   const settled = (t) => !t.created || Date.now() - Date.parse(t.created) > 120_000;
   // 🖥 ⚡ PERF cards are optional: under host pressure (HQ host.json) they wait — more CI on a saturated host slows every lane (2026-12-30)
-  const pressured = underPressure();
+  const pressured = underPressure() || savingLimit(); // 📉 same when the account is on course to hit a usage limit
   const start = b.tasks.filter((t) => ['backlog', 'spec', 'ready'].includes(t.status) && (!t.lane || t.lane === lane || !(Date.now() - Date.parse(t.laneAt || 0) < 10 * 60_000)) && ready(t) && !otherLaneBusy(t) && settled(t) && !(isOptional(t) && pressured)).sort(byRank)[0];
   if (start) return { action: 'build', task: start };
   return null;
@@ -185,7 +186,7 @@ export const fullSend = () => fullSendState().on === true;
 export const autoApprovePath = fullSendPath;
 export const autoApprove = fullSend;
 
-/** 🦸 AVENGER MODE: only the Avengers work (one senior per role, all on Fable). Every other lane, loop and wake-up — and the
+/** 🦸 AVENGER MODE: only the Avengers work (one senior per role, on Opus). Every other lane, loop and wake-up — and the
  *  HQ's Chief — pause until it is switched off. A budget mode for when the week's limit is close. */
 export const AVENGERS = 'avengers';
 export const avengerPath = () => path.join(STATE, 'avenger.json');

@@ -59,7 +59,7 @@ More screens, including the phone layout, are in [docs/features.md](docs/feature
 - **One-click shipping.** Approve merges the card, runs the tests on the merged result, deploys if you configured production and smoke-tests the live site. A failure sends the card back with the log.
 - **Merge trains.** Cards that build on each other ship together, in order.
 - **Full send.** One switch removes you from the loop: finished cards ship without waiting.
-- **Avenger mode.** Run on a budget: only the Fable senior team works, every other lane, loop and the Chief pause. See [docs/avengers.md](docs/avengers.md).
+- **Avenger mode.** Run on a budget: only the senior team works, every other lane, loop and the Chief pause. See [docs/avengers.md](docs/avengers.md).
 - **Quick dev.** A separate lane for small direct changes that skip the ceremony and go straight to the shipper.
 - **UX loop.** An optional lane that keeps simplifying and polishing the interface on its own branch.
 

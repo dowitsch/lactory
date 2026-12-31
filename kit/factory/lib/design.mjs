@@ -2,7 +2,7 @@
 // picture in the designer is what happens. Pure: no I/O (that is lib/design-store.mjs). Shape: factory/designs/standard.json.
 export const ID = /^[a-z][a-z0-9-]{1,30}$/;
 export const BUILTIN = ['foreman', 'foreman-b', 'product', 'quick', 'janitor', 'ux', 'bob', 'avengers'];
-export const MODELS = ['inherit', 'haiku', 'sonnet', 'opus', 'fable'];
+export const MODELS = ['inherit', 'haiku', 'sonnet', 'opus'];
 export const LINK_RIGHTS = ['talk', 'work', 'return']; // send a message · give work · send work back
 export const BOARD_RIGHTS = ['add', 'take', 'return', 'approve'];
 export const CARD_STATES = ['backlog', 'building', 'review', 'waiting', 'changes', 'approved', 'done'];
@@ -14,7 +14,7 @@ const has = (list, id) => list === '*' || arr(list).includes(id);
 export function normalize(d = {}) {
   return {
     version: 1, name: String(d.name || 'My factory'), description: String(d.description || ''),
-    teams: arr(d.teams).map((t) => ({ ...t, name: t.name || t.id, job: t.job || '', leader: t.leader || {}, steps: arr(t.steps), members: arr(t.members), triggers: arr(t.triggers), mcp: arr(t.mcp) })),
+    teams: arr(d.teams).map((t) => ({ ...t, name: t.name || t.id, job: t.job || '', leader: t.leader?.model === 'fable' ? { ...t.leader, model: 'opus' } : t.leader || {}, steps: arr(t.steps), members: arr(t.members), triggers: arr(t.triggers), mcp: arr(t.mcp) })),
     files: arr(d.files).map((f) => ({ ...f, about: f.about || '', write: f.write === '*' ? '*' : arr(f.write), read: f.read === undefined ? '*' : f.read === '*' ? '*' : arr(f.read) })),
     links: arr(d.links).map((l) => ({ from: l.from, to: l.to, rights: arr(l.rights) })),
     board: Object.fromEntries(BOARD_RIGHTS.map((r) => [r, arr(d.board?.[r])])),

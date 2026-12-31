@@ -36,8 +36,9 @@ async function loadChief() {
 async function loadDirs() {
   try { dirData = await (await fetch('/api/directives')).json(); renderDirsEverywhere(); } catch {}
 }
+let limitData = null;
 async function loadHost() {
-  try { hostData = await (await fetch('/api/host')).json(); if (current.view === 'chief' && !current.directive) renderHost(); } catch {}
+  try { hostData = await (await fetch('/api/host')).json(); limitData = await (await fetch('/api/limits')).json(); if (current.view === 'chief' && !current.directive) renderHost(); } catch {}
 }
 
 function renderRail() {
@@ -216,7 +217,8 @@ function renderHost() {
   const cap = h.cpus * 100;
   const groups = Object.entries(h.groups || {}).sort((a, b) => b[1] - a[1]);
   const top = (h.containers || []).filter((c) => c.cpu >= 1 || c.background).slice(0, 12);
-  $('hostBox').innerHTML = `
+  const lp = limitData?.plan;
+  $('hostBox').innerHTML = `${lp ? `<div class="host-top" title="${esc(limitData.line)}"><span class="pill ${{ ok: 'ok', slow: 'warn', brake: 'warn', stop: 'bad' }[lp.level]}">${esc(lp.level)}</span> Claude limit: ${lp.h5 ? `5 h <b>${Math.round(lp.h5.used * 100)}%</b>` : '5 h window empty'}${lp.week ? ` · week <b>${Math.round(lp.week.used * 100)}%</b> (even pace ${Math.round(lp.week.even * 100)}%)` : ''}</div>` : ''}
     <div class="host-top"><span class="pill ${lv}">${esc(h.level)}</span> load <b>${h.load1.toFixed(1)}</b> on ${h.cpus} CPUs (${per.toFixed(1)}/CPU) · swap <b>${Math.round(h.swap * 100)}%</b> · RAM free ${Math.round((h.memAvail / h.memTotal) * 100)}%</div>
     <svg class="spark" viewBox="0 0 240 36" preserveAspectRatio="none" aria-label="load, last hour"><line x1="0" x2="240" y1="${36 - (h.cpus / Math.max(h.cpus * 2, ...loads)) * 36}" y2="${36 - (h.cpus / Math.max(h.cpus * 2, ...loads)) * 36}" class="ref"/><path d="${spark(loads, 240, 36, Math.max(h.cpus * 2, ...loads))}"/></svg>
     <div class="muted small">load, last ${dur((hist.at(-1)?.ts || 0) - (hist[0]?.ts || 0))} · dashed = ${h.cpus} (1 per CPU)</div>

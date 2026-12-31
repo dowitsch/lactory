@@ -546,7 +546,7 @@ export function cardIdsIn(text, s) {
 
 // ---------- settings (R6a) ----------
 export const FULL_SEND_CONFIRM = 'No human in the loop: the team decides everything, installs packages, skips previews and ships every finished card straight to production. Max parallel builders.\n\nSend it?';
-export const AVENGER_CONFIRM = 'Only the Avengers keep working: one senior per role, all on Fable. Every other lane, the UX loop, the Janitor and the HQ Chief pause right now (a running turn stops and resumes later).\n\nThe Avengers take cards from the board and keep an avenger report. When you switch back, the Janitor reads it and tells every lane what it missed.\n\nGo Avengers?';
+export const AVENGER_CONFIRM = 'Only the Avengers keep working: one senior per role, on Opus. Every other lane, the UX loop, the Janitor and the HQ Chief pause right now (a running turn stops and resumes later).\n\nThe Avengers take cards from the board and keep an avenger report. When you switch back, the Janitor reads it and tells every lane what it missed.\n\nGo Avengers?';
 export const NO_NOTIFICATIONS = 'This browser has no notifications (needs HTTPS / home-screen app on iOS).';
 const NOTIFY_NOTE = {
   granted: 'Pings you when a lane needs you, replies, a card is ready or a deploy lands.',
@@ -580,7 +580,7 @@ export function settingsModel(s, { notif = 'unsupported', now = Date.now(), voic
   };
 }
 
-/** 🦸 Avenger mode row: on = only the Avengers (Fable seniors) work; everyone else and the Chief pause. */
+/** 🦸 Avenger mode row: on = only the Avengers (the senior team) work; everyone else and the Chief pause. */
 export function avengerModel(s) {
   const a = s?.avenger || {};
   const on = !!a.on;
@@ -588,9 +588,9 @@ export function avengerModel(s) {
   return {
     on,
     disabled: !s?.runner || !!s?.readOnly || (!on && a.available === false),
-    note: on ? `On since ${clock(a.since)}: only the Avengers work on ${a.model || 'fable'}${team}. Everyone else and the Chief are paused.`
+    note: on ? `On since ${clock(a.since)}: only the Avengers work on ${a.model || 'opus'}${team}. Everyone else and the Chief are paused.`
       : a.available === false ? 'The Avengers are switched off in the designer.'
-        : `Budget mode: pause every lane and the Chief; only the senior team works, on ${a.model || 'fable'}${team}.${a.report ? ' An avenger report is still waiting for the Janitor.' : ''}`,
+        : `Budget mode: pause every lane and the Chief; only the senior team works, on ${a.model || 'opus'}${team}.${a.report ? ' An avenger report is still waiting for the Janitor.' : ''}`,
   };
 }
 export const avengerState = (s) => ({ on: !!s?.avenger?.on, since: s?.avenger?.since || 0 });
@@ -693,7 +693,7 @@ export function paletteItems(s, { lane = 'foreman', query = '', notif = 'unsuppo
   const r = laneSnap(s, lane);
   const name = LANE_NAME[lane] || lane;
   const actions = [
-    ...(s?.avenger?.available ? [it('Actions', 'act:avenger', s?.avenger?.on ? 'Turn Avenger mode off' : 'Turn Avenger mode on', 'avenger', !s?.avenger?.on, { hint: s?.avenger?.on ? 'on now' : 'off now', keywords: 'avenger avengers fable senior budget limit pause', why: off })] : []),
+    ...(s?.avenger?.available ? [it('Actions', 'act:avenger', s?.avenger?.on ? 'Turn Avenger mode off' : 'Turn Avenger mode on', 'avenger', !s?.avenger?.on, { hint: s?.avenger?.on ? 'on now' : 'off now', keywords: 'avenger avengers senior budget limit pause', why: off })] : []),
     it('Actions', 'act:fullsend', fs ? 'Turn full send off' : 'Turn full send on', 'fullsend', !fs, { hint: fs ? 'on now' : 'off now', keywords: 'full send fullsend ship switch autopilot', why: off }),
     it('Actions', 'act:notify', 'Notifications…', 'notify', 'settings', { hint: { granted: 'on', denied: 'blocked', default: 'off' }[notif] || 'unsupported', keywords: 'notifications alerts ping switch settings' }),
     ...(voice ? [it('Actions', 'act:voice', voice.on ? 'Turn voice replies off' : 'Turn voice replies on', 'voice', !voice.on, { hint: voice.on ? 'on now' : 'off now', keywords: 'voice replies speak read aloud audio sound tts mute' })] : []),

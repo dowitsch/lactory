@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { weekPace } from '../lib/week-pace.mjs';
+import { limitLine, usageLimit } from '../kit/factory/lib/usage-limit.mjs';
 
 const HOME = os.homedir();
 import { AF_HOME } from '../lib/af-home.mjs';
@@ -100,7 +101,9 @@ for (const f of list) {
 }
 
 // 📅 the account's weekly usage limit (2026-12-31: every lane AND the Chief stood still for over 2 h, nobody had seen it coming)
-if (G0.week?.resetAt && G0.week?.budget) {
+const limit = usageLimit();
+if (limit?.week) console.log('\n' + limitLine(limit, true)); // measured by Claude Code itself
+else if (G0.week?.resetAt && G0.week?.budget) { // no measurement yet: the dollar estimate
   const week = { ...G0.week, now: Date.now() }; const h = Math.max(0.1, weekPace(week).hoursIn).toFixed(1); let spent = 0, blind = 0;
   for (const f of list) {
     if (!f?.slug || f.kind === 'linked') continue;

@@ -16,13 +16,13 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 28);
 const SEEN = 'factory-design-seen';
 const W = 232; const SHOWN = 6; // agents per step on a card before "+3"
-const MODEL_NAME = { inherit: 'Same as its leader', haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus', fable: 'Fable' };
+const MODEL_NAME = { inherit: 'Same as its leader', haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' };
 const TOOLS = [['Read', 'Read files'], ['Grep', 'Search in files'], ['Glob', 'Find files'], ['Edit', 'Change files'], ['Write', 'Create files'], ['Bash', 'Run commands'], ['WebSearch', 'Search the web'], ['WebFetch', 'Open web pages'], ['Skill', 'Use skills']];
 const STATE_NAME = { backlog: 'is new', building: 'starts being built', review: 'is ready to check', waiting: 'waits for you', changes: 'was sent back', approved: 'is approved', done: 'is live' };
 const ABOUT = {
   product: 'Talks with you about ideas and turns them into cards.', foreman: 'Takes cards from the board and gets them built, step by step.', 'foreman-b': 'A second builder, so two cards move at once.',
   quick: 'Makes small changes right away.', ux: 'Polishes how the app looks and feels.', janitor: 'Keeps the factory healthy and improves it.', bob: 'Answers support tickets.',
-  avengers: 'The senior team, one expert per role, all on Fable. Avenger mode (Settings) pauses everyone else and lets them run the factory; otherwise they work only when you write to them.',
+  avengers: 'The senior team, one expert per role, on Opus. Avenger mode (Settings) pauses everyone else and lets them run the factory; otherwise they work only when you write to them.',
 };
 const PLACE = { product: 'the app folder', foreman: 'the app folder', janitor: 'its own copy, for changes to the factory', quick: 'its own copy, so small changes never wait', ux: 'its own copy', bob: 'its own folder, no code', 'foreman-b': 'its own copy', avengers: 'its own copy' };
 

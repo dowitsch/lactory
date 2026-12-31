@@ -9,6 +9,7 @@
 //   /api/workers[...]      remote workers: pool, pairing keys, messages; jobs from the factories (submit key)
 //   /worker/api/…          the workers' own API (token header) · /worker/git/<repo>/… read-only git for them
 import { retryRequest } from '../lib/new-request.mjs';
+import { limitLine, usageLimit } from '../kit/factory/lib/usage-limit.mjs';
 import { savedDesigns, savedDesign } from '../kit/factory/lib/design-store.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -285,6 +286,7 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/chief/stop' && req.method === 'POST') { chief.stop(); return json(res, 200, { ok: true }); }
       if (url.pathname === '/api/chief/run' && req.method === 'POST') { chief.prompt('hourly', { fromHuman: false, key: 'hourly' }); return json(res, 200, { ok: true }); }
       if (url.pathname === '/api/chief/new-session' && req.method === 'POST') { chief.newSession(); return json(res, 200, { ok: true }); }
+      if (url.pathname === '/api/limits') return json(res, 200, { plan: usageLimit(), line: limitLine(usageLimit(), true) });
       if (url.pathname === '/api/host') return json(res, 200, host.snapshot());
       if (url.pathname === '/api/directives' && req.method === 'GET') {
         const now = Date.now();

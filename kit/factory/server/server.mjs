@@ -10,6 +10,8 @@ import { nextWork, draining, claimLane, trainBefore, autoApprove, autoApprovePat
 import { briefRule, reviewNote, loopTask, loopMessage } from '../lib/loop-brief.mjs';
 import { createRunner } from './runner.mjs';
 import { hqDirectives, hostLine, underPressure } from '../lib/hq-link.mjs';
+import { limitAllows, limitLine, savingLimit } from '../lib/usage-limit.mjs';
+import { allowedModel } from '../lib/models.mjs';
 import { execFileSync, execFile } from 'node:child_process';
 import { createVoice, voiceRoute } from './voice.mjs';
 import { readOnlyBlocks, accessCheck, bobPermissionDecision } from './guards.mjs';
@@ -309,10 +311,10 @@ const laneB = enabled && teamOn('foreman-b', Number(config().team?.lanes || 1) >
 const ux = enabled && teamOn('ux', config().ux?.enabled !== false) ? createRunner({
   port: PORT, onChange, name: 'ux', appendSystemPrompt: () => `${UX_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}${brief('ux')}${briefRule('ux', 'UX', UX_DIR, 'ux/main')}`, extraArgs: leadArgs('ux', uxCfg().model), ...tools('ux'), cwd: UX_DIR, env: { FACTORY_LANE: 'UX' }, prepare: uxPrepare,
 }) : null;
-// 🦸 AVENGERS: the senior team, one expert per role, all on Fable. In Avenger mode they are the only ones working (every other
+// 🦸 AVENGERS: the senior team, one expert per role, on Opus. In Avenger mode they are the only ones working (every other
 // runner is held, the Chief pauses); in normal mode they answer only the human. Design team "avengers" (designer) sets members + model.
 const AV_TEAM = () => designTeam(D, AVENGERS) || { leader: {}, members: [], steps: [] };
-const avModel = () => { const m = AV_TEAM().leader.model || config().avengers?.model || 'fable'; return m === 'inherit' ? 'fable' : m; };
+const avModel = () => { const m = AV_TEAM().leader.model || config().avengers?.model || 'opus'; return m === 'inherit' ? 'opus' : allowedModel(m); };
 const AVENGER_DIR = config().avengers?.dir || path.join(project.home, 'lane-avengers');
 const avTeamText = () => { const t = AV_TEAM(); return t.members.length ? t.members.map((m) => `- ${m.step ? `${m.step}: ` : ''}${m.agent}`).join('\n') : '- (no agents: do the work yourself)'; };
 const AVENGERS_PROMPT = () => fill(prompt('avengers'), { AVENGER_DIR, AVENGER_TEAM: avTeamText(), AVENGER_REPORT: avengerReportPath() });
@@ -466,6 +468,7 @@ function teamNudgeLane(lane, rn) {
   const b = board();
   const n = lane === AVENGERS ? avengerWork(b) : nextWork(b, { skipShip: true, lane });
   if (!n) return;
+  if (!limitAllows(n.action, lane)) return; // 📉 close to a usage limit: new cards wait, near the wall every nudge waits
   if (n.action === 'loop') return avengerLoop(n, st, rn, r);
   if (n.action === 'adopt') adoptCard(n.task.id);
   // Ordered pause (last note "PAUSED … until HH:MM UTC"): no nudges, and the counter resets so the loop starts by itself at that time.
@@ -501,9 +504,9 @@ function teamNudgeLane(lane, rn) {
   }[n.action];
   if (lane === AVENGERS && n.task.adopted === AVENGERS && n.action !== 'adopt') msg += ` (A card you took over: work in ${cardDir(n.task)}, keep its card notes current.)`;
   appendEvent({ type: 'night', agent: who, loop: true, detail: `team loop${lane === 'A' ? '' : ` [lane ${lane}]`} → ${n.action} ${n.task.id}` });
-  const hq = [hqDirectives(), hostLine()].filter(Boolean).join('\n'); // 🎯 the human's HQ directives ride on every nudge
+  const hq = [hqDirectives(), hostLine(), limitLine()].filter(Boolean).join('\n'); // 🎯 the human's HQ directives ride on every nudge
   if (hq) msg = `${msg}\n\n${hq}`;
-  if (lane !== AVENGERS) rn.setModel(CARD_MODELS.includes(n.task.model) ? n.task.model : null); // 🎛 card's model (fable/opus/sonnet) for this lane's foreman; inherit-subagents follow
+  if (lane !== AVENGERS) rn.setModel(CARD_MODELS.includes(n.task.model) ? n.task.model : null); // 🎛 card's model (opus/sonnet) for this lane's foreman; inherit-subagents follow
   if (n.action === 'build' && config().team?.freshSessionPerCard !== false && r.sessionId && !(r.background || []).length) return freshThenPrompt(rn, msg, `new card ${n.task.id}`);
   rn.prompt(msg, { fromHuman: false });
 }
@@ -557,7 +560,7 @@ function avengerLoop(n, st, rn, r) {
   appendEvent({ type: 'night', agent: AVENGERS, lane: AVENGERS, loop: true, detail: `🔁 ${n.loop.name} loop item → ${n.loop.item.slice(0, 100)}` });
   rn.prompt(loopMessage(n.loop), { fromHuman: false });
 }
-// ---------- 🦸 Avenger mode: only the Avengers (Fable seniors) work; everyone else and the HQ's Chief pause ----------
+// ---------- 🦸 Avenger mode: only the Avengers (the senior team) work; everyone else and the HQ's Chief pause ----------
 const hhmm = (t = Date.now()) => new Date(t).toISOString().slice(11, 16);
 const appendReport = (text) => { try { fs.mkdirSync(path.dirname(avengerReportPath()), { recursive: true }); fs.appendFileSync(avengerReportPath(), text); } catch (e) { console.error(`avenger report: ${e.message}`); } };
 function setAvenger(on) {
@@ -633,7 +636,7 @@ function wakeJanitor(reason) {
   });
 }
 function sendJanitor(reason, since, r, tasks, usage, recent, health, js) {
-  const hqBlock = [hqDirectives(), hostLine()].filter(Boolean).join('\n');
+  const hqBlock = [hqDirectives(), hostLine(), limitLine()].filter(Boolean).join('\n');
   const jmsg = (`${/^deep/.test(reason) ? 'DEEP ANALYSIS' : 'Check-up'}. Trigger: ${reason} · last deep analysis: ${since}
 ${hqBlock ? `${hqBlock}\n` : ''}🩺 Health (factory/bin/janitor-health.mjs — act on every ❌ first, explain every ⚠ in your report):
 ${health}
@@ -780,7 +783,7 @@ function addFirstChange() {
 }
 
 // ---------- kanban actions from the UI ----------
-const CARD_MODELS = ['fable', 'opus', 'sonnet']; // 🎛 per-card foreman model (Kanban sheet → Model)
+const CARD_MODELS = ['opus', 'sonnet']; // 🎛 per-card foreman model (Kanban sheet → Model)
 function kanban({ id, action, text, before }) {
   const res = withLock('board', () => {
     const b = board();
@@ -1048,10 +1051,10 @@ setInterval(() => {
   teamNudge();
   // 🖥 UX rounds are an optional loop: they wait while the host is under pressure or an HQ directive is open (2 build lanes, not 3)
   try { if (Date.now() - moveAt > 2000 && enabled && !READ_ONLY) { moveAt = Date.now(); if (move.tick()) dirty = true; } } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== moveErr) { moveErr = m; appendEvent({ type: 'runner', agent: 'janitor', detail: `move: ${m}` }); } }
-  try { if (!avengerMode() && !movingNow() && !underPressure() && !hqDirectives() && uxTick({ ux, fresh: (rn, msg, why, cb) => freshThenPrompt(rn, `${reviewNote('ux')}${msg}`, why, cb), board: board(), ciAge: makeCiRunning(UX_DIR) })) dirty = true; } catch (e) { appendEvent({ type: 'runner', agent: 'ux', detail: `ux tick failed: ${String(e.message || e).slice(0, 120)}` }); }
+  try { if (!avengerMode() && !movingNow() && !underPressure() && !savingLimit() && !hqDirectives() && uxTick({ ux, fresh: (rn, msg, why, cb) => freshThenPrompt(rn, `${reviewNote('ux')}${msg}`, why, cb), board: board(), ciAge: makeCiRunning(UX_DIR) })) dirty = true; } catch (e) { appendEvent({ type: 'runner', agent: 'ux', detail: `ux tick failed: ${String(e.message || e).slice(0, 120)}` }); }
   watchdog();
   avengerDebrief();
-  try { if (DESIGN.custom && enabled && teamsTick({ design: D, runners: BY_LANE, fresh: freshThenPrompt, paused: !!movingNow() || draining() || underPressure() || avengerMode() })) dirty = true; } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== teamsErr) { teamsErr = m; appendEvent({ type: 'runner', agent: 'janitor', detail: `team wake-up failed: ${m}` }); } }
+  try { if (DESIGN.custom && enabled && teamsTick({ design: D, runners: BY_LANE, fresh: freshThenPrompt, paused: !!movingNow() || draining() || underPressure() || savingLimit() || avengerMode() })) dirty = true; } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== teamsErr) { teamsErr = m; appendEvent({ type: 'runner', agent: 'janitor', detail: `team wake-up failed: ${m}` }); } }
   if (!avengerMode()) try { // 🛟 deliver handoffs (🦸 Bob sleeps through Avenger mode), report finished cards, wake Bob (cheap: plain reads unless something is pending)
     const r = bobTick({ bob, lanes: { janitor, quick, foreman: runner }, timeline, board: board(), fresh: freshThenPrompt, bobDir: BOB_DIR });
     if (r.delivered || r.woke) dirty = true;

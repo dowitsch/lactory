@@ -11,11 +11,11 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const base = { runner: true, readOnly: false, fullSend: { on: false }, team: { auto: true }, metrics: { tokens: { input: 1, output: 1 }, cost: 0 } };
 
 test('settings row: off → budget mode note with model + team; on → since + paused note', () => {
-  const off = settingsModel({ ...base, avenger: { on: false, available: true, model: 'fable', team: ['architect', 'code-reviewer'] } }).avenger;
+  const off = settingsModel({ ...base, avenger: { on: false, available: true, model: 'opus', team: ['architect', 'code-reviewer'] } }).avenger;
   assert.equal(off.on, false);
   assert.equal(off.disabled, false);
-  assert.match(off.note, /fable \(2 seniors: architect, code-reviewer\)/);
-  const on = avengerModel({ ...base, avenger: { on: true, since: Date.UTC(2026, 11, 31, 8, 5), available: true, model: 'fable', team: [] } });
+  assert.match(off.note, /opus \(2 seniors: architect, code-reviewer\)/);
+  const on = avengerModel({ ...base, avenger: { on: true, since: Date.UTC(2026, 11, 31, 8, 5), available: true, model: 'opus', team: [] } });
   assert.equal(on.on, true);
   assert.match(on.note, /Everyone else and the Chief are paused/);
   assert.deepEqual(avengerState({ avenger: { on: true, since: 5 } }), { on: true, since: 5 });
@@ -36,13 +36,13 @@ test('palette offers the switch only where Avengers exist', () => {
   assert.ok(labels({ ...base, avenger: { on: true, available: true } }).includes('Turn Avenger mode off'));
 });
 
-test('kit designs: an Avengers team, built-in, Fable leader, one expert per role, may take cards', () => {
+test('kit designs: an Avengers team, built-in, Opus leader, one expert per role, may take cards', () => {
   assert.ok(D.BUILTIN.includes('avengers'));
   for (const f of ['standard', 'mini']) {
     const d = D.normalize(JSON.parse(fs.readFileSync(path.join(HERE, '../designs', `${f}.json`), 'utf8')));
     const t = D.team(d, 'avengers');
     assert.ok(t, f);
-    assert.equal(t.leader.model, 'fable');
+    assert.equal(t.leader.model, 'opus');
     const agents = t.members.map((m) => m.agent);
     assert.equal(new Set(agents).size, agents.length, 'one per role');
     assert.ok(D.boardRight(d, 'avengers', 'take'));
