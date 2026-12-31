@@ -212,7 +212,7 @@ setTimeout(() => directiveTick().catch(() => {}), 5000).unref();
 setInterval(() => directiveTick().catch((e) => chiefEvent({ type: 'system', text: `⚠ directive tick: ${e.message}` })), 60_000).unref();
 
 async function projectsWithState() {
-  return Promise.all(load().projects.map(async (p) => {
+  return Promise.all(load().projects.filter((p) => !p.archived).map(async (p) => { // archived = a saved old factory, only a backup: not on the HQ
     let s = null;
     try { const r = await fetch(`${apiUrl(p)}/api/state`, { signal: AbortSignal.timeout(3000) }); s = r.ok ? await r.json() : null; } catch {}
     const sum = summarize(s);

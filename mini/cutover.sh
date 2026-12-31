@@ -36,5 +36,5 @@ node "$HERE/register.mjs" "$SLUG" "$TITLE" "$PORT" --from "$OLD" >/dev/null
 node --input-type=module -e '
 import { find, upsert } from "'"$HERE"'/../lib/registry.mjs";
 const o = find("'"$OLD"'"); const port = '"$PORT"' - 1; // keeps its entry (its trees stay read-only), off the live port
-upsert({ slug: o.slug, title: "'"$TITLE"' (old factory, off)", status: "stopped", url: null, consolePort: port, api: `http://127.0.0.1:${port}`, run: { ...o.run, env: { ...o.run.env, FACTORY_PORT: String(port) } } });'
+upsert({ slug: o.slug, title: "'"$TITLE"' (old factory, backup)", status: "stopped", archived: true, url: null, consolePort: port, api: `http://127.0.0.1:${port}`, run: { ...o.run, env: { ...o.run.env, FACTORY_PORT: String(port) } } });'
 echo "✅ ready to start"
