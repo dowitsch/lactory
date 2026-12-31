@@ -648,8 +648,8 @@ Foreman-lane cost so far (lane A main session only; not UX/janitor/subagents —
 Recent timeline:
 ${recent.join('\n')}`);
   // routine wake-ups start fresh (memory = factory/state/janitor-notes.md); a chat with the human keeps its session —
-  // unless it is already ≥ 150k (janitor session b97b0b8b: 337 calls, avg 186k / max 367k ctx, $40 in 6h, 2026-12-22)
-  if (!/^human/.test(reason) && config().janitor?.freshSession !== false && js.sessionId && !js.pending?.length && (Date.now() - (jan.lastHuman || 0) > 30 * 60_000 || (js.ctx || 0) >= 150_000)) return freshThenPrompt(janitor, jmsg, reason.slice(0, 40));
+  // unless it is already ≥ 120k (janitor session b97b0b8b: 337 calls, avg 186k / max 367k ctx, $40 in 6h, 2026-12-22)
+  if (!/^human/.test(reason) && config().janitor?.freshSession !== false && js.sessionId && !js.pending?.length && (Date.now() - (jan.lastHuman || 0) > 30 * 60_000 || (js.ctx || 0) >= 120_000)) return freshThenPrompt(janitor, jmsg, reason.slice(0, 40));
   janitor.prompt(jmsg, { fromHuman: false });
 }
 /** UI truth: an agent only shows as working if the runner still sees it (stream activity) or it spoke within 3 min. */
