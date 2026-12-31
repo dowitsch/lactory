@@ -49,6 +49,10 @@ CI_STEPS ?= lint types test test-timeshift test-redis test-js assets smoke-built
 # Steps make ci may send to a remote worker (HQ → 🤝 Workers). Each falls back to running here when no worker is free, the
 # worker vanishes, or anything else goes wrong (remote-run exit 75) — CI never waits on a machine that is gone. AF_REMOTE=0: off.
 CI_REMOTE ?= lint types test test-affected test-timeshift test-redis test-js
+# Bare steps (builders: "make types", "make test ARGS=…") try the worker first too, then run here (foli 2026-12-31: host load 15-20 on
+# 4 CPUs from hand-run checks while the worker was idle). Off on a worker (AF_WORKER), with AF_REMOTE=0, in a fallback (AF_LOCAL=1).
+# `make -n <step>` keeps printing the real recipe (builders read the lane EXEC from it).
+REMOTE_FIRST := $(if $(AF_WORKER)$(AF_LOCAL)$(filter 0,$(AF_REMOTE))$(findstring n,$(filter-out --%,$(firstword -$(MAKEFLAGS)))),,1)
 PEST_LOCK ?= scripts/pest-lock.sh
 # Host-wide: one heavy step (PHPStan / Pest) at a time across all lanes + loops (foli 2026-12-29: 2 overlapping phpstan
 # 1.3+1.0 GB, swap 4/4 GB, load 80 on 4 CPUs — every run got slower). Waiters queue on the lock (max 30 min, then run anyway).
@@ -145,16 +149,24 @@ assets: ## Production asset build
 
 ##@ Quality
 test-js: ## Run JS unit tests if the project has them (npm run test:js)
+ifdef REMOTE_FIRST
+	@scripts/remote-first.sh $@ $(PROJECT)
+else
 	@if grep -q '"test:js"' package.json; then $(EXEC) nice -n 15 npm run test:js -- --run; else echo "⏭ test-js: no test:js script"; fi
+endif
 
 # Worker workdirs never have public/build (gitignored build output) → every HTTP test died on 'Vite manifest not found'
 # (foli 2026-12-30: 1413 false reds). public/hot makes @vite emit dev-server tags, no manifest needed (= ship.sh). Local: no-op.
 WORKER_VITE := $(if $(AF_WORKER),[ -f public/build/manifest.json ] || [ -f public/hot ] || echo http://127.0.0.1:5173 > public/hot,:)
 
 test: ## Run Pest (ARGS="--filter=Login")
+ifdef REMOTE_FIRST
+	@scripts/remote-first.sh $@ $(PROJECT)
+else
 	@$(WORKER_VITE)
 	$(EXEC) php artisan config:clear --ansi >/dev/null
 	$(if $(ARGS),,$(PEST_LOCK)) $(EXEC) nice -n 15 php artisan test --compact $(if $(AF_WORKER),$(if $(ARGS),,--parallel --processes=4)) $(ARGS) # a worker has its own CPUs: 4 processes (509 s -> 224 s); full suite here: one lane at a time (parallel suites on few cores are slower than serial)
+endif
 
 test-redis: ## Pest group 'redis' against a throwaway real Redis — string read-backs like prod (part of make ci)
 	@$(WORKER_VITE)
@@ -179,6 +191,9 @@ smoke-built: ## Built-asset smoke on the dev stack: migrate (PG17) + every page 
 	$(DC) exec -T app php artisan migrate --force --ansi && $(DC) exec -T -e SMOKE_NO_HOT=1 app php < scripts/prod-smoke.php
 
 lint: ## Check PHP (Pint) and JS/Vue (npm run check) + factory lints
+ifdef REMOTE_FIRST
+	@scripts/remote-first.sh $@ $(PROJECT)
+else
 	@bash scripts/lint-perf-tests.sh
 	@d=$$(grep -rhoE '^function [A-Za-z_0-9]+' tests | sort | uniq -d); if [ -n "$$d" ]; then echo "❌ duplicate global Pest helper(s) — Pest loads all test files into one namespace; rename or move to tests/Pest.php:"; for f in $$d; do [ "$$f" = function ] || grep -rnE "^function $$f\b" tests; done; exit 1; fi
 	@bash scripts/lint-test-classes.sh
@@ -187,18 +202,24 @@ lint: ## Check PHP (Pint) and JS/Vue (npm run check) + factory lints
 	@# lanes vs 10 s in the team tree's long-lived container). Same TMPDIR trick as PHPStan.
 	$(EXEC) env TMPDIR=/var/www/html/storage/framework/cache nice -n 15 vendor/bin/pint --test --parallel
 	$(EXEC) nice -n 15 npm run check
+endif
 
 fix: ## Auto-fix PHP and JS/Vue formatting
-	$(EXEC) vendor/bin/pint --parallel
+	@# same Pint cache as lint: without it every lane run formatted all files again
+	$(EXEC) env TMPDIR=/var/www/html/storage/framework/cache nice -n 15 vendor/bin/pint --parallel
 	$(EXEC) npm run check:fix
 
 types: ## Static analysis: PHPStan + vue-tsc
+ifdef REMOTE_FIRST
+	@scripts/remote-first.sh $@ $(PROJECT)
+else
 	$(LANE_PREP)
 	@# result cache in the tree's storage (gitignored): lane EXEC is a docker run --rm, whose /tmp/phpstan dies with it → every
 	@# lane run was a cold full analysis (foli 2026-12-30: types step 15–30 min). TMPDIR moves PHPStan's default tmpDir.
 	$(HEAVY_LOCK) $(EXEC) env TMPDIR=/var/www/html/storage/framework/cache nice -n 15 vendor/bin/phpstan analyse --memory-limit=1G --no-progress
 	@# vue-tsc incremental, buildinfo in the same gitignored storage cache (foli 2026-12-30: cold 175 s → warm 66 s)
 	$(HEAVY_LOCK) $(EXEC) $(if $(AF_WORKER),env NODE_OPTIONS=--max-old-space-size=4096) nice -n 15 npx vue-tsc --noEmit --incremental --tsBuildInfoFile storage/framework/cache/vue-tsc.tsbuildinfo
+endif
 
 ci: ## Full gate: lint + types + tests + build. Agents must pass this. Quiet: 1 line per step; full log only on failure (CI_VERBOSE=1 for everything).
 	@if [ -n "$(CI_VERBOSE)" ]; then $(MAKE) --no-print-directory $(CI_STEPS) && $(FACTORY) event ci-pass || ($(FACTORY) event ci-fail; exit 1); exit $$?; fi; \
@@ -216,7 +237,7 @@ ci: ## Full gate: lint + types + tests + build. Agents must pass this. Quiet: 1 
 	  if [ $$rc = 75 ]; then \
 	    case " $(CI_HEAVY) " in *" $$step "*) heavy=1;; esac; \
 	    if [ -n "$$heavy" ] && command -v flock >/dev/null; then exec 9>>/tmp/af-ci-heavy.lock; w=$$(date +%s); AF_YIELD_PID=$$$$ scripts/heavy-yield.sh yield; AF_YIELD_PID=$$$$ scripts/heavy-yield.sh want; flock -w 1800 9 || true; AF_YIELD_PID=$$$$ scripts/heavy-yield.sh got; w=$$(( $$(date +%s) - w )); [ $$w -gt 5 ] && echo "⏳ $$step waited $${w}s for the host's heavy-step lock"; fi; \
-	    AF_HEAVY_HELD=$$heavy $(MAKE) --no-print-directory $$step > $$log 2>&1; rc=$$?; [ -n "$$heavy" ] && flock -u 9 2>/dev/null; \
+	    AF_LOCAL=1 AF_HEAVY_HELD=$$heavy $(MAKE) --no-print-directory $$step > $$log 2>&1; rc=$$?; [ -n "$$heavy" ] && flock -u 9 2>/dev/null; \
 	  fi; \
 	  if [ $$rc = 0 ]; then \
 	    [ -n "$$key" ] && echo "$$key" > $$stamp; \

@@ -46,8 +46,15 @@ const git = (args, env = {}) => execFileSync('git', args, { cwd: tree, env: { ..
 
 async function main() {
   // 1) anyone free? (cheap — no snapshot when nobody can take it)
-  try { const a = await get('/api/workers/available', 3000); if (!a.ok || !a.j.free) return back(a.ok ? `no remote worker free (${a.j.online || 0} online)` : `HQ said ${a.status}`); }
-  catch { return back('HQ not reachable'); }
+  // AF_REMOTE_WAIT=<s>: a worker is online but busy → wait that long for a slot.
+  const until = Date.now() + (Number(process.env.AF_REMOTE_WAIT) || 0) * 1000;
+  for (;;) {
+    let a;
+    try { a = await get('/api/workers/available', 3000); } catch { return back('HQ not reachable'); }
+    if (a.ok && a.j.free) break;
+    if (!a.ok || !a.j.online || Date.now() >= until) return back(a.ok ? `no remote worker free (${a.j.online || 0} online)` : `HQ said ${a.status}`);
+    await new Promise((r) => setTimeout(r, 5000));
+  }
 
   // 2) snapshot: a commit of the working tree as it is, made with a throwaway index
   const id = `${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`;

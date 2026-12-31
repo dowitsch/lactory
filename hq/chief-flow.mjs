@@ -6,6 +6,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { weekPace } from '../lib/week-pace.mjs';
 
 const HOME = os.homedir();
 import { AF_HOME } from '../lib/af-home.mjs';
@@ -95,4 +97,18 @@ for (const f of list) {
     }
   } catch { out.push('❌ console /api/state unreachable'); }
   for (const l of out) console.log('  ' + l);
+}
+
+// 📅 the account's weekly usage limit (2026-12-31: every lane AND the Chief stood still for over 2 h, nobody had seen it coming)
+if (G0.week?.resetAt && G0.week?.budget) {
+  const week = { ...G0.week, now: Date.now() }; const h = Math.max(0.1, weekPace(week).hoursIn).toFixed(1); let spent = 0, blind = 0;
+  for (const f of list) {
+    if (!f?.slug || f.kind === 'linked') continue;
+    try {
+      const team = f.team || path.join(HOME, 'factories', f.slug, 'app');
+      const o = execFileSync('docker', ['exec', '-w', team, `af-${f.slug}`, 'node', 'factory/bin/janitor-report.mjs', '--hours', h], { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'ignore'] });
+      const usd = o.match(/^\s*spend\s+\$([\d.,]+)/m); if (usd) spent += Number(usd[1].replace(/,/g, '')); else blind++;
+    } catch { blind++; }
+  }
+  console.log('\n' + weekPace({ ...week, spent }).line + (blind ? ` · ⚠ ${blind} factory not measured` : ''));
 }
