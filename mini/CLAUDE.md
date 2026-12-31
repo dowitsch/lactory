@@ -4,7 +4,7 @@ The family's home app (private, self-hosted). Laravel 13 · PHP 8.4 · Inertia v
 ## Code
 - Copy the pattern of the nearest sibling file. No new base folders, no abstraction for one use, no comments that repeat the code.
 - PHP: typed parameters and returns, constructor promotion, FormRequests for validation, policies for access. New tables and columns get a migration that works on SQLite (tests) and PostgreSQL (live).
-- Backend work: read `factory/rules/laravel.md` first, then only the topic file you need. Frontend work: read `factory/rules/vue.md`; new screens also `.claude/skills/design-system/SKILL.md`. Stuck on something odd: `grep -i <word> factory/learnings.md`.
+- This app's hard-won rules are skills. Load the ones your card needs with the Skill tool before you write code: `laravel` (backend), `vue` (frontend and design), `testing`, `floorplan` (house plan), `tv`. Stuck on something odd: `grep -i <word> factory/learnings.md`.
 - Tests: Pest for behaviour, Vitest for pure TS logic. Cover what the card changes and how it can fail, nothing more. Never delete or weaken a test to get green.
 
 ## Commands (everything runs through make, in containers)

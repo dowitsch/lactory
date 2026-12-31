@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { watchEdits } from './watch.mjs';
 import { janitorEdits } from './janitor.mjs';
+import { skillsEdits } from './skills.mjs';
 
 const HOME = path.resolve(process.argv[2] || '');
 const APP = path.join(HOME, 'app');
@@ -135,4 +136,5 @@ edit('scripts/restart-when-idle.sh', [
 ]);
 watchEdits(edit, HOME);
 janitorEdits(edit, put, f('factory/config.json'));
+skillsEdits(edit, APP);
 console.log('✅ mini layer applied to', APP);
