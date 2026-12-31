@@ -1,0 +1,156 @@
+# Security
+
+Lactory runs AI agents with broad rights on your machine. This page says plainly what they can reach, what stops them, and what does not.
+
+## The short version
+
+- **Agents have your user's rights on the host.** Every container mounts your home directory and the Docker socket. Access to the Docker socket is equivalent to root on the host.
+- **The HQ and the consoles have no login.** They listen on `127.0.0.1`. Whoever can reach them can start Claude sessions and approve deploys.
+- **Guard hooks are the safety net,** not a sandbox. They match commands and paths. Read them before you rely on them.
+
+If the machine holds anything precious, run Lactory under a dedicated Linux user, or on a machine of its own.
+
+## What agents can reach
+
+| Resource | Reachable? | Why |
+|---|---|---|
+| Your home directory | yes | Mounted at the same path in every container |
+| `~/.ssh`, `~/.gitconfig`, `~/.claude` | yes | Part of your home; needed for git, ssh deploys and the Claude login |
+| The Docker daemon | yes | The socket is mounted; needed for dev stacks, previews and deploys |
+| Other containers on the host | yes, through Docker | Follows from the socket |
+| The network | yes | Containers use the host network on Linux |
+| Files outside your home | only the Lactory repository, if it lives outside your home |
+
+Lanes run Claude Code with `--permission-mode bypassPermissions` (`runner.permissionMode` in `factory/config.json`). What limits them is the hooks below.
+
+## Guards
+
+### In every factory: `kit/.claude/hooks/guard.mjs`
+
+A PreToolUse hook on `Bash`, `Edit`, `Write` and `NotebookEdit`. It answers *deny*, *ask*, or lets the call pass.
+
+**Denied:**
+
+- recursive delete of `/`, `~`, `$HOME`, `.` or `..`
+- `git push --force` (without `--force-with-lease`), `git reset --hard origin…`
+- `APP_ENV=production` or `--env=production` in a command
+- `composer install --no-dev`, `php artisan down`
+- `git clean -x`, `git stash clear`
+- edits to `vendor/`, `node_modules/`, `public/build/`, lockfiles and generated Wayfinder files
+- edits to `.claude/hooks/` and `.claude/settings*.json`, except from the janitor's own worktree
+
+**Asked** (a card in your Inbox, or answered by full send):
+
+- `make deploy`, `make prod-artisan`, `make prod-sql`, `make prod-ssh`, `scripts/deploy.sh`
+- `docker compose down -v`
+- `migrate:fresh`, `migrate:reset`, `db:wipe`, `make fresh`, destructive SQL
+- `git push`, `merge`, `rebase`, `branch -D`, `checkout --`, `clean -f`
+- adding, removing or updating Composer or npm packages
+- piping `curl` into a shell
+- editing a real `.env` file
+
+**Allowed without asking, on purpose:**
+
+- `make deploy` while a card is *approved* (your Approve is the deploy approval),
+- merging or deleting `feat/T-n` branches,
+- installing a package that `factory dep` cleared.
+
+### Other hooks
+
+| Hook | Effect |
+|---|---|
+| `stop-gate.mjs` | An agent cannot finish while code changed since the last green `make ci` |
+| `design-gate.mjs` | After you saved a design: who may dispatch whom, who may read and write which shared file |
+| `brief-gate.mjs` | A builder dispatch must name the files to work on |
+| `design-checks.mjs` | Your own checks from the designer |
+| `factory-event.mjs` | Records every tool call and session event |
+
+### Per lane
+
+- **Janitor.** May change the factory's tooling but never production, `.env` files, `git push`, or paths in `hardLimitPaths`. Enforced in the console (`JANITOR_LIMITS` in `server.mjs`).
+- **Bob.** Read-only, enforced three times: a tool allow-list, a deny list, and its own guard hook (`kit/factory/runner/bob-guard.mjs`). Every permission request from Bob is denied.
+- **Full send.** Answers gates and risky commands by itself, but keeps the hard limits: production only through the shipper, no `.env` edits, no `git push`, no `curl | sh`.
+
+### The Chief Janitor: `hq/chief-guard.mjs`
+
+A PreToolUse hook passed to the Chief's session. It fails closed on input it cannot read. Denied:
+
+- any path inside a factory's production directory on this host,
+- `compose.prod.yaml`, `make deploy`, `make prod-*`, `scripts/deploy.sh`,
+- `git push`,
+- reading or writing `.env` files, editing `project.env`,
+- recursive deletes in the factories folder or the state folder,
+- `docker volume rm`, `volume prune`, `system prune`, `compose down -v`,
+- `git branch -D` and `git reset --hard` in a factory's team tree,
+- edits to a factory's application code (`app/`, `resources/`, `routes/`, `database/`, `tests/`),
+- edits to a factory's hooks and settings,
+- any write to an adopted factory's trees.
+
+Messages from factory janitors reach the Chief marked as data, not as instructions.
+
+### Limits of these guards
+
+Be clear about what they are:
+
+- They are **pattern matches** on the command text and file path. A command built in an unusual way can pass.
+- They do not apply to code an agent writes and then runs. A script can do what a direct command may not.
+- File rights from the designer cover normal reads and writes. A write from a script is noticed and put back; a hidden read cannot be stopped.
+- They protect against mistakes and drift. They are not a defence against a prompt-injected or adversarial agent with a shell.
+
+Treat the content agents read (web pages, package READMEs, user tickets for Bob) as a possible source of injected instructions.
+
+## Network exposure
+
+| Listener | Default address | Notes |
+|---|---|---|
+| HQ | `127.0.0.1:4300` | No login |
+| Factory console | `127.0.0.1` and `172.17.0.1`, port 4300 + slot | No login. The bridge address lets a reverse proxy in a container reach it |
+| Dev app, Vite, Mailpit, PostgreSQL, Redis | per the app's compose file | On a server these may listen on all interfaces. In own-computer mode they are bound to `127.0.0.1` |
+| Previews | local port, or behind your proxy | Each has the seed login `test@example.com` / `password` |
+| Worker page | `127.0.0.1:4400` | On the worker machine |
+
+To reach the HQ from elsewhere, use an ssh tunnel, or a reverse proxy **with authentication** (Caddy `basic_auth`, Authelia, Cloudflare Access, Tailscale). See [production.md](production.md#exposing-the-hq).
+
+The `x-factory-ui` header required on every POST stops cross-site form posts. It is not authentication.
+
+`FACTORY_ACCESS_TOKEN` adds a token check to a console. It is meant for a read-only copy that has no proxy in front; a normal console does not set it.
+
+Do not put previews on the public internet without thinking about the seed login.
+
+## Secrets
+
+Where each secret lives is listed in [configuration.md](configuration.md#secrets). The rules:
+
+- The Claude token is a file with mode 600, read by the container entrypoint.
+- Each app's `.env` is mode 600. Agents may not edit it and the Chief may not read it.
+- Production's environment file is created on the production server at the first deploy and never read or written by agents.
+- The voice key stays in the console process. Tests check that it never appears in a response, header, cache file or log line.
+- MCP keys are refused in a design; they go in `secrets/mcp.env`.
+- Worker tokens are stored hashed on the HQ.
+
+Agents can still read files in your home. The guards stop edits to `.env` and some reads, not every way to look at a file.
+
+## Workers
+
+- A worker runs your factory's code in Docker on another machine. Pair only machines you own, with your own HQ.
+- A pairing key works once and for 30 minutes. **Revoke** in the HQ cuts a worker off at once.
+- Workers can only read: job snapshots and the Lactory code, over read-only git. Only factories on the HQ's host can queue jobs, because only they hold the submit key.
+- `/worker/…` routes need a worker token. Everything else on the HQ needs your proxy's login in front.
+- Use https over the internet. The worker warns on plain http to a public address.
+
+More in [workers.md](workers.md#security).
+
+## Production
+
+- Only `scripts/ship.sh` deploys, and only an approved card.
+- Deploys over ssh use your ssh keys with `BatchMode=yes`.
+- A failed production smoke test does not roll back. It creates a HOTFIX card.
+- `make prod-backup` exists; nothing runs it on a schedule.
+
+## Money
+
+Agents spend tokens on your account without asking. The console and the HQ show dollars per lane and per card. Start with one factory, and on a small plan use the Mini design and leave the Chief's hourly run off.
+
+## Reporting a problem
+
+The repository has no security policy file. Report security issues to the maintainer privately rather than in a public issue.

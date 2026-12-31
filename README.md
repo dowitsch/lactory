@@ -1,310 +1,327 @@
 # 🏭 Lactory
 
-**Self-hosted AI software teams for Laravel + Vue apps. One command to start, and they keep shipping while you sleep.**
+**Self-hosted AI software teams for Laravel + Vue apps. You describe features and approve previews; a team of Claude Code agents does everything in between, day and night.**
 
-You describe a feature in a chat. A team of Claude Code agents writes the spec, plans it, builds it test-first, runs CI, reviews it for correctness and security, and puts up a **preview**. You try the preview on a Kanban board and press **Approve**. The factory merges it, deploys it and smoke-tests production. Then it takes the next card, day and night.
+Lactory turns one server (or your own Mac) into a set of **software factories**. Each factory owns one app. You talk to its Product agent about what you want. The team writes the spec, plans it, builds it test-first, runs CI, reviews it for correctness and security, and puts up a **preview**. You try the preview and press **Approve** on a Kanban board. The factory merges, deploys and smoke-tests it, then takes the next card.
 
-One server runs many factories, one per project, each in its own Docker container. Above them sits the **HQ**, with the **Chief Janitor**: an AI supervisor that checks every factory each hour, unsticks stuck lanes and carries what one factory learned into all the others.
+Above all factories sits the **HQ** with the **Chief Janitor**: an AI supervisor that checks every factory, unsticks stuck work and carries what one factory learned into all the others.
+
+It is built for one person, or a small team, who wants several apps built and maintained on hardware they control, with a Claude subscription instead of a hosted agent platform.
 
 ```bash
 git clone https://github.com/dowitsch/lactory && cd lactory
 ./lactory up        # builds the image, starts the HQ → http://127.0.0.1:4300
-./lactory token     # log Claude Code in once (a 1-year token: right for 24/7 work)
+./lactory token     # log Claude Code in once (a 1-year token, right for 24/7 work)
 ```
 
-Open the HQ, click **＋ New factory**, give it a name and one paragraph about the app. About 10 minutes later you have a running Laravel + Vue app with a team working on it.
+Then open the HQ, click **New factory**, and give it a name and a sentence about the app.
 
 ---
 
-## Contents
+## What it looks like
 
-- [How it fits together](#how-it-fits-together)
-- [Requirements](#requirements)
-- [Start on this computer](#start-on-this-computer)
-- [Quick start (server)](#quick-start-server)
-- [Your first feature](#your-first-feature)
-- [Design your factory](#design-your-factory)
-- [Day to day](#day-to-day)
-- [What you get in every factory](#what-you-get-in-every-factory)
-- [The Chief Janitor](#the-chief-janitor)
-- [Borrow CPU from other machines](#borrow-cpu-from-other-machines)
-- [Production deploys](#production-deploys)
-- [Bring an existing factory](#bring-an-existing-factory)
-- [Upgrading](#upgrading)
-- [Troubleshooting](#troubleshooting)
-- [Security model](#security-model)
-- [Development](#development)
+The screenshots show a demo factory called *Plant Diary* with sample cards. No agents were running when they were taken.
 
-## How it fits together
+**The HQ** lists every factory and opens each one's console in place. A red dot means a factory needs you.
 
+![The HQ with the Plant Diary factory open](docs/assets/screenshots/hq-with-factory.png)
+
+**The board** is where work moves from idea to live. The **Waiting** column is yours.
+
+![Kanban board with cards in backlog, building, waiting and done](docs/assets/screenshots/board.png)
+
+**Reviewing a card:** open the preview, then approve it or send feedback. The panel shows the stages the card went through and the team's note on what to try.
+
+![Card panel with Approve and ship, Preview and the card's stages](docs/assets/screenshots/card-review.png)
+
+**The Factory page** shows your teams, the files they share and who may do what. **Watch** shows what happens now; **Edit** lets you change teams, agents, models and rights.
+
+| Watch | Edit |
+|---|---|
+| ![Factory map in Watch mode](docs/assets/screenshots/factory-watch.png) | ![Factory map in Edit mode with teams and agents](docs/assets/screenshots/factory-edit.png) |
+
+**Pulse** answers four questions with numbers: how fast wishes go live, what a shipped card costs, whether shipped work keeps working, and where the money goes.
+
+![Pulse page with throughput, cost and crew activity](docs/assets/screenshots/pulse.png)
+
+More screens, including the phone layout, are in [docs/features.md](docs/features.md).
+
+---
+
+## What can it do?
+
+### Build software without you in the loop
+
+- **Product chat.** Describe a feature as you would to a colleague. The Product agent asks what it needs to, writes a spec with acceptance criteria and puts cards on the board.
+- **A full team per app.** 18 agents: product owner, requirements engineer, architect, senior and junior Laravel and Vue engineers, UI designer, test engineer, code reviewer, security auditor, quality auditor, browser QA, UX critic, UX QA, DevOps engineer, release manager and retro coach.
+- **Test-first builds with a hard gate.** A card cannot leave the team until `make ci` is green: lint, static analysis, Pest tests, a clock-shifted run, a real-Redis run, the asset build and a page smoke test.
+- **Previews.** Every finished card gets its own running copy of the app, built from its branch, with a link on the card.
+- **One-click shipping.** Approve merges the card, runs the tests on the merged result, deploys if you configured production and smoke-tests the live site. A failure sends the card back with the log.
+- **Merge trains.** Cards that build on each other ship together, in order.
+- **Full send.** One switch removes you from the loop: finished cards ship without waiting.
+- **Quick dev.** A separate lane for small direct changes that skip the ceremony and go straight to the shipper.
+- **UX loop.** An optional lane that keeps simplifying and polishing the interface on its own branch.
+
+### Stay in control
+
+- **Gates.** New dependencies, destructive actions and changes to the agents themselves stop and ask you.
+- **Guard rails in code.** Hooks deny force pushes, production commands and edits to generated code; they ask before deploys, history rewrites and database wipes. An agent cannot finish its turn while code has changed since the last green CI run.
+- **Design your factory.** Add teams, pick models, decide who may message whom and who may read or write which file. From your first save on, those rules are enforced. Every change has an Undo.
+- **Costs in view.** Tokens and dollars per lane, per agent and per shipped card.
+- **Phone-friendly.** The console works on a phone, with browser notifications and optional voice replies.
+
+### Run many factories
+
+- **One HQ, many apps.** Each factory runs in its own container with its own port block. The HQ shows all of them and proxies their consoles.
+- **Chief Janitor.** Hourly, and whenever you write to it, it checks every factory, briefs their janitors, promotes useful rules into the shared kit and reports with numbers.
+- **Directions.** Give a goal for all factories, such as "ship every open card tonight". The HQ measures progress on the boards every minute and wakes the Chief when it stalls.
+- **Kit sync.** Improvements to the shared kit reach every factory through a 3-way merge that keeps each factory's own edits.
+- **Host governor.** The HQ watches load and swap, and can cap named background containers while factories work.
+
+### Use more machines
+
+- **Workers.** Another Mac or Linux box can take the heavy CI steps. It connects out to the HQ, so there is nothing to open on your router. If it goes away, the step runs locally.
+- **Support lane (Bob).** Optional and off by default: a read-only agent that answers your app's users and hands real bugs to the team.
+
+Every feature is described in [docs/features.md](docs/features.md).
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+  you([You]) -->|describe a feature| product[Product chat]
+  product -->|card with spec| board[(Kanban board)]
+  board --> foreman[Foreman]
+  foreman --> build[Architect and engineers<br/>build test-first]
+  build --> ci{make ci green?}
+  ci -->|no| build
+  ci -->|yes| review[Code and security review]
+  review --> preview[Preview]
+  preview --> you2([You: try it])
+  you2 -->|feedback| build
+  you2 -->|Approve| ship[Shipper: merge, test,<br/>deploy, smoke test]
+  ship --> live([Live])
 ```
- you ── browser ──▶  HQ  http://127.0.0.1:4300                      container  af-hq
-                     overview · factory switcher · Chief Janitor chat · ＋ New factory
-                         │
-           ┌─────────────┼──────────────────────────┐
-           ▼             ▼                          ▼
-   ┌───────────────┐ ┌───────────────┐      ┌───────────────┐
-   │ af-shop       │ │ af-blog       │  …   │ af-<slug>     │   one container per factory:
-   │ console :4301 │ │ console :4302 │      │               │   console + every Claude Code
-   │ foreman lanes │ │ …             │      │               │   lane (foreman, product,
-   │ product · ux  │ │               │      │               │   janitor, UX loop, shipper)
-   │ janitor · bob │ │               │      │               │
-   └──────┬────────┘ └──────┬────────┘      └───────────────┘
-          │ docker socket   │
-          ▼                 ▼
-   dev stack shop-*   dev stack blog-*      app · pgsql · redis · queue · scheduler · mailpit · vite
-   previews, ships    previews, ships       (sibling containers, ports 81xx / 52xx / 10xxx)
+
+Three layers run this:
+
+```mermaid
+flowchart TB
+  browser([Your browser]) --> hq
+  subgraph host[Your server or Mac]
+    hq[HQ container af-hq<br/>overview, Chief Janitor, workers]
+    hq -->|proxies /p/slug/| c1[Factory container af-shop<br/>console + Claude Code lanes]
+    hq --> c2[Factory container af-blog]
+    c1 -->|Docker socket| s1[Dev stack, previews,<br/>production of shop]
+    c2 -->|Docker socket| s2[Dev stack, previews,<br/>production of blog]
+  end
+  worker[Worker on another machine] -->|HTTPS, outbound only| hq
 ```
 
-- **One image** (`Dockerfile`) runs the HQ and every factory console. It contains Node, git, make, jq, the Docker CLI and Claude Code.
-- **Each factory is a container** `af-<slug>`. Its agents run inside it, and it starts the project's own dev stack, previews and production deploys as sibling containers through the Docker socket.
-- **Everything restarts by itself** after a reboot (`restart: unless-stopped`). There are no systemd units and no cron jobs.
-- **Your files stay plain files** in `~/factories/<slug>/`: a normal git repo you can open in your editor at any time.
+- **One image** runs the HQ and every factory console. It holds Node, git, make, jq, the Docker CLI and Claude Code.
+- **Each factory is a container** named `af-<slug>`. Its agents run inside it and start the app's dev stack, previews and production as sibling containers.
+- **Your files stay plain files** in `~/factories/<slug>/`: a normal git repository.
+- **Nothing else to install.** No database for Lactory itself, no systemd units, no cron jobs. State is JSON files.
 
-## Requirements
+The full picture is in [docs/architecture.md](docs/architecture.md).
 
-- A **Linux** server: a homelab box or a VPS. 4+ cores and 8 GB RAM are comfortable for one or two busy factories.
-- **Docker Engine** with Compose v2, and your user in the `docker` group. That's all the host needs.
-- **A Claude subscription** (Max recommended) or Anthropic API credits. A busy factory uses a lot of tokens; the console shows $ per lane and per card.
+---
 
-macOS works for a factory on your own computer (see below); Windows is not supported as a host. You can of course use the HQ from any browser, and a Mac (or any Linux box) can **lend its CPU** to your server as a [worker](#borrow-cpu-from-other-machines).
+## Technology stack
 
-## Start on this computer
+| Area | What |
+|---|---|
+| **Lactory itself** | Node.js 22+ with zero npm dependencies, bash, plain HTML/CSS/JS in the browser |
+| **Agents** | Claude Code, run headless (`claude -p`) with hooks and subagents |
+| **Runtime** | Docker Engine and Compose v2; one image based on `node:22-trixie-slim` |
+| **State** | JSON and JSONL files in `~/.lactory` and in each factory's `factory/state/` |
+| **Apps it builds** | Laravel 13, PHP 8.4, Inertia v3, Vue 3 + TypeScript, Tailwind v4, Fortify, Wayfinder, Pest, Laravel Boost |
+| **App services** | PostgreSQL 17, Redis 7, Mailpit, Vite |
+| **Optional integrations** | ElevenLabs (voice), a reverse proxy such as Caddy, Cloudflare Access, MCP servers you add |
+| **CI for this repo** | GitHub Actions: tests on Linux and macOS, image build, worker end-to-end test |
 
-For trying it out or building on your own Mac or Linux machine. You need Docker and a Claude subscription.
+---
+
+## Prerequisites
+
+**Required**
+
+- **Linux** (a homelab box or VPS) or **macOS**. Windows is not supported as a host.
+- **Docker Engine with Compose v2.** On Linux your user must be in the `docker` group. On macOS: Docker Desktop, or Colima.
+- **A Claude subscription** (Max recommended) or Anthropic API credits. A busy factory uses a lot of tokens.
+- **git**, to clone this repository.
+
+**Recommended**
+
+- 4+ CPU cores and 8 GB RAM for one or two busy factories; 20 GB of free disk.
+
+**Optional**
+
+- A domain and a reverse proxy, for production sites and preview URLs.
+- A second machine with Node 22+, git and Docker, to use as a [worker](docs/workers.md).
+- An ElevenLabs API key, for voice replies.
+- Node 22+ on the host, only if you want to run the tests or develop Lactory.
+
+Do not run it as root: agents get the rights of the user who starts it.
+
+---
+
+## Quick start
+
+### On a server (recommended for day-and-night work)
+
+```bash
+# 1. Clone
+git clone https://github.com/dowitsch/lactory ~/lactory
+cd ~/lactory
+
+# 2. Build the image and start the HQ (about 2 minutes the first time)
+./lactory up
+
+# 3. Log Claude Code in, once
+./lactory token     # 1-year token, best for unattended work
+# or: ./lactory login   (browser login; expires after a few weeks)
+
+# 4. Optional: put `lactory` on your PATH
+./lactory install
+```
+
+Open http://127.0.0.1:4300. For a remote server, tunnel it first:
+
+```bash
+ssh -L 4300:127.0.0.1:4300 you@server
+```
+
+Create your first factory in the HQ with **New factory**, or from the shell:
+
+```bash
+./lactory new "Plant Diary" --pitch "Track watering and photos of our house plants, used on phones"
+```
+
+About 10 minutes later the factory has a fresh Laravel + Vue app, the agent kit on top, a running dev stack and a baseline `make ci` run. Open it, go to the **Product** chat and describe your first feature.
+
+There are no dependencies to install and no migrations to run for Lactory itself. `./lactory up` is idempotent: run it again after a reboot or an update.
+
+### On your own computer
+
+For trying it out on a Mac or Linux machine:
 
 ```bash
 git clone https://github.com/dowitsch/lactory && bash lactory/install.sh
 ```
 
-You need read access to this repository while it is private.
+It installs into `~/LactoryHome`, opens Claude Code's sign-in and then http://localhost:4300. Preview and Live both run on `localhost` and are closed to your network. Work pauses while the computer sleeps. You need read access to the repository while it is private.
 
-It installs into `~/LactoryHome`, opens Claude Code's own sign-in, then opens http://localhost:4300. Describe your app there.
-**Preview** shows a proposed change, **Live** shows what you approved; both run on `localhost` and are closed to your network.
-Work pauses while the computer sleeps. The rest of this README is about a server that runs day and night.
+The complete guide, including what each step does, is in [docs/getting-started.md](docs/getting-started.md).
 
-## Quick start (server)
+---
 
-```bash
-git clone https://github.com/dowitsch/lactory ~/lactory
-cd ~/lactory
-./lactory up
-```
+## Configuration
 
-`./lactory up` checks Docker, builds the `lactory` image with your user id baked in (~2 min the first time), starts the HQ container and prints its URL. Run it again any time: it is idempotent and also brings back factories that should be running.
+Lactory needs no configuration to start: `./lactory up` derives everything from your host.
 
-**Log Claude Code in, once:**
+| Where | What it holds | Required? |
+|---|---|---|
+| Environment of `./lactory up` | `AF_HQ_PORT` (4300), `AF_HQ_BIND` (127.0.0.1), `AF_HOME`, `AF_FACTORIES`, `AF_IMAGE` | all optional |
+| `~/.lactory/claude-token` | The Claude Code token, written by `./lactory token` | a token **or** a browser login **or** `ANTHROPIC_API_KEY` |
+| `~/.lactory/chief.json` | Chief Janitor: `model`, `everyMinutes`, `enabled` | optional |
+| `~/factories/<slug>/project.env` | One factory: ports, `PROD_URL`, `PROD_SSH`, `PREVIEW_DOMAIN`, `PROXY_NETWORK`, language | written by `lactory new`; production keys optional |
+| `~/factories/<slug>/app/factory/config.json` | One factory's behaviour: gates, lanes, models, voice | optional |
+| `~/factories/<slug>/secrets/` | Voice key, Bob token, MCP keys | optional |
 
-```bash
-./lactory token     # recommended: creates a 1-year token (claude setup-token) for unattended work
-# or
-./lactory login     # the normal browser login (expires after a few weeks — fine for trying it out)
-```
+Secrets never go into git: the token file is mode 600, each app's `.env` is written once and agents are stopped from editing it.
 
-The login lives in your `~/.claude` and the token in `~/.lactory/claude-token`. Every container shares them.
+Every key, with defaults: [docs/configuration.md](docs/configuration.md).
 
-> Set up before the rename to Lactory? Your state stays in `~/.agent-factory`. Read `~/.lactory/…` in these docs as `~/.agent-factory/…`.
+---
 
-**Open the HQ:** http://127.0.0.1:4300. For a remote server, tunnel it with `ssh -L 4300:127.0.0.1:4300 you@server`, or put it behind your reverse proxy with authentication ([docs/production.md](docs/production.md)).
-
-**Optional:** run `./lactory install` to put `lactory` on your PATH, so you can type `lactory list` from anywhere.
-
-## Your first feature
-
-1. In the HQ, click **＋ New factory**. Give it a name (*Plant Diary*) and a pitch (*Track watering and photos of our house plants, used on phones*). From the CLI: `lactory new "Plant Diary" --pitch "…"`.
-2. Watch the log. About 10 minutes later the factory has:
-   - a fresh app from the official Laravel installer (`laravel new --vue --pest`)
-   - the agent kit installed on top, its dev stack running and a green baseline `make ci`
-   - its console container `af-plant-diary` up
-3. Open the factory and go to the **Product** chat. Describe what you want, as you would to a colleague. Product asks a few questions, writes a spec with acceptance criteria and puts a card on the board.
-4. The **foreman** picks the card up. Architect, builders, tests, `make ci`, code review, security review and a preview all happen without you.
-5. The card shows up in **waiting** with a preview link. Try it on your phone, then press **Approve** or write feedback.
-6. The shipper merges, deploys (if you configured production) and smoke-tests it. Done.
-
-Turn on **🚀 full send** in the console settings and approved-by-default cards ship without waiting for you.
-
-## Design your factory
-
-Open **Factory** in the console. **Watch** shows what every team does right now, **Edit** lets you change it. You see your factory as a map: teams, their agents, shared files, the board, and arrows for who may do what.
-
-- **Change it:** click a card, or drag its dot onto another card to connect them. Nothing changes until you press **Save**; it starts when your teams are free.
-- **Teams:** add your own with a leader, agents, a model, and what wakes them up (a schedule, a changed file, a card on the board).
-- **Rights:** for each team, choose who it may message, give work to or send work back to, and which files it may read or write. From your first save on, these rules are enforced, not just suggested.
-- **Agents:** edit them or make new ones, and keep them for your other factories.
-- **History:** every change to the factory is listed, also the ones the Janitor makes on its own. Each has an **Undo**.
-- **Save as:** keep a design and pick it for a new app. **Standard** and **Mini** are built in. In the terminal: `./lactory new "My App" --design mini`.
-
-### Move to a new factory
-
-Small changes can be saved while the factory runs. When teams would leave (you switch one off, delete it or load another saved factory), **Save** becomes **Move…** and the old factory closes properly first:
-
-1. No new cards are started. For each open card of a leaving team you choose: finish it first, give it to another team, or put it back on the board.
-2. Unfinished code goes on a branch. Leaving teams write a handover note, and the Janitor checks that nothing is lost.
-3. The new factory starts, and its teams pick up the cards and the notes.
-
-You can cancel until the new factory is being started, or press **Switch now** to skip the waiting. Your app, its database, the board and the Live site are not touched. **Undo** in the history brings the old teams back, not the work done since.
-
-Outside tools (MCP) that need a key read it from `secrets/mcp.env` in the factory's folder, never from the design.
-
-One limit: file rights cover the normal ways to read and write. A write from a script is noticed and put back, but a script that hides which file it reads can't be stopped, so don't use this to keep secrets from an agent.
-
-## Day to day
-
-| You want to… | Do |
-|---|---|
-| see every factory at a glance | the HQ overview (a red dot means it needs you: a gate, a permission or a preview) |
-| switch factory | the rail on the left, keys `1`…`9`, `0` = overview, `c` = Chief |
-| try a preview | card on the board → preview link → Approve or give feedback |
-| tell a lane something | the console chat, or `lactory tell <slug> foreman "…"` |
-| ask the Chief | the HQ's Chief chat, or `lactory chief "…"` |
-| see what a factory is doing | `lactory status <slug>` · `lactory logs <slug> --follow` |
-| pause a project | `lactory stop <slug>` (code, database and board stay; `lactory start <slug>` resumes) |
-| stop everything | `./lactory stop-all` |
-
-**All commands:**
+## Project structure
 
 ```
-./lactory up | down | login | token | install | shell | logs [slug] | migrate     (host side: HQ + setup)
-lactory new "Name" [--pitch "…"] [--prod-url URL] [--prod-ssh user@host] [--preview-domain D]
-lactory list | status [slug] [--json]
-lactory start | stop | restart <slug> | --all          lactory recreate <slug> --yes
-lactory logs <slug> [--follow]                         lactory tell <slug> <lane> "text"
-lactory chief "text"                                   lactory sync <slug…> | --all [--dry-run]
-lactory link <slug> --url URL                          lactory adopt <slug> --cwd DIR --port N …
-lactory remove <slug> --yes                            lactory doctor
+lactory, af          host command (bash): up, down, login, token; everything else goes to the CLI in the HQ
+install.sh           one-step install on your own computer
+Dockerfile, compose.yaml, docker/    the image, the HQ service, the worker's runner image
+bin/lactory          the CLI (Node)
+lib/                 registry, ports, scaffolding, containers, kit sync, host monitor, workers
+hq/                  HQ server and UI, Chief Janitor runner, playbook, guard, directives
+kit/                 what every factory gets
+  .claude/           agents, hooks, commands, settings
+  factory/           console server and UI, board CLI, prompts, rules, designs, tests
+  scripts/           ship, deploy, preview, factory-apply and CI helpers
+  Makefile, compose*.yaml, docker/   the app's dev, preview and production stacks
+worker/              ./lactory worker: lend another machine's CPU
+test/                tests for the HQ, CLI and workers
+docs/                the documentation
 ```
 
-## What you get in every factory
+Where to look:
 
-- **A real app:** Laravel 13, Inertia v3, Vue 3 + TypeScript, Tailwind v4, Fortify auth, Wayfinder, Pest and Laravel Boost (MCP + guidelines). It runs in Docker with PostgreSQL 17, Redis, a queue worker, a scheduler, Mailpit and Vite.
-- **An 18-agent team** in `.claude/agents`:
-  - planning: product-owner, requirements-engineer, architect, release-manager
-  - building: senior and junior Laravel and Vue engineers, ui-designer, test-engineer
-  - reviewing: code-reviewer, security-auditor, quality-auditor, browser-qa
-  - UX loop: ux-critic, ux-qa
-  - other: devops-engineer, retro-coach
-- **The console:** a zero-dependency Node server. It has:
-  - a Kanban board and the lanes: Foreman (builds cards), Product (your chat), Quick (small fixes), Janitor (hourly upkeep), the UX loop and an optional Bob (user support)
-  - gates, previews, push notifications, voice and full-send mode
-- **Guard rails that are code, not wishes:**
-  - A PreToolUse hook blocks production access, `.env` edits, force pushes and destructive git.
-  - A Stop hook refuses "done" until `make ci` is green.
-  - Only approved cards ship.
-- **A janitor per factory.** Every hour it checks health, cost per card and stuck lanes. It fixes the factory itself (prompts, scripts, hooks, make targets) and writes a short report with numbers.
-- **Hard-won rules:** `factory/learnings.md` and `factory/rules/*.md`. They come from several hundred cards shipped by the factory this kit grew out of. Examples: Pest on SQLite vs PostgreSQL in production, SSR in tests, Wayfinder route-name traps, merge trains, ship-only test failures.
+- How a card moves and ships: `kit/factory/foreman.md`, `kit/scripts/ship.sh`
+- What agents may not do: `kit/.claude/hooks/guard.mjs`, `hq/chief-guard.mjs`
+- The console: `kit/factory/server/server.mjs` and `kit/factory/server/public/v2/`
+- The HQ: `hq/server.mjs` and `hq/public/`
 
-## The Chief Janitor
+---
 
-The Chief Janitor is a long-running Claude Code session inside the HQ container. It runs every hour and whenever you write to it. Each run it:
+## Documentation
 
-1. **Checks** every factory: is it working on the right thing? Is a lane stuck, looping or waiting for something that doesn't need you?
-2. **Briefs** each factory's janitor with what it found.
-3. **Spreads learnings.** A rule one factory learned the hard way goes into `kit/`, and `lactory sync` carries it to every factory.
-4. **Improves the kit:** prompts, console fixes, make targets. The tests must pass before a change lands.
-5. **Reports** Keep / Problem / Try with numbers.
+**Start here**
 
-Its limits are enforced by `hq/chief-guard.mjs`, not by prompt wording. It never touches production or `.env` files, never pushes, never deletes factories or data, and never edits a factory's application code (it files a card instead). With no factories, it doesn't run, so it costs nothing. Settings: `~/.lactory/chief.json` (`{"model": "opus", "everyMinutes": 60, "enabled": true}`). More in [docs/chief-janitor.md](docs/chief-janitor.md).
+- [Getting started](docs/getting-started.md): install, first factory, first feature
+- [Features](docs/features.md): everything it can do, with screenshots
 
-## Borrow CPU from other machines
+**How it is built**
 
-A small server gets slow when three lanes run PHPStan and Pest at once. Your laptop or desktop can take that work:
+- [Architecture](docs/architecture.md): layers, containers, data flows
+- [Factory console](docs/components/factory-console.md): the per-factory server, lanes and UI
+- [Agent team](docs/components/agent-team.md): the agents, lanes and playbooks
+- [Ship pipeline](docs/components/ship-pipeline.md): CI, previews, merge trains, deploys
+- [Factory designer](docs/components/factory-designer.md): teams, rights and moves
+- [Chief Janitor](docs/chief-janitor.md) · [Workers](docs/workers.md) · [Bob](docs/bob.md)
+- [Data and state](docs/data-and-state.md): every file Lactory keeps
 
-```bash
-# on the other machine (macOS or Linux, with Docker, git and Node 22+)
-git clone https://github.com/dowitsch/lactory && cd lactory
-./lactory worker          # → http://127.0.0.1:4400: paste your HQ's URL + a pairing key (HQ → 🤝 Workers → ＋ Add worker)
-```
+**Reference**
 
-The worker connects **out** to your HQ over HTTPS. There's nothing to open on your router, and it works from anywhere. `make ci`
-sends lint, types and tests there and streams the log back. When the machine goes away (Ctrl+C, lid closed, unplugged, Wi-Fi
-gone), the factory runs the step locally again, within a second or within a lease (~45 s). It never waits for a machine that
-is gone. The HQ tracks each worker: jobs, minutes, failures, remote vs host speed. It reports problems to the Chief Janitor,
-which can talk to the worker's own agent and fix the worker code. Details: [docs/workers.md](docs/workers.md).
+- [CLI](docs/cli.md) · [HTTP API](docs/api.md) · [Configuration](docs/configuration.md)
 
-## Production deploys
+**Running it**
 
-Production is optional. Leave `PROD_URL` empty and an approved card is simply merged to `main`. To deploy, set it when you create the project:
+- [Production, previews and exposing the HQ](docs/production.md)
+- [Upgrading](docs/upgrading.md)
+- [Security](docs/security.md)
+- [Troubleshooting](docs/troubleshooting.md)
 
-```bash
-lactory new "Plant Diary" --prod-url https://plants.example.com                    # production on this host
-lactory new "Plant Diary" --prod-url https://plants.example.com --prod-ssh me@box   # or on another server over ssh
-```
+**Working on Lactory**
 
-The ship pipeline builds the production image, runs migrations, health-checks `/up` and runs a smoke test. Previews run on deterministic local ports, or on `https://<card>.<PREVIEW_DOMAIN>` behind a wildcard reverse proxy. See [docs/production.md](docs/production.md).
+- [Development and testing](docs/development.md)
 
-## Bring an existing factory
+The full index is [docs/README.md](docs/README.md).
 
-Do you already run a factory of this kind (for example under systemd)? The HQ can take it over without rebuilding it:
-
-```bash
-lactory adopt myapp --cwd ~/myapp-console --root ~/myapp-dev --port 4321 \
-  --url https://factory.example.com/ --prod-dir ~/myapp-prod    # registers it; the Chief may never touch --prod-dir
-./lactory migrate myapp myapp-console.service                         # switch now, or:
-./lactory migrate myapp myapp-console.service --when-idle ~/myapp-dev # switch when no agent is working
-```
-
-`migrate`:
-
-1. stops and disables the systemd unit
-2. starts container `af-myapp` with the same directories, port and environment
-3. waits until the console answers from inside the container
-
-If it doesn't answer within 90 s, it removes the container and starts the systemd unit again. Your files never move.
-
-To only *watch* a factory that runs somewhere else: `lactory link <slug> --url <its console URL>`.
-
-## Upgrading
-
-```bash
-git pull && ./lactory up        # new image + HQ
-lactory sync --all              # kit changes into every factory, 3-way, through each factory's own janitor
-```
-
-Running factory containers keep their image until `lactory recreate <slug> --yes`. See [docs/upgrading.md](docs/upgrading.md).
-
-## Troubleshooting
-
-| Symptom | Fix |
-|---|---|
-| `cannot talk to Docker` | `sudo usermod -aG docker $USER`, then log out and in again |
-| agents stop with an auth error after a few weeks | browser logins expire. Run `./lactory token` once, then `lactory restart --all` |
-| a factory shows "console down" | `lactory logs <slug>`, then `lactory start <slug>` |
-| a port is already in use | every factory owns a fixed port block (slot n: console 430n, app 810n, …); check `ss -ltnp` for the squatter |
-| Docker installed as a snap | works. Bind mounts must stay under your home, which is how lactory is laid out |
-| something is odd and you want a shell | `./lactory shell` (HQ) or `docker exec -it af-<slug> bash` (a factory) |
-
-`lactory doctor`, run inside the HQ, checks Docker, the tools, the Claude login and the HQ itself.
-
-## Security model
-
-- **Agents have your user's rights on this server.** Each container has your home mounted (same path as on the host) and the Docker socket. The socket alone is equivalent to root on the host. The guard hooks are the safety net: read `kit/.claude/hooks/guard.mjs` before you rely on it. If the box hosts anything precious, run lactory under a dedicated Linux user.
-- **Bind addresses:** the HQ and the consoles listen on `127.0.0.1` only. Don't expose them without authentication in front: the HQ can start Claude sessions and approve deploys.
-- **Secrets:**
-  - App secrets live in each project's `.env`, which agents are blocked from editing.
-  - The Claude token is stored in `~/.lactory/claude-token` (mode 600).
-- **Workers** run your factory's tests on another machine. Pair only machines you own. The pairing key works once, revoking in the HQ cuts a worker off at once, and workers can only read job snapshots and the lactory code. Only factories on the HQ's host (holding `~/.lactory/workers/submit.key`) can queue jobs. The worker routes (`/worker/…`) need a worker token, but put your proxy's login in front of the rest of the HQ ([docs/workers.md](docs/workers.md#security)).
-- **Costs are real.** The console and the HQ show $ per lane and the janitors report $ per card. Start with one factory.
+---
 
 ## Development
 
+Lactory has no build step and no npm dependencies.
+
 ```bash
-npm test          # HQ + CLI tests and the kit's console selftests (~300 tests, no network, no docker)
-npm run lint:sh   # bash -n on every script
-bash test/worker-e2e.sh   # a real HQ + worker + job round trip on this machine (needs Docker)
-AF_HOME=/tmp/af AF_HQ_PORT=4399 node hq/server.mjs   # an HQ against a scratch registry
+npm test                  # HQ, CLI and worker tests, then the kit's console tests (332 tests, no network, no Docker)
+npm run lint:sh           # bash -n on every shell script
+bash test/worker-e2e.sh   # a real HQ, worker and job round trip (needs Docker)
+
+# An HQ against scratch state, without Docker:
+AF_HOME=/tmp/af AF_HQ_PORT=4399 node hq/server.mjs
 ```
 
-Layout:
+There is no formatter or linter configuration for JavaScript in this repository; CI runs `node --check` on every file.
 
-```
-lactory              host command (bash): up/down/login/token, everything else → the CLI in the HQ
-Dockerfile, compose.yaml, docker/   the image and the HQ service
-bin/lactory          the CLI (node, zero dependencies)
-lib/                 registry, ports, scaffold (lactory new), runtime (containers), sync, summaries
-hq/                  HQ server + UI, Chief Janitor runner, playbook and guard, migrate-systemd.sh
-kit/                 what every factory gets: agents, console, hooks, scripts, Makefile, compose files, rules
-worker/              ./lactory worker: lend another machine's CPU (worker + its page); docker/runner.Dockerfile
-docs/                architecture, Chief Janitor, workers, production, upgrading, Bob
-```
+Changes to `kit/` reach running factories through `lactory sync`, not through the image. See [docs/development.md](docs/development.md) for conventions and how to add to each part.
 
-MIT licensed. Not affiliated with Anthropic or Laravel.
+---
+
+## Status and license
+
+Version 0.1.0. It runs the author's own factories; it was called *agent-factory* before, and the `af` command and `~/.agent-factory` state folder still work. macOS support is recent: see the [open points](docs/troubleshooting.md#macos).
+
+MIT licensed ([LICENSE](LICENSE)). Not affiliated with Anthropic or Laravel.
