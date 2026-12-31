@@ -75,7 +75,7 @@ const commands = {
         die(`${p.slug}: setup isn't finished. Continue it in the HQ, or: lactory new "${p.title}"`);
       }
       if (!runs(p)) die(`${p.slug} is linked — it runs on its own setup (lactory adopt ${p.slug} … lets lactory run its console)`);
-      if (p.kind === 'managed') if (!run('docker', ['compose', 'up', '-d'], { cwd: path.join(p.home, 'app') })) { console.error(`⚠ ${p.slug}: the app's containers did not start`); process.exitCode = 1; }
+      if (rt.ownsStack(p)) if (!run('docker', ['compose', 'up', '-d'], { cwd: path.join(p.home, 'app') })) { console.error(`⚠ ${p.slug}: the app's containers did not start`); process.exitCode = 1; }
       const what = rt.up(p);
       upsert({ slug: p.slug, status: 'running' });
       const ok = await rt.waitHealthy(p.consolePort, 60_000);
@@ -88,7 +88,7 @@ const commands = {
     for (const p of targets()) {
       if (!runs(p)) { if (!opt.all) die(`${p.slug} is linked — it runs on its own setup`); continue; }
       console.log(`⏹ ${p.slug}: console ${rt.down(p)}`);
-      if (p.kind === 'managed' && !opt.keepStack) run('docker', ['compose', 'stop'], { cwd: path.join(p.home, 'app') });
+      if (rt.ownsStack(p) && !opt.keepStack) run('docker', ['compose', 'stop'], { cwd: path.join(p.home, 'app') });
       upsert({ slug: p.slug, status: 'stopped' });
     }
     console.log('Data kept. Agents mid-card resume on the next start.');
