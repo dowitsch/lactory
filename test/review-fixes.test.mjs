@@ -111,7 +111,7 @@ test('a held factory is not synced without --force; its janitor tree is not touc
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'af-hold-'));
   const repo = new URL('..', import.meta.url).pathname;
   const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }).trim();
-  const old = g(repo, 'rev-list', '--max-count=1', 'HEAD~5');
+  const old = g(repo, 'rev-parse', `${g(repo, 'rev-list', '--max-count=1', 'HEAD', '--', 'kit')}~1`); // before the last kit change: there is always something to sync
   const app = path.join(tmp, 'team'); fs.mkdirSync(path.join(app, 'factory'), { recursive: true });
   fs.writeFileSync(path.join(app, 'factory/kit.json'), JSON.stringify({ commit: old }));
   g(app, 'init', '-q', '-b', 'main'); g(app, 'add', '-A'); g(app, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x');
