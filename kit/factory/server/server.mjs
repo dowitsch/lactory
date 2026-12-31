@@ -20,6 +20,7 @@ import { contextRoute, CONTEXT_NOTE } from './context.mjs';
 import { janitorStats, recordHealth } from '../lib/janitor-stats.mjs';
 import { staticTarget } from './static.mjs';
 import { project, prompt, fill } from '../lib/project.mjs';
+import { pausedUntil } from '../lib/ordered-pause.mjs';
 import { firstChange } from '../lib/first-change.mjs';
 import { activeDesign, markRunning, handovers, ensureShared, mcpServers, saveDesign, undo, saveAs, savedDesign, savedDesigns, saveToLibrary, library, skills, catalog, history, revision, applying } from '../lib/design-store.mjs';
 import { isOn, team as designTeam, teamBrief, linkRight, normalize as normalizeDesign, BUILTIN } from '../lib/design.mjs';
@@ -450,6 +451,8 @@ function teamNudgeLane(lane, rn) {
   const b = board();
   const n = nextWork(b, { skipShip: true, lane });
   if (!n) return;
+  // Ordered pause (last note "PAUSED … until HH:MM UTC"): no nudges, and the counter resets so the loop starts by itself at that time.
+  if (n.action === 'continue' && pausedUntil(n.task) > Date.now()) { st.repeats = 0; st.key = ''; return; }
   // A builder/reviewer still runs in the background → the runner re-invokes the foreman when it reports. Nudging meanwhile
   // only buys "still waiting" turns and a false "team seems stuck" alarm (T-186 2026-12-23: 4 idle nudges). Nudge again after 45 min without a board change.
   // Same for 'fix': a card stays in `changes` while its re-test make ci runs (T-209 2026-12-24: 4 repeated ship-conflict nudges → stuck alarm).
@@ -855,7 +858,9 @@ async function api(req, res, url) {
       freshThenPrompt(lr, `${recap}${text}\n\n(Fresh session for token hygiene — ${FRESH_HINT[b.lane]}.)`, `${b.lane} ctx ${Math.round(ps.ctx / 1000)}k, ${hardCap ? 'hard cap' : `idle ${Math.round((Date.now() - (ps.idleSince || Date.now())) / 60_000)} min`}`);
       return json(res, 200, { ok: true, fresh: true });
     }
-    lr.prompt(text);
+    // Only the human lifts a usage-limit pause. `tell` from another lane or the Chief waits in the queue (D-1, 2026-12-31: any
+    // agent message woke a paused build lane early, before the priority lane got the fresh budget).
+    lr.prompt(text, { liftPause: !b.from && !/^\[(from|WORK from|SENT BACK by) /.test(text) });
     if (b.lane === 'janitor') { jan.lastHuman = Date.now(); saveJan(); } // keeps the chat session (no fresh reset for 30 min)
     return json(res, 200, { ok: true });
   }

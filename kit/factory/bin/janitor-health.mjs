@@ -8,6 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execSync } from 'node:child_process';
 import { project } from '../lib/project.mjs';
+import { pausedUntil } from '../lib/ordered-pause.mjs';
 
 const ROOT = process.env.FACTORY_ROOT || project.dirs.team;
 const STATE = path.join(ROOT, 'factory/state');
@@ -44,7 +45,10 @@ if (s) {
     // makeCiRunning); ❌ only when nothing runs or the run is older than 120 min (foli 2026-12-30: lock queue → 100-min CIs, false ❌ wakes)
     const ciMin = Number(sh(`for p in $(pgrep -f '^make ci|artisan test|vendor/bin/pest'); do [ "$(readlink /proc/$p/cwd)" = "${laneTree}" ] && ps -o etimes= -p $p; done | sort -n | tail -1`) || 0) / 60;
     // usage-limit pause with an auto-resume scheduled = not stuck; a ❌ here woke the janitor into the same limit (foli 2026-12-30)
-    if (idle && mine.length && r.resumeAt > now) warn.push(`FLOW: lane ${lane} paused on the usage limit — auto-resume ${new Date(r.resumeAt).toISOString().slice(11, 16)} UTC (${mine[0].id})`);
+    // ordered pause: the card's LAST note says "PAUSED … until HH:MM UTC" → not stuck until then; a ❌ would wake the lane against the order
+    const pausedTo = Math.max(0, ...mine.map(pausedUntil));
+    if (idle && mine.length && pausedTo > now) warn.push(`FLOW: lane ${lane} paused by order until ${new Date(pausedTo).toISOString().slice(11, 16)} UTC (${mine[0].id}, see its last note)`);
+    else if (idle && mine.length && r.resumeAt > now) warn.push(`FLOW: lane ${lane} paused on the usage limit — auto-resume ${new Date(r.resumeAt).toISOString().slice(11, 16)} UTC (${mine[0].id})`);
     else if (idle && mine.length && idleMin > 15 && ciMin > 0 && ciMin < 120) warn.push(`FLOW: lane ${lane} idle ${Math.round(idleMin)} min on ${mine[0].id} while its test run is ${Math.round(ciMin)} min old (heavy-step lock queue / slow host)`);
     else if (idle && mine.length && idleMin > 15) bad.push(`FLOW: lane ${lane} idle ${Math.round(idleMin)} min while its card ${mine[0].id} is ${mine[0].status}${ciMin ? ` and its test run is ${Math.round(ciMin)} min old` : ''} — wake its foreman (continue ${mine[0].id})`);
     if (idle && !mine.length && startable.length) {

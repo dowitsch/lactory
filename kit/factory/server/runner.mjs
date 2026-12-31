@@ -83,6 +83,9 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
     }
     return 0;
   }
+  // Who resumes first after a usage limit: config limitResumeDelayMin { lane: minutes } lets other lanes start later, so the
+  // priority lane gets the fresh budget. Added where the limit is hit, not on a console restart.
+  const resumeDelay = () => Math.max(0, Number(config().limitResumeDelayMin?.[name]) || 0) * 60e3;
   function scheduleResume(at) {
     clearTimeout(resumeTimer);
     r.resumeAt = at;
@@ -204,7 +207,7 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
       }
       persist();
       changed();
-      if (LIMIT.test(err) && !r.resumeAt) scheduleResume(resetTime(err) + 120e3 || Date.now() + 20 * 60e3);
+      if (LIMIT.test(err) && !r.resumeAt) { const at = resetTime(err); scheduleResume((at ? at + 120e3 : Date.now() + 20 * 60e3) + resumeDelay()); }
       else if (r.queue.length && !(r.resumeAt > Date.now())) setTimeout(start, 1000); // messages waiting → come back
     });
     changed();
@@ -280,7 +283,7 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
       if (LIMIT.test(text) && (m.is_error || /^\s*(claude ai usage limit|you've hit your|you have hit your|[^.\n]{0,30}limit reached)/i.test(text))) { // a real limit error, not the foreman talking about limits
         const at = resetTime(text);
         // Known reset → 2 min after it. Unknown → try again in 20 min (a limited try costs nothing).
-        const when = at ? at + 120e3 : Date.now() + 20 * 60e3;
+        const when = (at ? at + 120e3 : Date.now() + 20 * 60e3) + resumeDelay();
         appendEvent({ type: 'runner', agent: 'foreman', action: 'limit', detail: `usage limit hit → auto-continue at ${new Date(when).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone: project.tz })}` });
         scheduleResume(when);
       }
@@ -336,9 +339,9 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
         pending: [...pending.values()].map(({ resolve, ...p }) => p),
       };
     },
-    prompt(text, { fromHuman = true } = {}) {
+    prompt(text, { fromHuman = true, liftPause = fromHuman } = {}) {
       appendEvent(fromHuman ? { type: 'chat', role: 'human', agent: 'you', text } : { type: 'chat', role: 'system', agent: 'foreman', text });
-      if (fromHuman && r.resumeAt) { // human writes during a limit pause → maybe they upgraded/reset: try now
+      if (liftPause && r.resumeAt) { // human writes during a limit pause → maybe they upgraded/reset: try now
         clearTimeout(resumeTimer);
         r.resumeAt = 0;
         persist();

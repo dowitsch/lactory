@@ -154,7 +154,7 @@ WORKER_VITE := $(if $(AF_WORKER),[ -f public/build/manifest.json ] || [ -f publi
 test: ## Run Pest (ARGS="--filter=Login")
 	@$(WORKER_VITE)
 	$(EXEC) php artisan config:clear --ansi >/dev/null
-	$(if $(ARGS),,$(PEST_LOCK)) $(EXEC) nice -n 15 php artisan test --compact $(ARGS) # full suite: one lane at a time (parallel suites on few cores are slower than serial)
+	$(if $(ARGS),,$(PEST_LOCK)) $(EXEC) nice -n 15 php artisan test --compact $(if $(AF_WORKER),$(if $(ARGS),,--parallel --processes=4)) $(ARGS) # a worker has its own CPUs: 4 processes (509 s -> 224 s); full suite here: one lane at a time (parallel suites on few cores are slower than serial)
 
 test-redis: ## Pest group 'redis' against a throwaway real Redis — string read-backs like prod (part of make ci)
 	@$(WORKER_VITE)
@@ -198,7 +198,7 @@ types: ## Static analysis: PHPStan + vue-tsc
 	@# lane run was a cold full analysis (foli 2026-12-30: types step 15–30 min). TMPDIR moves PHPStan's default tmpDir.
 	$(HEAVY_LOCK) $(EXEC) env TMPDIR=/var/www/html/storage/framework/cache nice -n 15 vendor/bin/phpstan analyse --memory-limit=1G --no-progress
 	@# vue-tsc incremental, buildinfo in the same gitignored storage cache (foli 2026-12-30: cold 175 s → warm 66 s)
-	$(HEAVY_LOCK) $(EXEC) nice -n 15 npx vue-tsc --noEmit --incremental --tsBuildInfoFile storage/framework/cache/vue-tsc.tsbuildinfo
+	$(HEAVY_LOCK) $(EXEC) $(if $(AF_WORKER),env NODE_OPTIONS=--max-old-space-size=4096) nice -n 15 npx vue-tsc --noEmit --incremental --tsBuildInfoFile storage/framework/cache/vue-tsc.tsbuildinfo
 
 ci: ## Full gate: lint + types + tests + build. Agents must pass this. Quiet: 1 line per step; full log only on failure (CI_VERBOSE=1 for everything).
 	@if [ -n "$(CI_VERBOSE)" ]; then $(MAKE) --no-print-directory $(CI_STEPS) && $(FACTORY) event ci-pass || ($(FACTORY) event ci-fail; exit 1); exit $$?; fi; \
