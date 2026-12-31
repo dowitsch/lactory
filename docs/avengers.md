@@ -19,6 +19,17 @@ members, the leader's model or switch the team off. Subagents run on the leader'
 (`CLAUDE_CODE_SUBAGENT_MODEL`, and the prompt tells the leader to pass the model on every Agent call).
 `config.json` → `avengers: { enabled, model, dir }` (dir = their worktree; default `PROJECT_HOME/lane-avengers`).
 
+## Taking over paused work
+- **Builder cards**: no free card → the Avengers take over the top in-progress card of a paused builder lane (A/B) and work
+  in THAT lane's tree (card flag `adopted`, notes on the card). When normal mode is back they commit their WIP and write a
+  handover note; the lane stays held until the Avengers are idle, then gets the card back with a message ("read the notes").
+- **Loops (UX rounds)**: a loop doesn't work from the board, so every loop lead keeps a **loop brief**
+  `factory/state/shared/loop-<lane>.md` (tree + branch, how work ships, Now, an ordered `## Next` checklist). The console
+  adds this rule to the loop's prompt. Nothing else free → the Avengers take the first open Next item, work in the loop's
+  tree, tick it and log it under `## 🦸 Done by the Avengers`. The loop's next round after the mode starts with a REVIEW of
+  those entries (the console puts them in front of the round message).
+- Gate answers go to the lane that owns the card (they used to go to lane A only).
+
 ## The avenger report
 `factory/state/shared/avenger-report.md`. The console writes a header when the mode starts and, when it ends, a line with
 every card on the Avengers' lane. The Avengers append one block per card or decision (what changed, decisions, who must

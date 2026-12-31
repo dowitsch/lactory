@@ -191,6 +191,9 @@ export const AVENGERS = 'avengers';
 export const avengerPath = () => path.join(STATE, 'avenger.json');
 export const avengerState = () => readJSON(avengerPath(), { on: false, since: 0 });
 export const avengerMode = () => avengerState().on === true;
+/** Is this runner held? In Avenger mode everyone but the Avengers; after it, a lane whose card the Avengers took over stays held
+ *  until they handed it back (avenger.json hold: [runner names]). */
+export const avengerHolds = (name) => { if (name === AVENGERS) return false; const st = avengerState(); return st.on === true || (st.hold || []).includes(name); };
 /** What the Avengers did while everyone else slept. The janitor reads it after the mode ends and tells every lane. */
 export const avengerReportPath = () => path.join(STATE, 'shared', 'avenger-report.md');
 

@@ -51,3 +51,11 @@ test('kit designs: an Avengers team, built-in, Fable leader, one expert per role
     assert.equal(D.customTeams(d).some((x) => x.id === 'avengers'), false, 'the console runs it itself, not as an own team');
   }
 });
+
+test('loop brief: open Next items, Avengers entries to review, rule text', async () => {
+  const { parseBrief, briefRule, AV_DONE } = await import('../lib/loop-brief.mjs');
+  const b = parseBrief(`# UX loop brief\nTree: /x · branch ux/main\n## How work ships\nux candidate\n## Now\n- round 12: hub\n## Next\n- [x] done thing\n- [ ] settings groups — Settings.vue\n- [ ] house rooms — House/\n${AV_DONE}\n- settings groups — commit abc, review spacing\n- old thing — reviewed ✓ fine\n`);
+  assert.deepEqual(b.open, ['settings groups — Settings.vue', 'house rooms — House/']);
+  assert.deepEqual(b.avenger, ['- settings groups — commit abc, review spacing']);
+  assert.match(briefRule('ux', 'UX', '/x', 'ux/main'), /## Next[\s\S]*Done by the Avengers/);
+});

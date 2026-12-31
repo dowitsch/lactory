@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nextWork, draining, claimLane, trainBefore, autoApprove, autoApprovePath, fullSendState, paths, board, gates, session, config, agentRoster, writeJSON, readJSON, withLock, appendEvent, STATE, drainPath, avengerState, avengerMode, avengerPath, avengerReportPath, AVENGERS } from '../lib/store.mjs';
+import { briefRule, reviewNote, loopTask, loopMessage } from '../lib/loop-brief.mjs';
 import { createRunner } from './runner.mjs';
 import { hqDirectives, hostLine, underPressure } from '../lib/hq-link.mjs';
 import { execFileSync, execFile } from 'node:child_process';
@@ -306,7 +307,7 @@ const laneB = enabled && teamOn('foreman-b', Number(config().team?.lanes || 1) >
 }) : null;
 // 🎨 UX lane: chat with the human (vision) + night loop (uxTick) on ux/main in PROJECT_HOME/lane-ux.
 const ux = enabled && teamOn('ux', config().ux?.enabled !== false) ? createRunner({
-  port: PORT, onChange, name: 'ux', appendSystemPrompt: () => `${UX_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}${brief('ux')}`, extraArgs: leadArgs('ux', uxCfg().model), ...tools('ux'), cwd: UX_DIR, env: { FACTORY_LANE: 'UX' }, prepare: uxPrepare,
+  port: PORT, onChange, name: 'ux', appendSystemPrompt: () => `${UX_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}${brief('ux')}${briefRule('ux', 'UX', UX_DIR, 'ux/main')}`, extraArgs: leadArgs('ux', uxCfg().model), ...tools('ux'), cwd: UX_DIR, env: { FACTORY_LANE: 'UX' }, prepare: uxPrepare,
 }) : null;
 // 🦸 AVENGERS: the senior team, one expert per role, all on Fable. In Avenger mode they are the only ones working (every other
 // runner is held, the Chief pauses); in normal mode they answer only the human. Design team "avengers" (designer) sets members + model.
@@ -393,7 +394,7 @@ function nightGates() {
     const closed = closeGate(g.id, held ? 'rejected' : 'approved', note);
     if (!closed) continue;
     appendEvent({ type: 'night', agent: 'foreman', loop: !night.on, detail: `${held ? 'deferred' : 'auto-approved'} gate ${g.id}: ${g.question}` });
-    runner.prompt(`[Gate ${g.id}${g.task ? ` · ${g.task}` : ''}] "${g.question}" → ${held ? 'DEFERRED' : 'APPROVED (auto)'}. ${note}`, { fromHuman: false });
+    cardRunner(g.task).prompt(`[Gate ${g.id}${g.task ? ` · ${g.task}` : ''}] "${g.question}" → ${held ? 'DEFERRED' : 'APPROVED (auto)'}. ${note}`, { fromHuman: false });
   }
 }
 // ---------- team loop: whenever the foreman is free, hand it the next Kanban card ----------
@@ -463,8 +464,10 @@ function teamNudgeLane(lane, rn) {
   if (r.working || r.queued || r.pending.length || r.resumeAt > Date.now()) return;
   if (Date.now() - st.last < Number(process.env.FACTORY_NUDGE_MS || 45_000)) return;
   const b = board();
-  const n = nextWork(b, { skipShip: true, lane });
+  const n = lane === AVENGERS ? avengerWork(b) : nextWork(b, { skipShip: true, lane });
   if (!n) return;
+  if (n.action === 'loop') return avengerLoop(n, st, rn, r);
+  if (n.action === 'adopt') adoptCard(n.task.id);
   // Ordered pause (last note "PAUSED … until HH:MM UTC"): no nudges, and the counter resets so the loop starts by itself at that time.
   if (n.action === 'continue' && pausedUntil(n.task) > Date.now()) { st.repeats = 0; st.key = ''; return; }
   // A builder/reviewer still runs in the background → the runner re-invokes the foreman when it reports. Nudging meanwhile
@@ -473,7 +476,7 @@ function teamNudgeLane(lane, rn) {
   const upd = Date.parse(n.task.updated || '') || 0;
   // make ci is judged by its OWN age (< 30 min), not the card's: a 2nd/3rd CI run after a fix starts > 45 min after the last
   // board change (T-210 2026-12-24 05:36: 17.5-min re-test began 41 min after the last update → false stuck alarm).
-  const ciAge = makeCiRunning(lane === 'A' ? ROOT_DIR_TEAM : lane === 'B' ? LANE_B_DIR : lane === AVENGERS ? AVENGER_DIR : path.join(project.home, `lane-${lane}`));
+  const ciAge = makeCiRunning(lane === 'A' ? ROOT_DIR_TEAM : lane === 'B' ? LANE_B_DIR : lane === AVENGERS ? cardDir(n.task) : path.join(project.home, `lane-${lane}`));
   // 60 min: with 3 lanes on 4 cores one make ci took 36+ min (T-202 2026-12-24 12:38 → false stuck alarm at the old 30-min cap).
   // While a CI runs the repeat counter resets, so the loop never stays paused after the CI ends.
   if ((n.action === 'continue' || n.action === 'fix') && ciAge && ciAge < 60 * 60_000) { st.repeats = 0; st.key = ''; return; }
@@ -494,11 +497,13 @@ function teamNudgeLane(lane, rn) {
     fix: `💬 The human gave FEEDBACK on ${n.task.id}. Run \`node factory/bin/factory.mjs next\` to read it, then apply it on ${n.task.branch || `feat/${n.task.id}`} (KANBAN LOOP → fix).`,
     continue: `▶ ${n.task.id} is still in progress (${n.task.status}). Continue it (KANBAN LOOP).`,
     build: `📋 Next card: ${n.task.id} "${n.task.title}". Start it now (KANBAN LOOP → build).`,
+    adopt: adoptMessage(n.task),
   }[n.action];
+  if (lane === AVENGERS && n.task.adopted === AVENGERS && n.action !== 'adopt') msg += ` (A card you took over: work in ${cardDir(n.task)}, keep its card notes current.)`;
   appendEvent({ type: 'night', agent: who, loop: true, detail: `team loop${lane === 'A' ? '' : ` [lane ${lane}]`} → ${n.action} ${n.task.id}` });
   const hq = [hqDirectives(), hostLine()].filter(Boolean).join('\n'); // 🎯 the human's HQ directives ride on every nudge
   if (hq) msg = `${msg}\n\n${hq}`;
-  rn.setModel(CARD_MODELS.includes(n.task.model) ? n.task.model : null); // 🎛 card's model (fable/opus/sonnet) for this lane's foreman; inherit-subagents follow
+  if (lane !== AVENGERS) rn.setModel(CARD_MODELS.includes(n.task.model) ? n.task.model : null); // 🎛 card's model (fable/opus/sonnet) for this lane's foreman; inherit-subagents follow
   if (n.action === 'build' && config().team?.freshSessionPerCard !== false && r.sessionId && !(r.background || []).length) return freshThenPrompt(rn, msg, `new card ${n.task.id}`);
   rn.prompt(msg, { fromHuman: false });
 }
@@ -518,6 +523,40 @@ function setNight(on) {
 }
 
 
+// 🦸 Which runner owns a card (gate answers and takeover messages go there, not always to lane A).
+const LANE_RUNNER = () => ({ A: runner, B: laneB, UX: ux, [AVENGERS]: avengers });
+const LANE_NAME_OF = { A: 'foreman', B: 'foreman-b', UX: 'ux' };
+function cardRunner(id) { const t = id && board().tasks.find((x) => x.id === id); const l = t?.lane || 'A'; return LANE_RUNNER()[l] || BY_LANE[l] || runner; }
+const cardDir = (t) => { const l = t?.adopted === AVENGERS ? t.lane || 'A' : t?.lane || 'A'; return l === 'B' ? LANE_B_DIR : l === 'A' ? ROOT_DIR_TEAM : l === AVENGERS ? AVENGER_DIR : path.join(project.home, `lane-${l}`); };
+const ACTIVE_CARD = ['changes', 'building', 'review'];
+const byRank = (a, c) => a.rank - c.rank;
+// 🔁 loops the Avengers may continue from their brief (only loops that run here)
+const AV_LOOPS = () => [ux && { lane: 'ux', name: 'UX', dir: UX_DIR, branch: 'ux/main' }].filter(Boolean);
+/** The Avengers' next job: their own cards → cards they took over → take over a paused builder's card → a paused loop's brief item. */
+function avengerWork(b) {
+  const own = nextWork(b, { skipShip: true, lane: AVENGERS });
+  if (own) return own;
+  const took = b.tasks.filter((t) => t.adopted === AVENGERS && ACTIVE_CARD.includes(t.status)).sort(byRank)[0];
+  if (took) return { action: took.status === 'changes' ? 'fix' : 'continue', task: took };
+  const paused = b.tasks.filter((t) => !t.adopted && ACTIVE_CARD.includes(t.status) && ['A', 'B'].includes(t.lane || 'A') && !pausedUntil(t)).sort(byRank)[0];
+  if (paused && avengerMode()) return { action: 'adopt', task: paused };
+  const loop = avengerMode() && loopTask(AV_LOOPS());
+  return loop ? { action: 'loop', loop } : null;
+}
+function adoptCard(id) {
+  withLock('board', () => { const b = board(); const t = b.tasks.find((x) => x.id === id); if (t) { t.adopted = AVENGERS; t.adoptedAt = new Date().toISOString(); writeJSON(paths.board, b); } });
+  appendEvent({ type: 'night', agent: AVENGERS, lane: AVENGERS, loop: true, detail: `🦸 took over ${id} from a paused lane` });
+}
+const adoptMessage = (t) => `🦸 No free card, so take over ${t.id} "${t.title}" (${t.status}): lane ${t.lane || 'A'} was building it when Avenger mode paused it. Work IN ITS TREE: cd ${cardDir(t)} (branch ${t.branch || `feat/${t.id}`}; git status shows its unfinished work — never check that branch out in your own tree). Read the card (node factory/bin/factory.mjs task show ${t.id}) and continue the KANBAN LOOP from where it stands. Add a card note when you start and after every step (task note ${t.id} "…"), so lane ${t.lane || 'A'} can take it back when it wakes. Write an avenger-report block.`;
+function avengerLoop(n, st, rn, r) {
+  if ((r.background || []).length) return;
+  const k = n.loop.key;
+  if (k === st.key && Date.now() - st.last < Math.min(30 * 60_000, Number(process.env.FACTORY_NUDGE_MS || 45_000) * 4 ** (st.repeats + 1))) return;
+  st.repeats = k === st.key ? st.repeats + 1 : 0; st.key = k; st.last = Date.now();
+  if (st.repeats >= 4) return;
+  appendEvent({ type: 'night', agent: AVENGERS, lane: AVENGERS, loop: true, detail: `🔁 ${n.loop.name} loop item → ${n.loop.item.slice(0, 100)}` });
+  rn.prompt(loopMessage(n.loop), { fromHuman: false });
+}
 // ---------- 🦸 Avenger mode: only the Avengers (Fable seniors) work; everyone else and the HQ's Chief pause ----------
 const hhmm = (t = Date.now()) => new Date(t).toISOString().slice(11, 16);
 const appendReport = (text) => { try { fs.mkdirSync(path.dirname(avengerReportPath()), { recursive: true }); fs.appendFileSync(avengerReportPath(), text); } catch (e) { console.error(`avenger report: ${e.message}`); } };
@@ -535,10 +574,12 @@ function setAvenger(on) {
   } else {
     const cards = board().tasks.filter((t) => t.lane === AVENGERS && Date.parse(t.updated || 0) >= (st.since || 0));
     appendReport(`\n# Avenger mode OFF ${hhmm(now)} UTC (on since ${hhmm(st.since || now)})\nCards on the Avengers' lane: ${cards.length ? cards.map((t) => `${t.id} ${t.status} "${t.title}"`).join(' · ') : 'none'}\n`);
-    writeJSON(avengerPath(), { on: false, since: 0, lastOn: st.since || 0, lastOff: now, debrief: now });
+    const took = board().tasks.filter((t) => t.adopted === AVENGERS && !['done', 'dropped'].includes(t.status));
+    const hold = [...new Set(took.map((t) => LANE_NAME_OF[t.lane || 'A']).filter(Boolean))]; // their lanes wait until the Avengers handed over
+    writeJSON(avengerPath(), { on: false, since: 0, lastOn: st.since || 0, lastOff: now, debrief: now, hold });
     appendEvent({ type: 'night', agent: 'you', loop: true, detail: '🦸 Avenger mode OFF — the factory wakes up; the Janitor tells every lane what it missed' });
-    if (avengers) avengers.prompt('🦸 Normal mode is back: the other lanes wake up. Write your last avenger-report block NOW (what you are on, what is unfinished). Finish the card you are on (it stays yours), start no new cards, and from now on work only when the human writes to you.', { fromHuman: false });
-    for (const rr of runners) if (rr !== avengers) rr.release();
+    if (avengers) avengers.prompt('🦸 Normal mode is back: the other lanes wake up. Write your last avenger-report block NOW (what you are on, what is unfinished). Finish the card you are on (it stays yours), start no new cards, and from now on work only when the human writes to you.' + (took.length ? ` Cards you TOOK OVER from paused lanes (${took.map((t) => t.id).join(', ')}): do not finish them — commit your work in progress on their branch, write a handover note on each card (task note), then leave them; their lanes take them back once you are idle.` : '') + (AV_LOOPS().length ? ' Loop items you were on: commit, tick/log them in the loop brief.' : ''), { fromHuman: false });
+    for (const rr of runners) if (rr !== avengers && !hold.includes(rr.name)) rr.release();
   }
   return { ok: true, on: !!on };
 }
@@ -548,7 +589,15 @@ function avengerDebrief() {
   if (st.on || !st.debrief) return;
   const a = avengers?.snapshot();
   if (a && (a.working || a.queued) && Date.now() - st.debrief < 15 * 60_000) return;
-  writeJSON(avengerPath(), { ...st, debrief: 0 });
+  writeJSON(avengerPath(), { ...st, debrief: 0, hold: [] });
+  const took = board().tasks.filter((t) => t.adopted === AVENGERS);
+  if (took.length) withLock('board', () => { const b = board(); for (const t of b.tasks) if (t.adopted === AVENGERS) { delete t.adopted; t.notes = [...(t.notes || []), { at: new Date().toISOString(), by: AVENGERS, text: `🦸 handed back to lane ${t.lane || 'A'} after Avenger mode (they worked on it in ${cardDir({ lane: t.lane })}; see the notes above and git log)` }]; } writeJSON(paths.board, b); });
+  for (const name of st.hold || []) {
+    const rr = BY_LANE[name]; if (!rr) continue;
+    const mine = took.filter((t) => LANE_NAME_OF[t.lane || 'A'] === name).map((t) => t.id);
+    if (mine.length) rr.prompt(`🦸 While you were paused the Avengers took over ${mine.join(', ')} in your tree. Before you continue: read the card notes (task show), git log and git status — their work in progress is committed on the branch. Then continue the card.`, { fromHuman: false });
+    rr.release();
+  }
   const archive = `avenger-report-${new Date(st.debrief).toISOString().slice(0, 16).replace(/[-:T]/g, '')}.md`;
   const msg = `🦸 DEBRIEF: Avenger mode ran ${hhmm(st.lastOn || st.debrief)}–${hhmm(st.debrief)} UTC while every other lane was paused. Read ${avengerReportPath()} now. Then tell each lane what it missed with node factory/bin/factory.mjs tell <lane> "…" (foreman, foreman-b, ux, product, quick — only lanes that are on): what shipped, decisions that bind them, cards and code areas the Avengers touched that they work in. One short message per lane, only what matters to it; skip a lane with nothing relevant. Then move the report to ${path.join(path.dirname(avengerReportPath()), archive)} so the next run starts fresh, and say in one line who you told what.`;
   if (janitor) { janitor.prompt(msg, { fromHuman: false }); appendEvent({ type: 'janitor', agent: 'janitor', detail: 'woke up: 🦸 avenger debrief' }); }
@@ -882,7 +931,7 @@ async function api(req, res, url) {
   if (url.pathname === '/api/gate') {
     const g = closeGate(b.id, b.verdict === 'rejected' ? 'rejected' : 'approved', b.note);
     if (!g) return json(res, 404, { error: 'no such open gate' });
-    if (runner) runner.prompt(`[Gate ${g.id}${g.task ? ` · ${g.task}` : ''}] "${g.question}" → ${g.status.toUpperCase()}${b.note ? `. Human note: ${b.note}` : ''}. Continue the pipeline accordingly.`, { fromHuman: false });
+    if (runner) cardRunner(g.task).prompt(`[Gate ${g.id}${g.task ? ` · ${g.task}` : ''}] "${g.question}" → ${g.status.toUpperCase()}${b.note ? `. Human note: ${b.note}` : ''}. Continue the pipeline accordingly.`, { fromHuman: false });
     return json(res, 200, { ok: true });
   }
   if (url.pathname.startsWith('/api/design')) { const r = await designPost(url.pathname.slice(11), b); return json(res, r.error ? 400 : 200, r); }
@@ -999,7 +1048,7 @@ setInterval(() => {
   teamNudge();
   // 🖥 UX rounds are an optional loop: they wait while the host is under pressure or an HQ directive is open (2 build lanes, not 3)
   try { if (Date.now() - moveAt > 2000 && enabled && !READ_ONLY) { moveAt = Date.now(); if (move.tick()) dirty = true; } } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== moveErr) { moveErr = m; appendEvent({ type: 'runner', agent: 'janitor', detail: `move: ${m}` }); } }
-  try { if (!avengerMode() && !movingNow() && !underPressure() && !hqDirectives() && uxTick({ ux, fresh: freshThenPrompt, board: board(), ciAge: makeCiRunning(UX_DIR) })) dirty = true; } catch (e) { appendEvent({ type: 'runner', agent: 'ux', detail: `ux tick failed: ${String(e.message || e).slice(0, 120)}` }); }
+  try { if (!avengerMode() && !movingNow() && !underPressure() && !hqDirectives() && uxTick({ ux, fresh: (rn, msg, why, cb) => freshThenPrompt(rn, `${reviewNote('ux')}${msg}`, why, cb), board: board(), ciAge: makeCiRunning(UX_DIR) })) dirty = true; } catch (e) { appendEvent({ type: 'runner', agent: 'ux', detail: `ux tick failed: ${String(e.message || e).slice(0, 120)}` }); }
   watchdog();
   avengerDebrief();
   try { if (DESIGN.custom && enabled && teamsTick({ design: D, runners: BY_LANE, fresh: freshThenPrompt, paused: !!movingNow() || draining() || underPressure() || avengerMode() })) dirty = true; } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== teamsErr) { teamsErr = m; appendEvent({ type: 'runner', agent: 'janitor', detail: `team wake-up failed: ${m}` }); } }

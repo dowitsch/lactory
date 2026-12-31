@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import { ROOT, STATE, appendEvent as appendEventRaw, readJSON, writeJSON, config, avengerMode, AVENGERS } from '../lib/store.mjs';
+import { ROOT, STATE, appendEvent as appendEventRaw, readJSON, writeJSON, config, avengerHolds, AVENGERS } from '../lib/store.mjs';
 import { project, prompt } from '../lib/project.mjs';
 
 /**
@@ -13,7 +13,7 @@ import { project, prompt } from '../lib/project.mjs';
  *   name 'foreman' (the team lead, state/runner.json) and 'product' (backlog chat, state/runner-product.json).
  * Events carry `lane` so the console shows each conversation separately.
  */
-export function createRunner({ port, onChange, name = 'foreman', appendSystemPrompt = '', extraArgs = [], cwd = ROOT, prepare = null, env = {}, mcpServers = null, held = name === AVENGERS ? null : avengerMode }) {
+export function createRunner({ port, onChange, name = 'foreman', appendSystemPrompt = '', extraArgs = [], cwd = ROOT, prepare = null, env = {}, mcpServers = null, held = name === AVENGERS ? null : () => avengerHolds(name) }) {
   const FILE = path.join(STATE, name === 'foreman' ? 'runner.json' : `runner-${name}.json`);
   const TOKEN = crypto.randomBytes(24).toString('hex');
   const appendEvent = (e) => appendEventRaw({ lane: name, ...e, agent: e.agent === 'foreman' ? name : e.agent });
