@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import { ROOT, STATE, appendEvent as appendEventRaw, readJSON, writeJSON, config } from '../lib/store.mjs';
+import { ROOT, STATE, appendEvent as appendEventRaw, readJSON, writeJSON, config, avengerMode, AVENGERS } from '../lib/store.mjs';
 import { project, prompt } from '../lib/project.mjs';
 
 /**
@@ -13,7 +13,7 @@ import { project, prompt } from '../lib/project.mjs';
  *   name 'foreman' (the team lead, state/runner.json) and 'product' (backlog chat, state/runner-product.json).
  * Events carry `lane` so the console shows each conversation separately.
  */
-export function createRunner({ port, onChange, name = 'foreman', appendSystemPrompt = '', extraArgs = [], cwd = ROOT, prepare = null, env = {}, mcpServers = null }) {
+export function createRunner({ port, onChange, name = 'foreman', appendSystemPrompt = '', extraArgs = [], cwd = ROOT, prepare = null, env = {}, mcpServers = null, held = name === AVENGERS ? null : avengerMode }) {
   const FILE = path.join(STATE, name === 'foreman' ? 'runner.json' : `runner-${name}.json`);
   const TOKEN = crypto.randomBytes(24).toString('hex');
   const appendEvent = (e) => appendEventRaw({ lane: name, ...e, agent: e.agent === 'foreman' ? name : e.agent });
@@ -125,6 +125,7 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
 
   function start() {
     if (r.proc) return;
+    if (held?.()) { changed(); return; } // 🦸 Avenger mode: messages wait in the queue until normal mode
     try { prepare?.(); } catch (e) { appendEvent({ type: 'runner', agent: 'foreman', action: 'exit', detail: `prepare failed: ${e.message}` }); }
     const cfg = config().runner || {};
     const mcp = {
@@ -296,6 +297,7 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
   function flush() {
     if (!r.proc || r.status !== 'idle' || !r.queue.length) return;
     if (r.resumeAt > Date.now()) return; // limited: messages wait for the reset
+    if (held?.()) return; // 🦸 Avenger mode
     const text = r.queue.shift();
     r.status = 'busy';
     r.turnStarted = Date.now();
@@ -332,6 +334,7 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
         background: bgActive(),
         working: resuming || r.status === 'busy' || bgActive().length > 0,
         queued: r.queue.length,
+        held: !!held?.(),
         cost: r.costBase + r.costProc,
         turnStarted: r.status === 'busy' ? r.turnStarted : 0,
         live: r.status === 'busy' ? (pending.size ? { phase: 'waiting', label: 'Waiting for your approval', since: [...pending.values()][0].ts, chars: 0 } : r.live && { phase: r.live.phase, label: r.live.label, since: r.live.since, chars: r.live.chars }) : null,
@@ -350,6 +353,19 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
       r.queue.push(text);
       if (!r.proc) start();
       else flush();
+      changed();
+    },
+    /** 🦸 Avenger mode starts: end the process now (no more tokens). A turn that was running resumes after normal mode is back. */
+    hold() {
+      if (!r.proc) return;
+      appendEvent({ type: 'runner', agent: 'foreman', action: 'hold', detail: '🦸 Avenger mode: paused until normal mode' });
+      r.proc.kill('SIGINT');
+      setTimeout(() => r.proc?.kill('SIGKILL'), 5000);
+    },
+    /** Normal mode is back: send what waited. */
+    release() {
+      if (!r.queue.length) return;
+      if (!r.proc) start(); else flush();
       changed();
     },
     stop() {

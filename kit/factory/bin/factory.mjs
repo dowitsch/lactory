@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { hostPressure } from '../lib/hq-link.mjs';
 import {
-  appendEvent, board, readJSON, writeJSON, withLock, paths, STATUSES, gates, config, session, updateSession, ensureState, nextWork, draining, claimLane, trainBefore, baseFor, autoApprove, autoApprovePath, fullSend, ROOT,
+  appendEvent, board, readJSON, writeJSON, withLock, paths, STATUSES, gates, config, session, updateSession, ensureState, nextWork, draining, claimLane, trainBefore, baseFor, autoApprove, autoApprovePath, fullSend, ROOT, avengerState, avengerReportPath,
 } from '../lib/store.mjs';
 import * as bobStore from '../lib/bob.mjs';
 import { project, previewUrl, chiefInbox } from '../lib/project.mjs';
@@ -472,6 +472,11 @@ const commands = {
     console.log(`full send: ${fullSend() ? 'ON 🚀 — no human in the loop, everything ships' : 'OFF — finished cards wait in "Your review" with a preview'}`);
   },
   autoapprove() { return commands.fullsend(); },
+  avenger() { // 🦸 read-only: Avenger mode is the human's switch (console → Settings), never an agent's
+    const st = avengerState();
+    console.log(st.on ? `🦸 AVENGER MODE ON since ${new Date(st.since).toISOString().slice(11, 16)} UTC — only the Avengers work; every other lane and the Chief pause. Report: ${avengerReportPath()}`
+      : `normal mode — every lane works; the Avengers answer only the human${fs.existsSync(avengerReportPath()) ? ` · unread avenger report: ${avengerReportPath()}` : ''}`);
+  },
 
   board() {
     const b = board();

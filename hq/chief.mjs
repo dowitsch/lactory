@@ -20,6 +20,8 @@ const SESSION = path.join(DIR, 'session.json');
 const INBOX = path.join(AF_HOME, 'chief-inbox.jsonl');
 const MAX_EVENTS = 2000;
 
+/** 🦸 Factories in Avenger mode (only their Fable seniors work). While any runs, the Chief sleeps: the usage limit is per account. */
+export const avengerFactories = () => load().projects.filter((p) => p.team && readJSON(path.join(p.team, 'factory/state/avenger.json'), {}).on === true).map((p) => p.slug);
 const cfg = () => {
   try { return { model: 'opus', everyMinutes: 60, enabled: true, ...JSON.parse(fs.readFileSync(path.join(AF_HOME, 'chief.json'), 'utf8')) }; } catch { return { model: 'opus', everyMinutes: 60, enabled: true }; }
 };
@@ -90,10 +92,12 @@ export function createChief({ onChange = () => {} } = {}) {
     snapshot() {
       const s = readJSON(SESSION, {});
       return { working: c.working, queued: c.queue.length, queue: c.queue.map((j) => ({ reason: j.reason, label: j.label, at: j.at })), live: c.live, startedAt: c.startedAt, lastRunAt: c.lastRunAt, cost: Math.round(c.cost * 100) / 100,
-        sessionId: s.sessionId || null, sessionStartedAt: s.sessionStartedAt || 0, sessionRuns: s.sessionRuns || 0, enabled: cfg().enabled, model: cfg().model, everyMinutes: cfg().everyMinutes };
+        sessionId: s.sessionId || null, sessionStartedAt: s.sessionStartedAt || 0, sessionRuns: s.sessionRuns || 0, enabled: cfg().enabled, model: cfg().model, everyMinutes: cfg().everyMinutes, avenger: avengerFactories() };
     },
     /** reason: human | hourly | directive · label: short UI text · key: dedupe (one queued job per key) */
     prompt(text, { fromHuman = true, reason, label, key } = {}) {
+      const av = avengerFactories();
+      if (!fromHuman && av.length) { event({ type: 'system', text: `🦸 skipped ${label || reason || 'wake-up'}: Avenger mode in ${av.join(', ')} (the Chief sleeps until it ends)` }); return { skipped: 'avenger' }; }
       const r = reason || (fromHuman ? 'human' : 'hourly');
       const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       if (fromHuman) event({ type: 'chat', role: 'human', text, msgId: id });
@@ -182,6 +186,7 @@ export function createChief({ onChange = () => {} } = {}) {
     },
     tick() {
       const k = cfg();
+      if (avengerFactories().length) return; // 🦸 a factory runs in Avenger mode: the Chief pauses (the week's limit is shared)
       if (!k.enabled || c.working || c.queue.length || !load().projects.length) return; // nothing to oversee = no paid run
       if (Date.now() - c.lastRunAt >= k.everyMinutes * 60_000) c.prompt('hourly', { fromHuman: false, key: 'hourly' });
     },

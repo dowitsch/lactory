@@ -22,8 +22,9 @@ const STATE_NAME = { backlog: 'is new', building: 'starts being built', review: 
 const ABOUT = {
   product: 'Talks with you about ideas and turns them into cards.', foreman: 'Takes cards from the board and gets them built, step by step.', 'foreman-b': 'A second builder, so two cards move at once.',
   quick: 'Makes small changes right away.', ux: 'Polishes how the app looks and feels.', janitor: 'Keeps the factory healthy and improves it.', bob: 'Answers support tickets.',
+  avengers: 'The senior team, one expert per role, all on Fable. Avenger mode (Settings) pauses everyone else and lets them run the factory; otherwise they work only when you write to them.',
 };
-const PLACE = { product: 'the app folder', foreman: 'the app folder', janitor: 'its own copy, for changes to the factory', quick: 'its own copy, so small changes never wait', ux: 'its own copy', bob: 'its own folder, no code', 'foreman-b': 'its own copy' };
+const PLACE = { product: 'the app folder', foreman: 'the app folder', janitor: 'its own copy, for changes to the factory', quick: 'its own copy, so small changes never wait', ux: 'its own copy', bob: 'its own folder, no code', 'foreman-b': 'its own copy', avengers: 'its own copy' };
 
 let picks = {}; // move: card id → 'finish' | 'board' | 'hand:<team>'
 let info = null; // last GET /api/design

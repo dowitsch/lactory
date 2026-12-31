@@ -185,6 +185,15 @@ export const fullSend = () => fullSendState().on === true;
 export const autoApprovePath = fullSendPath;
 export const autoApprove = fullSend;
 
+/** 🦸 AVENGER MODE: only the Avengers work (one senior per role, all on Fable). Every other lane, loop and wake-up — and the
+ *  HQ's Chief — pause until it is switched off. A budget mode for when the week's limit is close. */
+export const AVENGERS = 'avengers';
+export const avengerPath = () => path.join(STATE, 'avenger.json');
+export const avengerState = () => readJSON(avengerPath(), { on: false, since: 0 });
+export const avengerMode = () => avengerState().on === true;
+/** What the Avengers did while everyone else slept. The janitor reads it after the mode ends and tells every lane. */
+export const avengerReportPath = () => path.join(STATE, 'shared', 'avenger-report.md');
+
 export function gates() {
   return readJSON(paths.gates, { seq: 0, items: [] });
 }

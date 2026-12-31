@@ -105,6 +105,51 @@
    "job": "",
    "members": [],
    "triggers": []
+  },
+  {
+   "id": "avengers",
+   "name": "Avengers",
+   "job": "",
+   "leader": {
+    "model": "fable"
+   },
+   "members": [
+    {
+     "agent": "product-owner",
+     "step": "Spec"
+    },
+    {
+     "agent": "architect",
+     "step": "Design"
+    },
+    {
+     "agent": "ui-designer",
+     "step": "Design"
+    },
+    {
+     "agent": "laravel-engineer",
+     "step": "Build"
+    },
+    {
+     "agent": "vue-engineer",
+     "step": "Build"
+    },
+    {
+     "agent": "test-engineer",
+     "step": "Check"
+    },
+    {
+     "agent": "code-reviewer",
+     "step": "Check"
+    }
+   ],
+   "steps": [
+    "Spec",
+    "Design",
+    "Build",
+    "Check"
+   ],
+   "triggers": []
   }
  ],
  "files": [
@@ -194,13 +239,16 @@
   "add": [
    "product",
    "foreman",
-   "quick"
+   "quick",
+   "avengers"
   ],
   "take": [
-   "foreman"
+   "foreman",
+   "avengers"
   ],
   "return": [
-   "foreman"
+   "foreman",
+   "avengers"
   ],
   "approve": [
    "quick"
@@ -261,6 +309,10 @@
   "ux": [
    880,
    520
+  ],
+  "avengers": [
+   860,
+   280
   ]
  }
 }

@@ -1,7 +1,7 @@
 // 🧩 Factory design: teams, agents, files, rights, triggers, checks. The console runs from it and the hooks enforce it, so the
 // picture in the designer is what happens. Pure: no I/O (that is lib/design-store.mjs). Shape: factory/designs/standard.json.
 export const ID = /^[a-z][a-z0-9-]{1,30}$/;
-export const BUILTIN = ['foreman', 'foreman-b', 'product', 'quick', 'janitor', 'ux', 'bob'];
+export const BUILTIN = ['foreman', 'foreman-b', 'product', 'quick', 'janitor', 'ux', 'bob', 'avengers'];
 export const MODELS = ['inherit', 'haiku', 'sonnet', 'opus', 'fable'];
 export const LINK_RIGHTS = ['talk', 'work', 'return']; // send a message · give work · send work back
 export const BOARD_RIGHTS = ['add', 'take', 'return', 'approve'];

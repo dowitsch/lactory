@@ -1,6 +1,6 @@
 // Shell: rail (desktop), top bar + lane sheet + tabs (phone), lane ⋯ menu, banners. Redraws only on signature change.
 import { esc, laneSnap, LANE_INFO, clock } from '../../js/model.js';
-import { LANE_NAME, laneState, laneWord, laneLine, visibleLanes, unread, fullSendState, boardBadge, titleText } from './logic.js';
+import { LANE_NAME, laneState, laneWord, laneLine, visibleLanes, unread, fullSendState, avengerState, boardBadge, titleText } from './logic.js';
 import { icon } from './icons.js';
 import { railLanes } from './simple-logic.js';
 
@@ -58,9 +58,10 @@ export function renderSignals(ctx) {
   let seen = null; try { seen = localStorage.getItem('factory-design-seen'); } catch { /* private mode */ }
   const ch = s.design?.change; $('railDesignerNew').hidden = !(seen && ch && ['Janitor', 'Chief'].includes(ch.by) && ch.rev !== seen);
   const fs = fullSendState(s);
+  const av = avengerState(s);
   const bb = boardBadge(s);
   const title = titleText(s);
-  const sig = JSON.stringify([fs, bb, title]);
+  const sig = JSON.stringify([fs, av, bb, title]);
   if (sig === sigSignals) return;
   sigSignals = sig;
   document.title = title;
@@ -68,6 +69,13 @@ export function renderSignals(ctx) {
     const el = $(id);
     el.hidden = !fs.on;
     if (fs.on) el.setAttribute('aria-label', `Full send is on${fs.since ? ` since ${clock(fs.since)}` : ''} — open Settings`);
+    else el.removeAttribute('aria-label');
+  }
+  for (const id of ['avChip', 'avChipTop']) {
+    const el = $(id);
+    if (!el) continue;
+    el.hidden = !av.on;
+    if (av.on) el.setAttribute('aria-label', `Avenger mode is on${av.since ? ` since ${clock(av.since)}` : ''}: only the Avengers work — open Settings`);
     else el.removeAttribute('aria-label');
   }
   for (const [id, count] of [['railBoardCount', 'railBoard'], ['tabBoardCount', 'boardTab']]) {

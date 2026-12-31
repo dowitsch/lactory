@@ -5,7 +5,7 @@ import { esc } from '../../js/model.js';
 import { paletteItems, PALETTE_GROUPS } from './logic.js';
 import { laneAction } from './shell.js';
 import { prefillComposer } from './composer.js';
-import { toggleFullSend } from './settings.js';
+import { toggleFullSend, toggleAvenger } from './settings.js';
 import { voiceInfo, toggleVoice } from './voice.js';
 import { icon } from './icons.js';
 
@@ -83,6 +83,7 @@ function run(o) {
   else if (o.kind === 'card') ctx.openCard(o.arg, trigger);
   else if (o.kind === 'command') { ctx.setLane('foreman'); prefillComposer(o.arg); } // never sends by itself
   else if (o.kind === 'fullsend') toggleFullSend(ctx);
+  else if (o.kind === 'avenger') toggleAvenger(ctx);
   else if (o.kind === 'voice') toggleVoice(ctx); // the Enter/click is the gesture iOS needs to unlock audio
   else if (o.kind === 'notify') { ctx.setView('settings'); document.querySelector('#settingsBody [data-setting="notify"]')?.focus(); }
   else if (o.kind === 'stop' || o.kind === 'new-session') laneAction(ctx, o.kind, o.arg);

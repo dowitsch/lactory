@@ -6,7 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { nextWork, draining, claimLane, trainBefore, autoApprove, autoApprovePath, fullSendState, paths, board, gates, session, config, agentRoster, writeJSON, readJSON, withLock, appendEvent, STATE, drainPath } from '../lib/store.mjs';
+import { nextWork, draining, claimLane, trainBefore, autoApprove, autoApprovePath, fullSendState, paths, board, gates, session, config, agentRoster, writeJSON, readJSON, withLock, appendEvent, STATE, drainPath, avengerState, avengerMode, avengerPath, avengerReportPath, AVENGERS } from '../lib/store.mjs';
 import { createRunner } from './runner.mjs';
 import { hqDirectives, hostLine, underPressure } from '../lib/hq-link.mjs';
 import { execFileSync, execFile } from 'node:child_process';
@@ -308,10 +308,23 @@ const laneB = enabled && teamOn('foreman-b', Number(config().team?.lanes || 1) >
 const ux = enabled && teamOn('ux', config().ux?.enabled !== false) ? createRunner({
   port: PORT, onChange, name: 'ux', appendSystemPrompt: () => `${UX_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}${brief('ux')}`, extraArgs: leadArgs('ux', uxCfg().model), ...tools('ux'), cwd: UX_DIR, env: { FACTORY_LANE: 'UX' }, prepare: uxPrepare,
 }) : null;
+// 🦸 AVENGERS: the senior team, one expert per role, all on Fable. In Avenger mode they are the only ones working (every other
+// runner is held, the Chief pauses); in normal mode they answer only the human. Design team "avengers" (designer) sets members + model.
+const AV_TEAM = () => designTeam(D, AVENGERS) || { leader: {}, members: [], steps: [] };
+const avModel = () => { const m = AV_TEAM().leader.model || config().avengers?.model || 'fable'; return m === 'inherit' ? 'fable' : m; };
+const AVENGER_DIR = config().avengers?.dir || path.join(project.home, 'lane-avengers');
+const avTeamText = () => { const t = AV_TEAM(); return t.members.length ? t.members.map((m) => `- ${m.step ? `${m.step}: ` : ''}${m.agent}`).join('\n') : '- (no agents: do the work yourself)'; };
+const AVENGERS_PROMPT = () => fill(prompt('avengers'), { AVENGER_DIR, AVENGER_TEAM: avTeamText(), AVENGER_REPORT: avengerReportPath() });
+const avengers = enabled && teamOn(AVENGERS, config().avengers?.enabled !== false) ? createRunner({
+  port: PORT, onChange, name: AVENGERS, cwd: AVENGER_DIR, env: { FACTORY_LANE: AVENGERS, CLAUDE_CODE_SUBAGENT_MODEL: avModel() },
+  appendSystemPrompt: () => `${FOREMAN_PLAYBOOK()}\n\n${AVENGERS_PROMPT()}\n${CONTEXT_NOTE(ROOT_DIR_TEAM)}${brief(AVENGERS)}`,
+  extraArgs: ['--model', avModel()], ...tools(AVENGERS),
+  prepare: () => { if (!fs.existsSync(AVENGER_DIR)) execFileSync('git', ['-C', ROOT_DIR_TEAM, 'worktree', 'add', '-q', '--detach', AVENGER_DIR, 'main']); },
+}) : null;
 const teams = enabled && DESIGN.custom ? createTeams({ port: PORT, onChange, design: D, playbook: FOREMAN_PLAYBOOK, note: CONTEXT_NOTE(ROOT_DIR_TEAM), root: ROOT_DIR }) : {}; // 🧩 the human's own teams
-const runners = [runner, product, janitor, quick, laneB, bob, ux, ...Object.values(teams)].filter(Boolean);
-const BY_LANE = { foreman: teamOn('foreman') ? runner : null, product, janitor, quick, bob, 'foreman-b': laneB, ux, ...teams };
-const move = createMove({ design: D, custom: DESIGN.custom, runners: BY_LANE, dirs: { foreman: ROOT_DIR_TEAM, 'foreman-b': project.dirs.laneB, ux: UX_DIR, quick: QUICK_DIR, janitor: JANITOR_DIR, ...Object.fromEntries(Object.keys(teams).map((id) => [id, path.join(project.home, `lane-${id}`)])) } });
+const runners = [runner, product, janitor, quick, laneB, bob, ux, avengers, ...Object.values(teams)].filter(Boolean);
+const BY_LANE = { foreman: teamOn('foreman') ? runner : null, product, janitor, quick, bob, 'foreman-b': laneB, ux, [AVENGERS]: avengers, ...teams };
+const move = createMove({ design: D, custom: DESIGN.custom, runners: BY_LANE, dirs: { foreman: ROOT_DIR_TEAM, 'foreman-b': project.dirs.laneB, ux: UX_DIR, quick: QUICK_DIR, janitor: JANITOR_DIR, [AVENGERS]: AVENGER_DIR, ...Object.fromEntries(Object.keys(teams).map((id) => [id, path.join(project.home, `lane-${id}`)])) } });
 if (enabled && !READ_ONLY) try { move.boot(); } catch (e) { console.error(`move: ${e.message}`); }
 let moveAt = 0; let moveErr = '';
 const laneRunner = (lane) => BY_LANE[lane] || (lane && lane !== 'foreman' ? null : runner);
@@ -435,6 +448,7 @@ function makeCiRunning(dir) {
   return best;
 }
 function teamNudge() {
+  if (avengerMode()) { if (avengers) teamNudgeLane(AVENGERS, avengers); return; } // 🦸 only the Avengers take cards
   if (teamOn('foreman')) teamNudgeLane('A', runner);
   for (const [id, rn] of Object.entries(teams)) if (D.board.take.includes(id)) teamNudgeLane(id, rn); // 🧩 own teams that build cards
   if (laneB && night.on) teamNudgeLane('B', laneB);
@@ -444,7 +458,7 @@ function teamNudgeLane(lane, rn) {
   const st = (nudgeState[lane] ||= { last: 0, key: '', repeats: 0 });
   const who = lane === 'A' ? 'foreman' : lane === 'B' ? 'foreman-b' : lane;
   const auto = config().team?.auto !== false;
-  if (!auto && !night.on) return;
+  if (!auto && !night.on && lane !== AVENGERS) return;
   const r = rn.snapshot();
   if (r.working || r.queued || r.pending.length || r.resumeAt > Date.now()) return;
   if (Date.now() - st.last < Number(process.env.FACTORY_NUDGE_MS || 45_000)) return;
@@ -459,7 +473,7 @@ function teamNudgeLane(lane, rn) {
   const upd = Date.parse(n.task.updated || '') || 0;
   // make ci is judged by its OWN age (< 30 min), not the card's: a 2nd/3rd CI run after a fix starts > 45 min after the last
   // board change (T-210 2026-12-24 05:36: 17.5-min re-test began 41 min after the last update → false stuck alarm).
-  const ciAge = makeCiRunning(lane === 'A' ? ROOT_DIR_TEAM : lane === 'B' ? LANE_B_DIR : path.join(project.home, `lane-${lane}`));
+  const ciAge = makeCiRunning(lane === 'A' ? ROOT_DIR_TEAM : lane === 'B' ? LANE_B_DIR : lane === AVENGERS ? AVENGER_DIR : path.join(project.home, `lane-${lane}`));
   // 60 min: with 3 lanes on 4 cores one make ci took 36+ min (T-202 2026-12-24 12:38 → false stuck alarm at the old 30-min cap).
   // While a CI runs the repeat counter resets, so the loop never stays paused after the CI ends.
   if ((n.action === 'continue' || n.action === 'fix') && ciAge && ciAge < 60 * 60_000) { st.repeats = 0; st.key = ''; return; }
@@ -504,12 +518,49 @@ function setNight(on) {
 }
 
 
+// ---------- 🦸 Avenger mode: only the Avengers (Fable seniors) work; everyone else and the HQ's Chief pause ----------
+const hhmm = (t = Date.now()) => new Date(t).toISOString().slice(11, 16);
+const appendReport = (text) => { try { fs.mkdirSync(path.dirname(avengerReportPath()), { recursive: true }); fs.appendFileSync(avengerReportPath(), text); } catch (e) { console.error(`avenger report: ${e.message}`); } };
+function setAvenger(on) {
+  const st = avengerState();
+  if (!!on === (st.on === true)) return { ok: true, on: !!on };
+  if (on && !avengers) return { error: 'The Avengers are switched off in this factory (designer → Avengers, or config avengers.enabled)' };
+  const now = Date.now();
+  if (on) {
+    writeJSON(avengerPath(), { on: true, since: now });
+    appendReport(`${fs.existsSync(avengerReportPath()) ? '\n' : '# 🦸 Avenger report\nWhat the Avengers did while the rest of the factory was paused. The Janitor reads it when normal mode is back and tells every lane what it missed.\n'}\n# Avenger mode ON ${new Date(now).toISOString().slice(0, 10)} ${hhmm(now)} UTC\n`);
+    appendEvent({ type: 'night', agent: 'you', loop: true, detail: `🦸 AVENGER MODE ON — only the Avengers work (${avModel()}); every other lane, loop and the Chief pause` });
+    for (const rr of runners) if (rr !== avengers) rr.hold();
+    avengers.prompt(`🦸 AVENGER MODE IS ON (since ${hhmm(now)} UTC). You are the whole factory now: the console gives you cards like a builder lane. Keep the avenger report (${avengerReportPath()}) up to date after every card and decision.`, { fromHuman: false });
+  } else {
+    const cards = board().tasks.filter((t) => t.lane === AVENGERS && Date.parse(t.updated || 0) >= (st.since || 0));
+    appendReport(`\n# Avenger mode OFF ${hhmm(now)} UTC (on since ${hhmm(st.since || now)})\nCards on the Avengers' lane: ${cards.length ? cards.map((t) => `${t.id} ${t.status} "${t.title}"`).join(' · ') : 'none'}\n`);
+    writeJSON(avengerPath(), { on: false, since: 0, lastOn: st.since || 0, lastOff: now, debrief: now });
+    appendEvent({ type: 'night', agent: 'you', loop: true, detail: '🦸 Avenger mode OFF — the factory wakes up; the Janitor tells every lane what it missed' });
+    if (avengers) avengers.prompt('🦸 Normal mode is back: the other lanes wake up. Write your last avenger-report block NOW (what you are on, what is unfinished). Finish the card you are on (it stays yours), start no new cards, and from now on work only when the human writes to you.', { fromHuman: false });
+    for (const rr of runners) if (rr !== avengers) rr.release();
+  }
+  return { ok: true, on: !!on };
+}
+/** After Avenger mode: once the Avengers wrote their last report block (idle, or 15 min at most), the janitor debriefs every lane. */
+function avengerDebrief() {
+  const st = avengerState();
+  if (st.on || !st.debrief) return;
+  const a = avengers?.snapshot();
+  if (a && (a.working || a.queued) && Date.now() - st.debrief < 15 * 60_000) return;
+  writeJSON(avengerPath(), { ...st, debrief: 0 });
+  const archive = `avenger-report-${new Date(st.debrief).toISOString().slice(0, 16).replace(/[-:T]/g, '')}.md`;
+  const msg = `🦸 DEBRIEF: Avenger mode ran ${hhmm(st.lastOn || st.debrief)}–${hhmm(st.debrief)} UTC while every other lane was paused. Read ${avengerReportPath()} now. Then tell each lane what it missed with node factory/bin/factory.mjs tell <lane> "…" (foreman, foreman-b, ux, product, quick — only lanes that are on): what shipped, decisions that bind them, cards and code areas the Avengers touched that they work in. One short message per lane, only what matters to it; skip a lane with nothing relevant. Then move the report to ${path.join(path.dirname(avengerReportPath()), archive)} so the next run starts fresh, and say in one line who you told what.`;
+  if (janitor) { janitor.prompt(msg, { fromHuman: false }); appendEvent({ type: 'janitor', agent: 'janitor', detail: 'woke up: 🦸 avenger debrief' }); }
+  else if (runner) runner.prompt(msg.replace('tell each lane', 'take what concerns you, and tell each other lane'), { fromHuman: false });
+}
+
 // ---------- 🧹 watchdog (free) + janitor (LLM, only when needed) ----------
 const JAN_FILE = path.join(STATE, 'janitor.json');
 let jan = readJSON(JAN_FILE, { lastRun: 0, lastActivityCount: 0 });
 const saveJan = () => writeJSON(JAN_FILE, jan);
 function wakeJanitor(reason) {
-  if (!janitor) return;
+  if (!janitor || avengerMode()) return; // 🦸 the janitor sleeps through Avenger mode
   const js = janitor.snapshot();
   if (js.working || js.queued || js.resumeAt > Date.now()) return;
   if (Date.now() - (jan.lastRun || 0) < 20 * 60_000 && !/^(human|deep)/.test(reason)) return; // max every 20 min (the hourly report always runs)
@@ -639,6 +690,8 @@ function snapshot() {
     team: { auto: config().team?.auto !== false },
     night: { on: false, since: 0 },
     fullSend: { on: night.on, since: night.since },
+    avenger: { ...avengerState(), model: avModel(), team: AV_TEAM().members.map((m) => m.agent), report: fs.existsSync(avengerReportPath()), available: !!avengers },
+    avengers: avengers ? { ...avengers.snapshot(), cards: board().tasks.filter((t) => t.lane === AVENGERS && !['done', 'dropped'].includes(t.status)).map((t) => t.id) } : null,
     readOnly: READ_ONLY,
     teams: Object.fromEntries(Object.entries(teams).map(([id, r]) => [id, r.snapshot()])),
     design: designInfo(),
@@ -818,7 +871,7 @@ async function api(req, res, url) {
     if (!rr) return json(res, 403, { error: 'forbidden' });
     const reqBody = await body(req);
     // Kanban: the human is only in the loop via Product (brainstorm) and the review column → the foreman decides alone.
-    const autonomous = rr.name === 'foreman' && config().team?.auto !== false && reqBody.tool_name === 'AskUserQuestion';
+    const autonomous = ((rr.name === 'foreman' && config().team?.auto !== false) || (rr.name === AVENGERS && avengerMode())) && reqBody.tool_name === 'AskUserQuestion';
     // Product chat: the human is right there → their questions always go to the human. Janitor never waits for anyone.
     const decision = rr.name === 'bob' ? bobPermissionDecision() : (rr.name === 'janitor' ? janitorDecision(reqBody) : rr.name !== 'product' && nightDecision(reqBody, autonomous)) || await rr.request(reqBody);
     return json(res, 200, decision);
@@ -870,6 +923,7 @@ async function api(req, res, url) {
     return json(res, ok ? 200 : 404, { ok });
   }
   if (url.pathname === '/api/fullsend' || url.pathname === '/api/autoapprove' || url.pathname === '/api/night') { setNight(b.on); return json(res, 200, { ok: true, on: night.on }); }
+  if (url.pathname === '/api/avenger') { const r = setAvenger(b.on); dirty = true; return json(res, r.error ? 409 : 200, r); }
   if (url.pathname === '/api/janitor') { if (!janitor) return json(res, 409, { error: 'janitor disabled' }); jan.lastRun = 0; wakeJanitor('human asked for a check-up'); return json(res, 200, { ok: true }); }
   if (['/api/stop', '/api/new-session'].includes(url.pathname) && !laneRunner(b.lane)) return json(res, 409, { error: 'this team is switched off' });
   if (url.pathname === '/api/stop') { laneRunner(b.lane).stop(); return json(res, 200, { ok: true }); }
@@ -945,10 +999,11 @@ setInterval(() => {
   teamNudge();
   // 🖥 UX rounds are an optional loop: they wait while the host is under pressure or an HQ directive is open (2 build lanes, not 3)
   try { if (Date.now() - moveAt > 2000 && enabled && !READ_ONLY) { moveAt = Date.now(); if (move.tick()) dirty = true; } } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== moveErr) { moveErr = m; appendEvent({ type: 'runner', agent: 'janitor', detail: `move: ${m}` }); } }
-  try { if (!movingNow() && !underPressure() && !hqDirectives() && uxTick({ ux, fresh: freshThenPrompt, board: board(), ciAge: makeCiRunning(UX_DIR) })) dirty = true; } catch (e) { appendEvent({ type: 'runner', agent: 'ux', detail: `ux tick failed: ${String(e.message || e).slice(0, 120)}` }); }
+  try { if (!avengerMode() && !movingNow() && !underPressure() && !hqDirectives() && uxTick({ ux, fresh: freshThenPrompt, board: board(), ciAge: makeCiRunning(UX_DIR) })) dirty = true; } catch (e) { appendEvent({ type: 'runner', agent: 'ux', detail: `ux tick failed: ${String(e.message || e).slice(0, 120)}` }); }
   watchdog();
-  try { if (DESIGN.custom && enabled && teamsTick({ design: D, runners: BY_LANE, fresh: freshThenPrompt, paused: !!movingNow() || draining() || underPressure() })) dirty = true; } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== teamsErr) { teamsErr = m; appendEvent({ type: 'runner', agent: 'janitor', detail: `team wake-up failed: ${m}` }); } }
-  try { // 🛟 deliver handoffs, report finished cards, wake Bob (cheap: plain reads unless something is pending)
+  avengerDebrief();
+  try { if (DESIGN.custom && enabled && teamsTick({ design: D, runners: BY_LANE, fresh: freshThenPrompt, paused: !!movingNow() || draining() || underPressure() || avengerMode() })) dirty = true; } catch (e) { const m = String(e.message || e).slice(0, 160); if (m !== teamsErr) { teamsErr = m; appendEvent({ type: 'runner', agent: 'janitor', detail: `team wake-up failed: ${m}` }); } }
+  if (!avengerMode()) try { // 🛟 deliver handoffs (🦸 Bob sleeps through Avenger mode), report finished cards, wake Bob (cheap: plain reads unless something is pending)
     const r = bobTick({ bob, lanes: { janitor, quick, foreman: runner }, timeline, board: board(), fresh: freshThenPrompt, bobDir: BOB_DIR });
     if (r.delivered || r.woke) dirty = true;
     bobTickErr = '';

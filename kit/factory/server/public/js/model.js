@@ -5,7 +5,7 @@ export const STAGES = ['intake', 'spec', 'plan', 'build', 'verify', 'review', 'a
 export const CRATE_STATIONS = ['intake', 'spec', 'plan', 'build', 'verify', 'review', 'approve', 'ship'];
 export const BUSY = ['working', 'thinking', 'waiting'];
 export const VOICE_LANES = ['foreman', 'product', 'janitor'];
-export const LANES = ['foreman', 'foreman-b', 'ux', 'product', 'quick', 'bob', 'janitor'];
+export const LANES = ['foreman', 'foreman-b', 'ux', 'product', 'quick', 'bob', 'avengers', 'janitor'];
 export const LANE_INFO = {
   foreman: { label: 'Foreman', tab: 'Foreman', role: 'Builds your cards, runs the pipeline' },
   'foreman-b': { label: 'Foreman B', tab: 'Lane B', role: 'Second lane, builds another train in parallel' },
@@ -13,10 +13,11 @@ export const LANE_INFO = {
   quick: { label: 'Quick dev', tab: 'Quick', role: 'Small tweaks, straight to production' },
   ux: { label: 'UX lead', tab: 'UX', role: 'UI/UX team: polishes the whole app on ux/main, ships only on your Approve' },
   bob: { label: 'Bob', tab: 'Bob', role: '1st-level support: triages, hands fixes to the team' },
+  avengers: { label: 'Avengers', tab: 'Avengers', role: 'Senior team on Fable: one expert per role. Avenger mode lets them run the factory alone' },
   janitor: { label: 'Janitor', tab: 'Janitor', role: 'Keeps the factory running (secret boss)' },
 };
 /** Short lane names (v2). */
-export const LANE_NAMES = { foreman: 'Builder', 'foreman-b': 'Second builder', ux: 'UX', product: 'Product', quick: 'Quick dev', bob: 'Bob', janitor: 'Janitor' };
+export const LANE_NAMES = { foreman: 'Builder', 'foreman-b': 'Second builder', ux: 'UX', product: 'Product', quick: 'Quick dev', bob: 'Bob', avengers: 'Avengers', janitor: 'Janitor' };
 /** 🧩 Teams made in the designer become lanes like the built-in ones: chat, status, inbox, board. */
 export function syncTeams(s) {
   const own = (s?.design?.teams || []).filter((t) => t.own);
@@ -95,7 +96,7 @@ export function normalizeView(v) {
 export function laneSnap(s, lane) {
   if (!s) return null;
   if (lane === 'foreman') return s.runner || null;
-  return { 'foreman-b': s.laneB, ux: s.ux, product: s.product, quick: s.quick, bob: s.bob, janitor: s.janitor }[lane] || s.teams?.[lane] || null;
+  return { 'foreman-b': s.laneB, ux: s.ux, product: s.product, quick: s.quick, bob: s.bob, avengers: s.avengers, janitor: s.janitor }[lane] || s.teams?.[lane] || null;
 }
 
 /** Lanes shown as tabs. Hidden on a plain read-only host without product (as before); the preview shows every lane. */
@@ -106,6 +107,7 @@ export function visibleLanes(s) {
   if (s.laneB || has('foreman-b')) out.push('foreman-b');
   if (s.ux || has('ux')) out.push('ux');
   if (s.product || s.readOnly) out.push('product', 'quick', 'bob', 'janitor');
+  if (s.avengers) out.push('avengers');
   if (s.teams) out.push(...Object.keys(s.teams));
   // switched off in the designer → no chat for it (the Builder stays: it is the fallback lane)
   const off = s.design?.custom ? s.design.teams.filter((t) => !t.on && t.id !== 'foreman').map((t) => t.id) : [];
