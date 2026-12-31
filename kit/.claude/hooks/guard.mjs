@@ -21,6 +21,9 @@ const DENY_BASH = [
   // anchored to command position (start of a line, or after ; & |) so commit messages/reports that mention them don't match
   [/(^|[;&|]\s*)git(\s+-C\s+\S+)?\s+clean\s+-[a-z]*x/im, 'git clean with -x also deletes ignored files (vendor, storage, secrets) — use -fd.'],
   [/(^|[;&|]\s*)git(\s+-C\s+\S+)?\s+stash\s+clear\b/m, 'The stash stack is shared by every worktree and lane — drop only your own entry by its tag.'],
+  // janitor 2026-12-31: a process listing with the environment put a token into a session log
+  [/(^|[;&|(]\s*|\bsudo\s+)ps\s+([^|;&\n]*\s)?[axuwflj]*e[axuwflje]*(?=\s|$|[|;&)])/m, 'ps with the e flag prints every process environment (secrets) into the log. Use: ps -eo pid,etimes,args'],
+  [/\/proc\/[^\s\/]+\/environ\b/, 'Process environments hold secrets that would end up in the session log. Use: ps -eo pid,etimes,args'],
 ];
 // The guard and the harness settings are the factory's safety net: only the janitor (its own worktree) edits them.
 const SAFETY_NET = /\/\.claude\/(hooks\/|settings[^/]*\.json$)/;

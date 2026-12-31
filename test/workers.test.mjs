@@ -273,10 +273,12 @@ test('capacityStep: no knee while the slower jobs are still clearly faster than 
   const { capacityStep: step } = L; const now = 10 * 3600_000;
   const j = (k, c, s) => ({ id: `h${k}`, workerId: 'w-a', factory: 'foli', step: 'types-php', status: 'passed', endedAt: now - 1000, concurrent: c, phases: { run: s * 1000 } });
   const w = { id: 'w-a', info: { slotsMode: 'auto', maxSlots: 6, cpus: 12 }, cap: { slots: 2, changedAt: now - 20 * 60_000 } };
-  const hist = [j(1, 1, 6), j(2, 1, 6), j(3, 2, 12), j(4, 2, 12)];
+  const hist = [j(1, 1, 30), j(2, 1, 30), j(3, 2, 60), j(4, 2, 60)];
   const smp = Array.from({ length: 30 }, (_, k) => ({ ts: now - k * 10_000, load1: 3, memFreePct: 50, holding: 0 }));
   assert.equal(step({ w, samples: smp, history: hist, now })?.knee, 2, 'no host time → knee');
-  assert.equal(step({ w, samples: smp, history: hist, now, baseline: { 'foli/types-php': 21 } })?.knee, undefined, '12 s < 0.7 × 21 s on the host → keep 2');
+  assert.equal(step({ w, samples: smp, history: hist, now, baseline: { 'foli/types-php': 105 } })?.knee, undefined, '60 s < 0.7 × 105 s on the host → keep 2');
+  const short = [j(1, 1, 7), j(2, 1, 7), j(3, 2, 13), j(4, 2, 13)];
+  assert.equal(step({ w, samples: smp, history: short, now })?.knee, undefined, 'a 7 s step is start-up noise → no knee');
 });
 
 test('config.json refuse: a refused step is rejected at submit (→ the factory runs it locally), other steps and factories pass', async () => {

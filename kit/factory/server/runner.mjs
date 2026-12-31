@@ -137,12 +137,11 @@ export function createRunner({ port, onChange, name = 'foreman', appendSystemPro
         },
       },
     };
-    const extra = mcpServers?.() || {}; let mcpArg = JSON.stringify(mcp);
-    if (Object.keys(extra).length) {
-      mcpArg = path.join(project.dirs.secrets, `.mcp-${name}.json`);
-      fs.mkdirSync(project.dirs.secrets, { recursive: true, mode: 0o700 });
-      fs.writeFileSync(mcpArg, JSON.stringify({ mcpServers: { ...extra, ...mcp.mcpServers } }), { mode: 0o600 });
-    }
+    // Always a 0600 file, never JSON on the command line: every `ps` showed FACTORY_TOKEN there, and one landed in a session log (2026-12-31).
+    const mcpArg = path.join(project.dirs.secrets, `.mcp-${name}.json`);
+    fs.mkdirSync(project.dirs.secrets, { recursive: true, mode: 0o700 });
+    fs.rmSync(mcpArg, { force: true }); // mode only applies to a new file
+    fs.writeFileSync(mcpArg, JSON.stringify({ mcpServers: { ...(mcpServers?.() || {}), ...mcp.mcpServers } }), { mode: 0o600 });
     const args = [
       '-p', '--verbose',
       '--input-format', 'stream-json',
