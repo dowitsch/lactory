@@ -62,6 +62,7 @@ edit('factory/server/runner.mjs', [
 
 // ---------- console: two builders, the console does the bookkeeping ----------
 edit('factory/server/server.mjs', [
+  [`fs.readFileSync(path.join(ROOT_DIR_TEAM, 'factory/foreman.md'), 'utf8')`, `fs.readFileSync(path.join(ROOT_DIR, 'factory/foreman.md'), 'utf8')`], // the console's own copy (= main): a builder's old branch must not bring back an old prompt
   [`teamOn('quick')`, `teamOn('quick', config().quick?.enabled !== false)`],
   [/const PRODUCT_PROMPT = `[\s\S]*?`;\n/, `const PRODUCT_PROMPT = fs.readFileSync(path.join(ROOT_DIR, 'factory/product.md'), 'utf8');\n`],
   [`const LANE_B_DIR = path.join(process.env.HOME || '/tmp', 'foli-lane-b');`, `const LANE_B_DIR = project.dirs.laneB;`],
