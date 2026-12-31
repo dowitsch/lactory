@@ -30,7 +30,8 @@ const PORT = Number(process.env.AF_HQ_PORT || HQ_PORT);
 // ~/.lactory/hq.json: { "bind": ["127.0.0.1", "172.17.0.1"], "defaultFactory": "foli" } — bind = every address the HQ
 // listens on (a reverse proxy in a container reaches the host on the docker bridge); defaultFactory = which console answers
 // paths the HQ doesn't own (old bookmarks, home-screen apps and API clients from before the HQ took over the console's URL).
-const hqCfg = (() => { try { return JSON.parse(fs.readFileSync(path.join(AF_HOME, 'hq.json'), 'utf8')); } catch { return {}; } })();
+const readHqCfg = () => { try { return JSON.parse(fs.readFileSync(path.join(AF_HOME, 'hq.json'), 'utf8')); } catch { return {}; } };
+const hqCfg = readHqCfg();
 const BINDS = [].concat(hqCfg.bind || (process.env.AF_HQ_BIND || '127.0.0.1').split(',')).map((b) => b.trim()).filter(Boolean);
 const HQ_OWN_API = /^\/(api\/(projects|chief|new|setup|factory|host|directives|workers)|worker)(\/|$)/;
 // one look for HQ and the factory console: both use the kit's theme and icons
@@ -146,7 +147,7 @@ setInterval(() => host.tick(), 30_000).unref();
 async function fetchStates() {
   const out = {};
   await Promise.all(load().projects.map(async (p) => {
-    try { const r = await fetch(`${apiUrl(p)}/api/state`, { signal: AbortSignal.timeout(5000) }); if (r.ok) out[p.slug] = await r.json(); } catch {}
+    if (p.status !== 'stopped') try { const r = await fetch(`${apiUrl(p)}/api/state`, { signal: AbortSignal.timeout(5000) }); if (r.ok) out[p.slug] = await r.json(); } catch {}
   }));
   lastStates = { ...lastStates, ...out };
   return out;
@@ -269,8 +270,9 @@ const server = http.createServer(async (req, res) => {
       return proxy(req, res, p, m[2] + url.search);
     }
     // Paths the HQ doesn't own → the default factory's console, unprefixed (keeps old links + API clients working)
-    const legacy = hqCfg.defaultFactory && url.pathname !== '/' && !HQ_OWN_API.test(url.pathname) && !HQ_FILES.has(url.pathname);
-    if (legacy && proxied(find(hqCfg.defaultFactory))) return proxy(req, res, find(hqCfg.defaultFactory), url.pathname + url.search, '');
+    const front = readHqCfg().defaultFactory; // read per request: a moved factory needs no HQ restart
+    const legacy = front && url.pathname !== '/' && !HQ_OWN_API.test(url.pathname) && !HQ_FILES.has(url.pathname);
+    if (legacy && proxied(find(front))) return proxy(req, res, find(front), url.pathname + url.search, '');
     if (url.pathname.startsWith('/worker/')) return await workerApi(req, res, url);
     if (url.pathname.startsWith('/api/')) {
       if (req.method === 'POST' && req.headers['x-factory-ui'] !== '1') return json(res, 403, { error: 'missing ui header' });

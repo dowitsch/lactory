@@ -74,6 +74,9 @@ edit('factory/server/server.mjs', [
   [`function wakeJanitor(reason) {\n`, `let lastAlarm = '';\nfunction wakeJanitor(reason) {\n  if (!janitor) { // 🪶 no janitor: the Chief hears about it once per problem\n    if (reason !== lastAlarm) { lastAlarm = reason; chiefInbox('console', \`⚠ \${reason}\`); appendEvent({ type: 'janitor', agent: 'foreman', detail: \`⚠ \${reason} (told the Chief)\` }); }\n    return;\n  }\n`],
   [`import { project, prompt, fill } from '../lib/project.mjs';`, `import { project, prompt, fill, chiefInbox } from '../lib/project.mjs';\nimport { prepareCard, cardMessage } from '../lib/card.mjs';`],
   [`import { nextWork, `, `import { baseFor, nextWork, `],
+  [/const NIGHT_ON = `[\s\S]*?`;\n/, ''],
+  [`    runner.prompt(NIGHT_ON, { fromHuman: false });\n`, ''], // the switch changes who approves, not how a builder works
+  [/    runner\.prompt\('✋ FULL SEND is OFF[^\n]*\n/, ''],
 ]);
 put('card.mjs', 'factory/lib/card.mjs');
 put('card.test.mjs', 'factory/test/card.test.mjs');
