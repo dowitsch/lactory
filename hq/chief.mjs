@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
+import { runEnd } from './run-end.mjs';
 import { fileURLToPath } from 'node:url';
 import { AF_HOME, load, apiUrl } from '../lib/registry.mjs';
 import { summarize, light } from '../lib/summary.mjs';
@@ -120,7 +121,7 @@ export function createChief({ onChange = () => {} } = {}) {
       c.next();
       return { queued: c.working, id };
     },
-    stop() { if (c.proc) { c.proc.kill('SIGINT'); event({ type: 'system', text: '⏹ stopped by the human' }); } c.queue = []; onChange(); },
+    stop() { if (c.proc) { const w = c.watch; c.proc.kill('SIGINT'); setTimeout(() => w?.end('stop'), 10_000).unref(); event({ type: 'system', text: '⏹ stopped by the human' }); } c.queue = []; onChange(); },
     newSession() {
       if (c.working) throw new Error('the Chief is working — stop it first');
       writeJSON(SESSION, { ...readJSON(SESSION, {}), sessionId: null, sessionRuns: 0, sessionStartedAt: 0 });
@@ -151,8 +152,9 @@ export function createChief({ onChange = () => {} } = {}) {
       if (session.sessionId) args.push('--resume', session.sessionId);
       const bin = process.env.CLAUDE_BIN || (fs.existsSync(path.join(os.homedir(), '.local/bin/claude')) ? path.join(os.homedir(), '.local/bin/claude') : 'claude');
       const cwd = fs.existsSync(KIT_TREE) ? KIT_TREE : REPO;
-      const p = spawn(bin, args, { cwd, env: { ...process.env, AF_HOME, FACTORY_AGENT: 'chief-janitor', ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '150000' }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const p = spawn(bin, args, { cwd, env: { ...process.env, AF_HOME, FACTORY_AGENT: 'chief-janitor', ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '150000', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
       c.proc = p;
+      const watch = c.watch = runEnd(p, { graceMs: Number(process.env.CHIEF_END_GRACE_MS) || 30_000, onEnd: (why, n) => event({ type: 'system', kind: 'run-end', text: `🧹 ${why === 'stop' ? 'the stopped run' : 'the run was finished but'} did not close — ended it${n ? ` and ${n} leftover process(es)` : ''}` }) });
       let buf = '';
       let last = '';
       let ctx = session.ctx || 0;
@@ -163,6 +165,7 @@ export function createChief({ onChange = () => {} } = {}) {
         while ((i = buf.indexOf('\n')) >= 0) {
           const line = buf.slice(0, i); buf = buf.slice(i + 1);
           let m; try { m = JSON.parse(line); } catch { continue; }
+          watch.seen(m);
           if (m.type === 'rate_limit_event') { noteLimit(m.rate_limit_info, 'chief'); continue; }
           if (m.type === 'system' && m.session_id) {
             const s0 = readJSON(SESSION, {});
@@ -196,11 +199,11 @@ export function createChief({ onChange = () => {} } = {}) {
       });
       p.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
       p.on('close', (code) => {
-        if (code && !c.queue.length) event({ type: 'system', text: `⚠ chief run ended with code ${code}${err ? `: ${err.trim().split('\n').slice(-2).join(' ')}` : ''}` });
+        if (code && !watch.ended && !c.queue.length) event({ type: 'system', text: `⚠ chief run ended with code ${code}${err ? `: ${err.trim().split('\n').slice(-2).join(' ')}` : ''}` });
         // a resumed session that no longer exists → start fresh next time
         if (code && /No conversation found|session/i.test(err)) writeJSON(SESSION, { ...readJSON(SESSION, {}), sessionId: null });
         event({ type: 'run', phase: 'end', reason: job.reason, label: job.label, msgId: job.msgId, code, ms: Date.now() - c.startedAt, tools: c.live?.tools || 0 });
-        c.working = false; c.proc = null; c.lastRunAt = Date.now(); c.live = null;
+        c.working = false; c.proc = null; c.watch = null; c.lastRunAt = Date.now(); c.live = null;
         writeJSON(SESSION, { ...readJSON(SESSION, {}), lastRunAt: c.lastRunAt, inboxOffset: inbox.offset });
         onChange();
         c.next();
