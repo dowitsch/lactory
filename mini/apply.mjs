@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // 🪶 Mini factory: turns a clone of an existing factory's repo into the small one. Two builders that do a whole card themselves
-// (backend + frontend + tests), one QA check, Product chat, support chat. No foreman, architect, UX, perf, janitor, Avengers.
+// (backend + frontend + tests), one QA check, Product chat, support chat, a janitor for trouble. No foreman, architect, UX, perf, Avengers.
 // Usage: node mini/apply.mjs <home>     <home>/app = the clone on branch main. Every edit must match, else it stops.
 // Why (measured 2026-12-31): each session AND each subagent loaded ~47k tokens before its first step, 12-19 runs per card.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { watchEdits } from './watch.mjs';
+import { janitorEdits } from './janitor.mjs';
 
 const HOME = path.resolve(process.argv[2] || '');
 const APP = path.join(HOME, 'app');
@@ -133,4 +134,5 @@ edit('scripts/restart-when-idle.sh', [
   [`\${FACTORY_ROOT:-$HOME/foli-dev}`, `\${FACTORY_ROOT:-${APP}}`],
 ]);
 watchEdits(edit, HOME);
+janitorEdits(edit, put, f('factory/config.json'));
 console.log('✅ mini layer applied to', APP);
