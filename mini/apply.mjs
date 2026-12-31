@@ -54,7 +54,7 @@ fs.writeFileSync(f('factory/config.json'), JSON.stringify(cfg, null, 2) + '\n');
 edit('factory/server/runner.mjs', [
   [`      ...extraArgs,\n    ];`, `      ...(LEAN[name] ? ['--strict-mcp-config', '--setting-sources', 'project', '--tools', LEAN[name]] : []),\n      ...extraArgs,\n    ];`],
   [`export function createRunner(`, `const BUILD_TOOLS = 'Bash,Read,Edit,Write,Grep,Glob,Agent';\nconst LEAN = { foreman: BUILD_TOOLS, 'foreman-b': BUILD_TOOLS, product: 'Bash,Read,Write,Grep,Glob,AskUserQuestion' }; // 🪶 no plugins, connectors, skills list\nexport function createRunner(`],
-  [`env: { ...process.env, MCP_TOOL_TIMEOUT`, `env: { ...process.env, ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', MCP_TOOL_TIMEOUT`],
+  [`env: { ...process.env, MCP_TOOL_TIMEOUT`, `env: { ...process.env, ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '120000', MCP_TOOL_TIMEOUT`],
 ]);
 
 // ---------- console: two builders, the console does the bookkeeping ----------

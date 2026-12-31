@@ -143,11 +143,12 @@ export function createChief({ onChange = () => {} } = {}) {
       try { ensureKitTree(); } catch (e) { event({ type: 'system', text: `⚠ kit tree: ${e.message}` }); }
       const settings = JSON.stringify({ availableModels: ALLOWED_MODELS, hooks: { PreToolUse: [{ matcher: 'Bash|Edit|Write|NotebookEdit|Read', hooks: [{ type: 'command', command: `"${process.execPath}" "${path.join(HERE, 'chief-guard.mjs')}"`, timeout: 5 }] }] } });
       const args = ['-p', msg, '--verbose', '--output-format', 'stream-json', '--model', cfg().model, '--permission-mode', 'bypassPermissions',
+        '--strict-mcp-config', '--disable-slash-commands', '--tools', 'Bash,Read,Edit,Write,Grep,Glob,WebSearch,WebFetch', // 💸 no connectors/skills: first call 28.7k → 17.2k tokens (2026-12-31)
         '--append-system-prompt', fill(fs.readFileSync(path.join(HERE, 'chief.md'), 'utf8')), '--settings', settings];
       if (session.sessionId) args.push('--resume', session.sessionId);
       const bin = process.env.CLAUDE_BIN || (fs.existsSync(path.join(os.homedir(), '.local/bin/claude')) ? path.join(os.homedir(), '.local/bin/claude') : 'claude');
       const cwd = fs.existsSync(KIT_TREE) ? KIT_TREE : REPO;
-      const p = spawn(bin, args, { cwd, env: { ...process.env, AF_HOME, FACTORY_AGENT: 'chief-janitor' }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const p = spawn(bin, args, { cwd, env: { ...process.env, AF_HOME, FACTORY_AGENT: 'chief-janitor', ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '150000' }, stdio: ['ignore', 'pipe', 'pipe'] });
       c.proc = p;
       let buf = '';
       let last = '';
