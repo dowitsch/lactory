@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { AF_HOME, load, apiUrl } from '../lib/registry.mjs';
 import { summarize, light } from '../lib/summary.mjs';
 import { all as allDirectives, brief, focus } from './directives.mjs';
-import { readPressure } from '../lib/host.mjs';
+import { diskText, readPressure } from '../lib/host.mjs';
 import { ALLOWED_MODELS } from '../kit/factory/lib/models.mjs';
 import { limitLine, noteLimit, usageLimit, LEVELS } from '../kit/factory/lib/usage-limit.mjs';
 
@@ -72,7 +72,7 @@ export async function wakeMessage(reason, inbox, extra = '') {
   return [
     `[Chief wake · ${reason} · ${new Date().toISOString()}]`,
     dir ? `ACTIVE DIRECTIVES FROM THE HUMAN (hard goals — they outrank your own goals; every run moves them forward and logs steps):\n${dir}` : 'ACTIVE DIRECTIVES: none',
-    hp ? `HOST: load ${hp.load1.toFixed(1)} on ${hp.cpus} CPUs · swap ${Math.round(hp.swap * 100)}% · pressure ${hp.pressure} · capped by the HQ governor: ${(hp.throttled || []).map((t) => `${t.name}=${t.cpus}`).join(', ') || 'none'}` : '',
+    hp ? `HOST: load ${hp.load1.toFixed(1)} on ${hp.cpus} CPUs · swap ${Math.round(hp.swap * 100)}%${hp.disk ? ` · ${diskText(hp.disk)}` : ''} · pressure ${hp.pressure} · capped by the HQ governor: ${(hp.throttled || []).map((t) => `${t.name}=${t.cpus}`).join(', ') || 'none'}` : '',
     wk && wk.workers.length ? `REMOTE WORKERS (machines lending CPU; node hq/workers.mjs status): ${wk.workers.map((w) => `${w.name} ${w.online ? (w.available ? '🟢 free' : `🟡 ${w.reason}`) : '⚪ offline'}${w.day ? ` · 24h ${w.day.jobs} jobs (${w.day.passed}✅ ${w.day.failed}❌ ${w.day.infra}⚙ ${w.day.lost} lost) ${Math.round(w.day.busyMs / 60000)} min` : ''}`).join(' | ')}${(wk.capacity || []).length ? `\nREMOTE CAPACITY: ${wk.capacity.map((c) => `${c.name} ${c.slots}/${c.ceiling} at once (${c.mode}${c.knee ? `, knee ${c.knee}` : ''})`).join(' · ')} · ${wk.remoteSlots} remote slots online${wk.probing ? ` · 🔬 probe running on ${wk.probing.name}` : ''}` : ''}${Object.keys(wk.offload || {}).length ? `\nOFFLOAD 24h: ${Object.entries(wk.offload).map(([f, o]) => `${f} ${o.share}% remote (${o.remote}/${o.remote + o.local})${Object.keys(o.reasons).length ? ` local because ${Object.entries(o.reasons).map(([k, v]) => `${k}×${v}`).join(', ')}` : ''}`).join(' · ')}` : ''}${wk.issues.length ? `\nWORKER ISSUES: ${wk.issues.map((i) => `[${i.severity}] ${i.text}`).join(' · ')}` : ''}` : '',
     limitLine(usageLimit(), true) || '📉 Usage limit: no measurement yet',
     pr.length ? `YOUR PRIORITIES (as you last set them): ${pr.map((x, i) => `${i + 1}. ${x}`).join(' ')}` : 'YOUR PRIORITIES: not set — set them (node hq/directives.mjs priorities …)',
@@ -143,7 +143,7 @@ export function createChief({ onChange = () => {} } = {}) {
       event({ type: 'run', phase: 'start', reason: job.reason, label: job.label, msgId: job.msgId });
       onChange();
       const msg = recap + (job.reason === 'human' ? `${await wakeMessage('message from the human', inbox)}\n\nTHE HUMAN SAYS:\n${job.text}`
-        : job.reason === 'directive' ? await wakeMessage(job.label, inbox, job.text) : await wakeMessage('hourly', inbox));
+        : job.reason === 'hourly' ? await wakeMessage('hourly', inbox) : await wakeMessage(job.label, inbox, job.text)); // directive, alarm, workers, host: the text says why
       try { ensureKitTree(); } catch (e) { event({ type: 'system', text: `⚠ kit tree: ${e.message}` }); }
       const settings = JSON.stringify({ availableModels: ALLOWED_MODELS, hooks: { PreToolUse: [{ matcher: 'Bash|Edit|Write|NotebookEdit|Read', hooks: [{ type: 'command', command: `"${process.execPath}" "${path.join(HERE, 'chief-guard.mjs')}"`, timeout: 5 }] }] } });
       const args = ['-p', msg, '--verbose', '--output-format', 'stream-json', '--model', cfg().model, '--permission-mode', 'bypassPermissions',

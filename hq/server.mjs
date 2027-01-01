@@ -20,7 +20,7 @@ import { load, find, apiUrl, slugify, SLUG, AF_HOME } from '../lib/registry.mjs'
 import { summarize, light } from '../lib/summary.mjs';
 import { HQ_PORT } from '../lib/ports.mjs';
 import { createChief, events as chiefEvents, event as chiefEvent } from './chief.mjs';
-import { createHost } from '../lib/host.mjs';
+import { diskText, createHost } from '../lib/host.mjs';
 import * as D from './directives.mjs';
 import { createWorkers, submitKey } from '../lib/workers.mjs';
 
@@ -61,6 +61,7 @@ const host = createHost({
   slugs: () => load().projects.map((p) => p.slug),
   busy: async () => Object.values(lastStates).some((s) => { const m = summarize(s); return m.up && (m.working.length > 0 || !!m.shipping); }),
   log: (text) => { chiefEvent({ type: 'system', kind: 'host', text }); version++; },
+  onDisk: (d) => chief.prompt(`⚠ The host is nearly out of disk: ${diskText(d)}. At 100% every factory and its database stop. Find what grows (docker system df, df -i /), have it cleaned safely (never volumes), tell the human.`, { fromHuman: false, reason: 'host', label: 'disk nearly full', key: 'disk' }),
 });
 setTimeout(() => host.tick(), 3000).unref();
 
