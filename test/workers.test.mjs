@@ -293,3 +293,25 @@ test('config.json refuse: a refused step is rejected at submit (→ the factory 
     assert.equal(W.submit(spec('other', 'test', 3)).status, 'queued');
   } finally { fs.unlinkSync(FILES.cfg); for (const n of [2, 3]) W.cancel(`refuse${n}`); }
 });
+
+test('takeHqCode: follows a rewritten HQ history only when the checkout holds nothing but HQ code', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'af-take-'));
+  const g = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (dir) => async (...a) => { try { return { ok: true, out: g(dir, ...a), err: '' }; } catch (e) { return { ok: false, out: '', err: String(e.stderr || e) }; } };
+  const commit = (dir, text) => { fs.writeFileSync(path.join(dir, 'f'), text); g(dir, 'add', 'f'); g(dir, 'commit', '-qm', text); return g(dir, 'rev-parse', 'HEAD'); };
+  const hq = path.join(top, 'hq'); const w = path.join(top, 'w');
+  try {
+    fs.mkdirSync(hq); g(hq, 'init', '-q', '-b', 'main'); commit(hq, 'base'); const old = commit(hq, 'old');
+    execFileSync('git', ['clone', '-q', hq, w]);
+    g(hq, 'reset', '-q', '--hard', 'HEAD~1'); const fresh = commit(hq, 'rewritten');
+    g(w, 'fetch', '-q', hq, 'main');
+    assert.equal((await WL.takeHqCode(git(w), '')).ok, false, 'unknown origin: stay');
+    assert.equal(g(w, 'rev-parse', 'HEAD'), old);
+    assert.deepEqual(await WL.takeHqCode(git(w), old), { ok: true, rewritten: true, err: '' });
+    assert.equal(g(w, 'rev-parse', 'HEAD'), fresh);
+    const own = commit(w, 'my own work'); g(hq, 'commit', '-q', '--amend', '-m', 'again'); g(w, 'fetch', '-q', hq, 'main');
+    assert.equal((await WL.takeHqCode(git(w), fresh)).ok, false, 'own commit: stay');
+    assert.equal(g(w, 'rev-parse', 'HEAD'), own);
+  } finally { fs.rmSync(top, { recursive: true, force: true }); }
+});

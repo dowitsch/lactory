@@ -65,3 +65,17 @@ export function workdirName(job, busy = new Set()) {
   for (let i = 0; i < 16; i++) { const n = i ? `${base}~${i}` : base; if (!busy.has(n)) return n; }
   return `${base}~${Date.now()}`;
 }
+
+/**
+ * Move a clean checkout to the HQ's code (already fetched as FETCH_HEAD). The HQ's history may have been rewritten (rebased,
+ * published): then a fast-forward is impossible, but when HEAD is exactly the commit this HQ delivered before (`fromHq`),
+ * nothing of the human's is in the checkout and it may follow. Own commits are never dropped. → { ok, rewritten, err }
+ */
+export async function takeHqCode(git, fromHq) {
+  const ff = await git('merge', '-q', '--ff-only', 'FETCH_HEAD');
+  if (ff.ok) return { ok: true, rewritten: false, err: '' };
+  const head = await git('rev-parse', 'HEAD');
+  if (!fromHq || !head.ok || head.out !== fromHq) return { ok: false, rewritten: false, err: ff.err };
+  const r = await git('reset', '-q', '--keep', 'FETCH_HEAD'); // --keep: refuses instead of overwriting a local change
+  return { ok: r.ok, rewritten: r.ok, err: r.err };
+}

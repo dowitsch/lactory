@@ -15,7 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { blockedReason, parsePmset, parseIoregIdle, linuxPower, parseHq, parseHeaders, workdirName } from './lib.mjs';
+import { blockedReason, parsePmset, parseIoregIdle, linuxPower, parseHq, parseHeaders, workdirName, takeHqCode } from './lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -101,6 +101,7 @@ async function heartbeat() {
     if (i.blocked && S.running.size) for (const r of S.running.values()) abort(r, `this machine stopped lending: ${i.blocked}`, true);
     const res = await hq('/worker/api/heartbeat', { info: i, running: runningList(), msgSince: S.msgSince });
     S.conn = { ok: true, error: '', lastOk: Date.now() }; S.hqVersion = res.hqVersion; S.issues = res.issues || [];
+    if (versionCache && versionCache === S.hqVersion && cfg.hqCommit !== versionCache) { cfg.hqCommit = versionCache; saveCfg(); } // this checkout is exactly the HQ's code (see takeHqCode)
     if (res.slots && res.slots !== S.hqSlots && cfg.slotsMode === 'auto') note(`📈 the HQ sets ${Math.min(res.slots, cfg.maxSlots)} job(s) at once (${res.capMode || 'auto'}; your ceiling ${cfg.maxSlots})`);
     if (res.settings?.policy) {
       const ch = Object.entries(res.settings.policy).filter(([k, v]) => ['onlyOnPower'].includes(k) && cfg.policy[k] !== !!v);
@@ -326,9 +327,10 @@ async function maybeUpdate() {
     if (!f.ok) f = await fetchFrom('agent-factory'); // an HQ from before the rename
     if (!f.ok) { S.updateNote = `update fetch failed: ${f.err.slice(-200)}`; S.wantUpdate = false; return; }
     const before = versionCache;
-    const mg = await run('git', ['-C', REPO, 'merge', '-q', '--ff-only', 'FETCH_HEAD']);
+    const mg = await takeHqCode((...a) => run('git', ['-C', REPO, ...a]), cfg.hqCommit);
     if (!mg.ok) { if (S.updateNote !== 'update blocked') reply(/unrelated histories/.test(mg.err) ? `I cannot update: my checkout and the HQ's repo share no history (was the HQ's history rewritten, e.g. for publishing?). Fix: re-clone this worker from the same repo the HQ runs, then ./lactory worker again (pairing survives in ${HOME}).` : `I cannot fast-forward to the HQ's code (my checkout has commits the HQ doesn't): ${mg.err.slice(-200)}`, 'report'); S.updateNote = 'update blocked'; S.wantUpdate = false; return; }
     const after = await version();
+    if (cfg.hqCommit !== after && after === S.hqVersion) { cfg.hqCommit = after; saveCfg(); }
     S.wantUpdate = false;
     if (after !== before) {
       await reply(`Updated worker code ${before.slice(0, 8)} → ${after.slice(0, 8)}; restarting.`, 'report');
