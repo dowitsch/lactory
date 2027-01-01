@@ -9,6 +9,7 @@ import os from 'node:os';
 import { execSync } from 'node:child_process';
 import { project } from '../lib/project.mjs';
 import { pausedUntil } from '../lib/ordered-pause.mjs';
+import { recentRestarts, WINDOW, LOOP } from '../lib/restarts.mjs';
 
 const ROOT = process.env.FACTORY_ROOT || project.dirs.team;
 const STATE = path.join(ROOT, 'factory/state');
@@ -117,6 +118,12 @@ const ROOT_SMOKE = path.join(path.dirname(new globalThis.URL(import.meta.url).pa
 const ps = sh(`docker ps -a --format '{{.Names}}|{{.State}}|{{.Status}}'`) || '';
 const MINE = new RegExp(`^${project.slug}(-|_)`); // only this project's containers (other factories have their own janitor)
 const IGNORE = new RegExp(`^(${project.slug}-pv-|.*-run-)`); // throwaway preview/run containers
+// restarts of the last 30 minutes per container, not of its whole life (lib/restarts.mjs)
+const SEEN = path.join(ROOT, 'factory/state/restarts.json');
+let seen = {}; try { seen = JSON.parse(fs.readFileSync(SEEN, 'utf8')); } catch { /* first run */ }
+const inspected = (sh(`docker ps -aq | xargs -r docker inspect --format '{{.Id}}|{{.Name}}|{{.RestartCount}}|{{.Created}}'`) || '').split('\n').filter(Boolean).map((l) => l.split('|'));
+const lately = recentRestarts(seen, inspected.map(([id, name, count, created]) => ({ id: id.slice(0, 12), name: name.slice(1), count: Number(count), created: Date.parse(created) })));
+if (inspected.length) try { fs.writeFileSync(`${SEEN}.tmp`, JSON.stringify(lately.seen)); fs.renameSync(`${SEEN}.tmp`, SEEN); } catch (e) { warn.push(`cannot remember container restarts (${e.message}) — crash loops of old containers go unseen`); }
 for (const line of ps.split('\n').filter(Boolean)) {
   const [name, state, status] = line.split('|');
   if (!MINE.test(name) || IGNORE.test(name)) continue;
@@ -126,7 +133,7 @@ for (const line of ps.split('\n').filter(Boolean)) {
   // a deploy's recreate renames the old container to <id>_<name> and removes it: gone by inspect time → not an incident (false ❌ 2026-12-27 13:36)
   if (state === 'created') { const born = Date.parse(sh(`docker inspect ${name} --format '{{.Created}}'`) || ''); if (!born || Date.now() - born < 5 * 60e3) continue; }
   // a worker that exits 0 on the deploy's queue:restart shows 'Restarting (0)' for ~1 s; only a loop (exit≠0 or ≥3 restarts) is an incident
-  if (state === 'restarting' && /Restarting \(0\)/.test(status) && Number(sh(`docker inspect ${name} --format '{{.RestartCount}}'`) || 0) < 3) { warn.push(`container ${name} restarting after exit 0 (deploy queue:restart?) — recheck next run`); continue; }
+  if (state === 'restarting' && /Restarting \(0\)/.test(status) && (lately.recent[name] || 0) < LOOP) { warn.push(`container ${name} restarting after exit 0 (deploy queue:restart?) — recheck next run`); continue; }
   if ((state === 'created' || (['exited', 'dead', 'restarting'].includes(state) && recent)) && !/Exited \(0\)/.test(status)) bad.push(`container ${name} is ${state} (${status})`);
   else if (/unhealthy/.test(status)) {
     const test = sh(`docker inspect ${name} --format '{{json .Config.Healthcheck.Test}}'`) || '';
@@ -179,8 +186,8 @@ try {
 // 6d. crash loop behind "Up": restart: unless-stopped hides it from the state checks above (foli 2026-12-30: dev vite OOM at a
 // 768m cap, RestartCount 18 in 20 min, full CPU per start — found by the Chief, not by this check)
 for (const line of (sh(`docker ps --format '{{.Names}}'`) || '').split('\n').filter(Boolean)) {
-  const [rc, started] = (sh(`docker inspect ${line} --format '{{.RestartCount}} {{.State.StartedAt}}'`) || '').split(' ');
-  if (Number(rc) >= 3 && Date.now() - Date.parse(started) < 10 * 60e3) bad.push(`CRASH LOOP: ${line} restarted ${rc}× (last start ${Math.round((Date.now() - Date.parse(started)) / 60e3)} min ago) — docker logs ${line} --tail 30 (OOM at a mem cap? see rules/factory.md 'limits live')`);
+  const n = lately.recent[line] || 0;
+  if (n >= LOOP) bad.push(`CRASH LOOP: ${line} restarted ${n}× in about ${WINDOW / 60e3} min — docker logs ${line} --tail 30 (OOM at a mem cap? see rules/factory.md 'limits live')`);
 }
 if (!sh(`getent hosts api.anthropic.com`)) bad.push('host cannot resolve api.anthropic.com (DNS down → every agent fails)');
 
