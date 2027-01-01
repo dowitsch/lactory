@@ -46,6 +46,8 @@ for (const f of list) {
   const G = { ...G0, ...(goalsAll[f.slug] || {}) };
   const team = f.team || path.join(HOME, 'factories', f.slug, 'app');
   const since = Date.now() - hours * 3600_000;
+  let board = []; try { board = (await (await fetch(`${f.api || `http://127.0.0.1:${f.consolePort}`}/api/state`, { signal: AbortSignal.timeout(8000) })).json()).board?.tasks || []; } catch { /* reported below */ }
+  const practice = new Set(board.filter((x) => x.practice).map((x) => x.id)); // practice cards never go live: no ship, not counted as shipped
   const ci = {}; const ships = []; const start = {}; const out = [];
   for (const l of tailLines(path.join(team, 'factory/state/events.jsonl'))) {
     let e; try { e = JSON.parse(l); } catch { continue; }
@@ -63,8 +65,7 @@ for (const f of list) {
   // THROUGHPUT FIRST (2026-12-30: CI seconds were "optimized" while cards shipped fell 22 → 6 per 10 h). Board cards only.
   {
     const W = 6 * 3600_000, t = Date.now();
-    let board = []; try { board = (await (await fetch(`${f.api || `http://127.0.0.1:${f.consolePort}`}/api/state`, { signal: AbortSignal.timeout(8000) })).json()).board?.tasks || []; } catch { /* below */ }
-    const okIn = (a, b) => board.filter((x) => x.status === 'done' && !['UX', 'PERF'].includes(x.lane) && !/⚡/.test(x.title || '') && Date.parse(x.updated || 0) >= a && Date.parse(x.updated || 0) < b).length;
+    const okIn = (a, b) => board.filter((x) => x.status === 'done' && !x.practice && !['UX', 'PERF'].includes(x.lane) && !/⚡/.test(x.title || '') && Date.parse(x.updated || 0) >= a && Date.parse(x.updated || 0) < b).length;
     const now6 = okIn(t - W, t), prev6 = okIn(t - 2 * W, t - W);
     const mark = prev6 && now6 < prev6 * 0.7 ? '❌' : now6 === 0 ? '❌' : '✅';
     console.log(`  ${mark} SHIPPED cards last 6 h: ${now6} (6 h before: ${prev6})${mark === '❌' ? ' — throughput is THE goal: find what blocks lanes before any CI tuning' : ''}`);
@@ -81,7 +82,7 @@ for (const f of list) {
     const mark = p50 > G.shipP50 * 2 || mx > G.shipMax * 2 ? '❌' : p50 > G.shipP50 || mx > G.shipMax ? '⚠' : '✅';
     console.log(`  ${mark} ship time n=${ships.length} p50 ${p50} min · max ${mx} min · fails ${ships.filter((x) => !x.ok).length}   (goal p50 ≤ ${G.shipP50}, max ≤ ${G.shipMax}) · last: ${ships.slice(-4).map((x) => `${x.id}=${Math.round(x.min)}`).join(' ')}`);
   }
-  for (const [id, ts] of Object.entries(start)) if (Date.now() - ts > G.shipMax * 60000) out.push(`⚠ ship of ${id} running ${Math.round((Date.now() - ts) / 60000)} min`);
+  for (const [id, ts] of Object.entries(start)) if (!practice.has(id) && Date.now() - ts > G.shipMax * 60000) out.push(`⚠ ship of ${id} running ${Math.round((Date.now() - ts) / 60000)} min`);
   // live state: approved cards waiting, idle lanes with startable work
   try {
     const s = await (await fetch(`${f.api || `http://127.0.0.1:${f.consolePort}`}/api/state`, { signal: AbortSignal.timeout(8000) })).json();
