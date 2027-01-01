@@ -402,7 +402,7 @@ button.card__lane:hover { color: var(--ink); }
 .bcard:hover { border-color: var(--line-strong); background: var(--raised); }
 .bcard:focus-visible { border-radius: var(--r-card); }
 .bcard.is-train { border-color: rgba(155, 140, 255, .55); }
-.bcard.tone-needs { border-color: rgba(248, 113, 113, .35); }
+.bcard.tone-needs { border-color: rgba(255, 131, 112, .35); }
 /* the card open in the panel: accent ring (R3 ux-qa: desktop panel hid which card was open) */
 .bcard[aria-current="true"] { border-color: var(--info); background: var(--raised); box-shadow: inset 0 0 0 1px var(--info); }
 .bcard[aria-current="true"]:focus-visible { box-shadow: inset 0 0 0 1px var(--info), var(--focus); }
@@ -452,7 +452,7 @@ button.card__lane:hover { color: var(--ink); }
 .cp__sentence { margin: 2px 0 0; font-size: var(--t-ui); color: var(--ink); line-height: 1.5; }
 /* programmatic focus targets (heading on open, sentence after an action) need no ring: they are not controls */
 .panel__title:focus-visible, .cp__sentence:focus-visible, .main:focus-visible { box-shadow: none; }
-.cp__yourfb { margin: 0; display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-ctl); background: rgba(248, 113, 113, .08); color: var(--ink); font-size: var(--t-ui); }
+.cp__yourfb { margin: 0; display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-ctl); background: rgba(255, 131, 112, .08); color: var(--ink); font-size: var(--t-ui); }
 .cp__yourfb .i { color: var(--needs); margin-top: 2px; }
 .cp__acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .cp__acts a.btn { text-decoration: none; }
@@ -512,8 +512,8 @@ button.card__lane:hover { color: var(--ink); }
 .cp__dl dt { color: var(--ink-3); }
 .cp__dl dd { margin: 0; color: var(--ink); font-family: var(--mono); overflow-wrap: anywhere; }
 .cp__why { margin: 0 0 14px; color: var(--ink-2); font-size: var(--t-ui); line-height: 1.5; }
-.btn--danger { color: var(--needs); border-color: rgba(248, 113, 113, .35); }
-.btn--danger:hover:not(:disabled) { background: rgba(248, 113, 113, .1); }
+.btn--danger { color: var(--needs); border-color: rgba(255, 131, 112, .35); }
+.btn--danger:hover:not(:disabled) { background: rgba(255, 131, 112, .1); }
 
 /* ---------- loading ---------- */
 .skel { display: block; background: linear-gradient(90deg, var(--surface), var(--raised), var(--surface)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: var(--r-ctl); }
@@ -862,7 +862,7 @@ button.kpi:hover { border-color: var(--line-strong); background: var(--raised); 
 /* ship panel: sentence + step waterfall */
 .sp__sentence { margin: 0; display: flex; align-items: center; gap: 8px; font-size: var(--t-head); font-weight: 650; line-height: 1.3; }
 .sp--fail { color: var(--needs); }
-.sp__reason { margin: 0; padding: 10px 12px; border-radius: var(--r-ctl); background: rgba(248, 113, 113, .08); color: var(--ink); font-size: var(--t-ui); line-height: 1.45; overflow-wrap: anywhere; }
+.sp__reason { margin: 0; padding: 10px 12px; border-radius: var(--r-ctl); background: rgba(255, 131, 112, .08); color: var(--ink); font-size: var(--t-ui); line-height: 1.45; overflow-wrap: anywhere; }
 .wf { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .wf__row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 96px; align-items: center; gap: 10px; min-height: 28px; font-size: var(--t-ui); color: var(--ink); }
 .wf__track { position: relative; height: 12px; border-radius: 3px; background: rgba(255, 255, 255, .06); }
@@ -937,7 +937,7 @@ button.kpi:hover { border-color: var(--line-strong); background: var(--raised); 
 .jcard__sub:empty { display: none; }
 .vchip { flex: none; display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: var(--r-ctl); font-size: var(--t-meta); font-weight: 600; white-space: nowrap; color: var(--ink-2); background: rgba(255, 255, 255, .06); }
 .vchip--ok { color: var(--ok); background: rgba(63, 207, 142, .12); }
-.vchip--bad { color: var(--needs); background: rgba(248, 113, 113, .12); }
+.vchip--bad { color: var(--needs); background: rgba(255, 131, 112, .12); }
 .vchip--warn { color: var(--working); background: rgba(245, 181, 68, .12); }
 .jsteps { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .jstep { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 10px; border-left: 2px solid var(--line-strong); }

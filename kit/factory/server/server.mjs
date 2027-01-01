@@ -867,7 +867,7 @@ function spawnPreviewDown(id) {
 // ---------- http ----------
 const voice = createVoice({ env: process.env, dir: process.env.FACTORY_VOICE_DIR || path.join(STATE, 'voice'), config: () => config().voice, findTurn: (lane, ts) => timeline.findLast((e) => e.type === 'turn' && (e.lane || 'foreman') === lane && e.ts === ts) });
 const clients = new Set();
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2' };
 
 function body(req) {
   return new Promise((resolve, reject) => {

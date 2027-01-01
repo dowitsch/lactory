@@ -36,12 +36,12 @@ const BINDS = [].concat(hqCfg.bind || (process.env.AF_HQ_BIND || '127.0.0.1').sp
 const HQ_OWN_API = /^\/(api\/(projects|chief|new|setup|factory|host|directives|workers)|worker)(\/|$)/;
 // one look for HQ and the factory console: both use the kit's theme and icons
 const V2 = path.join(HERE, '..', 'kit', 'factory', 'server', 'public', 'v2');
-const SHARED = { '/theme.css': path.join(V2, 'css', 'theme.css'), '/icons.js': path.join(V2, 'js', 'icons.js') };
+const SHARED = { '/theme.css': path.join(V2, 'css', 'theme.css'), '/icons.js': path.join(V2, 'js', 'icons.js'), ...Object.fromEntries(['plex-sans.woff2', 'plex-mono.woff2'].map((f) => [`/fonts/${f}`, path.join(V2, 'fonts', f)])) };
 const HQ_FILES = new Set([...fs.readdirSync(PUBLIC).map((f) => `/${f}`), ...Object.keys(SHARED)]);
 /** A console the HQ can proxy: managed and adopted factories run on this host (linked ones run elsewhere). */
 const proxied = (p) => p && (p.kind === 'managed' || p.kind === 'adopted');
 const LOGS = path.join(AF_HOME, 'logs');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
 
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
 const readBody = (req, max = 64 * 1024) => new Promise((resolve, reject) => {

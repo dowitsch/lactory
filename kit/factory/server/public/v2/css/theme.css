@@ -1,27 +1,29 @@
-/* Lactory theme: the only place for colours, type and shape. Used by the factory console and by HQ (served there as /theme.css).
-   Rules: green = go (main button) · amber = working · red = needs you · blue = links and focus. Status always has a word next to it.
-   Dark only. No web fonts: Lactory works offline and never asks another server. */
+/* Lactory theme: the only place for colours, type and shape. Used by the factory console and by the HQ (served there as /theme.css).
+   Rules: surfaces and controls are neutral. Colour means state and nothing else: amber = works · red = needs you · green = done · blue = link, focus.
+   State always has a word next to it. Dark only. The font is our own file: Lactory works offline and never asks another server. */
+@font-face { font-family: "Plex"; src: url("../fonts/plex-sans.woff2") format("woff2"); font-weight: 100 700; font-display: swap; }
+@font-face { font-family: "Plex Mono"; src: url("../fonts/plex-mono.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 :root {
-  /* surfaces: slate */
-  --bg: #0f172a;
-  --surface: #131c31;
-  --raised: #1b2438;
-  --overlay: #272f42;
-  --line: rgba(148, 163, 184, .16);
-  --line-strong: rgba(148, 163, 184, .28);
+  /* surfaces: graphite */
+  --bg: #161718;
+  --surface: #1d1f20;
+  --raised: #26292a;
+  --overlay: #323637;
+  --line: rgba(236, 238, 236, .09);
+  --line-strong: rgba(236, 238, 236, .19);
   /* ink */
-  --ink: #f1f5f9;
-  --ink-2: #b4c0d3;
-  --ink-3: #94a3b8; /* ≥ 4.5:1 on every surface */
+  --ink: #eeefec;
+  --ink-2: #c0c4c1;
+  --ink-3: #9da3a0; /* ≥ 4.5:1 on every surface */
   /* meaning */
-  --needs: #f87171;
-  --needs-fill: #dc2626; /* behind white text */
-  --go: #22c55e; /* the one main button: approve, send, create */
-  --go-hover: #4ade80;
-  --on-go: #0b1220;
-  --working: #fbbf24;
-  --ok: #34d399;
-  --info: #7db1ff;
+  --needs: #ff8370;
+  --needs-fill: #c93a26; /* behind white text */
+  --go: #eeefec; /* the one main button: the lightest thing on the page, not a colour */
+  --go-hover: #ffffff;
+  --on-go: #161718;
+  --working: #f2b632;
+  --ok: #74c794;
+  --info: #8fb8f5;
   --agent: #a78bfa;
   /* lane identity (v1 dept colours) */
   --lane-command: #f5a524;
@@ -31,23 +33,23 @@
   --lane-ops: #fb7185;
   --lane-learning: #ffcf5a;
   /* type */
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --font: "Plex", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --mono: "Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --t-meta: 13px;
   --t-ui: 15px;
   --t-read: 17px;
-  --t-head: 20px;
+  --t-head: 21px;
   /* shape */
-  --r-ctl: 8px;
-  --r-card: 12px;
-  --r-sheet: 16px;
+  --r-ctl: 6px;
+  --r-card: 8px;
+  --r-sheet: 12px;
   --ctl: 36px;
   --touch: 44px;
   --rail: 64px;
   --read: 760px;
   --ease: cubic-bezier(.2, .8, .2, 1);
   --dur: 160ms;
-  --shadow: 0 12px 40px rgba(0, 0, 0, .45);
+  --shadow: 0 16px 48px rgba(0, 0, 0, .5);
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--info);
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);

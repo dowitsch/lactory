@@ -160,6 +160,7 @@ test('summarize: a factory on the framework counts for itself (stations, inbox),
   const s = summarize({ line: 1, summary: { working: ['Build', 'Review'], needs: 2, shipping: 'T-9' }, board: { tasks: [{ status: 'building' }, { status: 'waiting' }] }, runner: { working: true }, gates: [{ status: 'open' }] });
   assert.deepEqual(s.working, ['Build', 'Review']); assert.equal(s.needs, 2); assert.equal(s.shipping, 'T-9'); assert.equal(light(s), 'needs');
   assert.equal(light(summarize({ line: 1, summary: { working: [], needs: 0 }, board: { tasks: [] } })), 'idle');
+  const d = summarize({ line: 1, fullSend: { on: true }, board: { tasks: [{ status: 'done', title: 'Old', updated: '2027-01-01T08:00:00Z' }, { status: 'done', title: 'New', updated: '2027-01-01T09:00:00Z' }] } }); assert.deepEqual([d.last, d.fullSend, d.line], ['New is done', false, true]);
 });
 
 test('summarize: last line is cut on code points (no lone surrogates → valid JSON)', () => {

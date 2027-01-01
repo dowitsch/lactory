@@ -79,6 +79,7 @@ function renderFactory() {
   if (!p) { $('fTitle').textContent = current.slug; $('frameMsg').hidden = false; $('frameMsg').textContent = 'Unknown factory.'; return; }
   $('fDot').className = `dot ${factoryStatus(p).key}`;
   $('fTitle').textContent = p.title;
+  $('view-factory').classList.toggle('own-bar', !!(p.summary.up && p.summary.line));
   $('fMeta').textContent = p.kind === 'linked' ? 'linked' : p.kind === 'adopted' ? `adopted · console :${p.consolePort}` : factoryStatus(p).word;
   const src = p.consolePath || p.url;
   const appUrl = p.appPort ? `${location.protocol}//${location.hostname}:${p.appPort}` : '';
