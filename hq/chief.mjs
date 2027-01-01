@@ -57,7 +57,7 @@ export const alarms = (lines) => lines.filter((l) => l.from === 'console' && /^â
 
 /** The wake message: every factory at a glance + new inbox lines. Pure except for the fetches. */
 export async function wakeMessage(reason, inbox, extra = '') {
-  const projects = load().projects;
+  const projects = load().projects.filter((p) => !p.archived); // a saved old factory is only a backup
   const rows = await Promise.all(projects.map(async (p) => {
     let s = null;
     try { const r = await fetch(`${apiUrl(p)}/api/state`, { signal: AbortSignal.timeout(4000) }); s = r.ok ? await r.json() : null; } catch {}

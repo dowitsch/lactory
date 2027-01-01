@@ -42,7 +42,7 @@ console.log(`🖥 host: load ${load.map((x) => x.toFixed(0)).join('/')} on ${cpu
 for (const l of hostLines) console.log('  ' + l);
 
 for (const f of list) {
-  if (!f || !f.slug || f.kind === 'linked') continue;
+  if (!f || !f.slug || f.kind === 'linked' || f.archived) continue; // archived = a saved old factory, only a backup
   const G = { ...G0, ...(goalsAll[f.slug] || {}) };
   const team = f.team || path.join(HOME, 'factories', f.slug, 'app');
   const since = Date.now() - hours * 3600_000;
@@ -54,6 +54,7 @@ for (const f of list) {
     let r = d.match(/^(\S+) total=(\d+)s/);
     if (r && s.includes('ci-pass')) (ci[r[1]] = ci[r[1]] || []).push(Number(r[2]));
     r = d.match(/🚀 shipping (T-\d+)/); if (r) start[r[1]] = e.ts;
+    r = e.type === 'line' && d.match(/^(T-\d+) .*→ Ship\b/); if (r) start[r[1]] = e.ts; // factories on the framework: waiting for the ship station counts too
     r = d.match(/🚀 (T-\d+): ✅ T-\d+ already in main/); if (r) { delete start[r[1]]; continue; } // nothing to ship: no ship-ok follows (foli T-554: 'running 43 min')
     r = s.match(/ship-(ok|fail)/); const id = (d.match(/T-\d+/) || [])[0];
     if (r && id && start[id]) { ships.push({ id, min: (e.ts - start[id]) / 60000, ok: r[1] === 'ok' }); delete start[id]; }
