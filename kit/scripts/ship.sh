@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ship an approved Kanban card WITHOUT touching the team's working tree (PROJECT_HOME/app):
 #   merge feat/T-x into main in a separate worktree → tests → deploy to production (if PROD_URL is set) → move main → preview down → done.
-# Run by the console automatically when the human clicks Approve. Exit codes: 0 shipped · 3 merge conflict · 4 tests failed · 5 deploy failed · 8 merge failed without a conflict.
+# Run by the console automatically when the human clicks Approve. Exit codes: 0 shipped · 3 merge conflict · 4 tests failed · 5 deploy failed · 8 merge failed without a conflict · 9 no backup before a migration that removes data.
 set -uo pipefail
 . "$(dirname "$0")/lib/project.sh" # DEV = the team's tree; PROD_URL empty = no production (ship = merge to main)
 # Sibling scripts come from HERE (this runtime tree, follows main), never $DEV/scripts: the team tree sits on a card branch
@@ -105,7 +105,14 @@ echo "$OUT" | tail -2
 
 # 3) deploy exactly this tree
 if [ -z "$PROD_URL" ]; then log "deploy skipped (no PROD_URL in project.env: shipping = merge to main)"
-else log "deploy"
+else
+# 2b) a new migration removes data → production backup first; no good backup = nothing goes live
+log "backup check"
+if ! PROD_SSH="$PROD_SSH" "$HERE/backup-before-drop.sh" "$OLD"; then
+  $CLI event ship-fail "$ID: no production backup before a migration that removes data, nothing deployed" >/dev/null
+  exit 9
+fi
+log "deploy"
 if ! make -s deploy 2>&1 | tee /tmp/ship-$ID.log | tail -4 | grep -q '✅'; then
   $CLI event ship-fail "$ID: deploy failed (log /tmp/ship-$ID.log)" >/dev/null
   echo "✖ deploy failed — card stays approved; log /tmp/ship-$ID.log"; exit 5
