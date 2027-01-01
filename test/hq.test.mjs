@@ -156,6 +156,12 @@ test('fixViteConfig: factory tooling out of lint + fmt + watcher, idempotent', (
   assert.equal(fixViteConfig(out), out);
 });
 
+test('summarize: a factory on the framework counts for itself (stations, inbox), old lane keys are ignored', () => {
+  const s = summarize({ line: 1, summary: { working: ['Build', 'Review'], needs: 2, shipping: 'T-9' }, board: { tasks: [{ status: 'building' }, { status: 'waiting' }] }, runner: { working: true }, gates: [{ status: 'open' }] });
+  assert.deepEqual(s.working, ['Build', 'Review']); assert.equal(s.needs, 2); assert.equal(s.shipping, 'T-9'); assert.equal(light(s), 'needs');
+  assert.equal(light(summarize({ line: 1, summary: { working: [], needs: 0 }, board: { tasks: [] } })), 'idle');
+});
+
 test('summarize: last line is cut on code points (no lone surrogates → valid JSON)', () => {
   const s = summarize({ timeline: [{ ts: 1, text: 'x'.repeat(139) + '🚀🚀' }] });
   assert.equal(s.last, 'x'.repeat(139) + '🚀');

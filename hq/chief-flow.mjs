@@ -90,7 +90,14 @@ for (const f of list) {
       if (age > G.approvedMin) out.push(`⚠ ${t.id} approved ${Math.round(age)} min, not shipped`);
     }
     const startable = tasks.filter((t) => ['backlog', 'spec', 'ready'].includes(t.status)).length;
-    for (const [lane, r] of Object.entries({ A: s.runner, B: s.laneB, UX: s.ux })) {
+    if (s.line) { // on the framework: the console says itself what stands still
+      const sum = s.summary || {};
+      if (!s.design?.ok) out.push('❌ the design does not run: nothing starts');
+      for (const [id, why] of Object.entries(s.red || {})) out.push(`❌ station ${id} stopped: ${(typeof why === 'string' ? why : JSON.stringify(why)).slice(0, 200)}`);
+      if (sum.needs) out.push(`· ${sum.needs} in the human's inbox`);
+      if (!(sum.working || []).length && startable) out.push(`⚠ nobody works, ${startable} cards wait (paused, limit, or stuck? → health.mjs)`);
+    }
+    for (const [lane, r] of Object.entries(s.line ? {} : { A: s.runner, B: s.laneB, UX: s.ux })) {
       if (!r) continue;
       const idle = !r.working && r.status !== 'busy' && !(r.background || []).length;
       const idleMin = r.idleSince ? (now - r.idleSince) / 60000 : 0;
