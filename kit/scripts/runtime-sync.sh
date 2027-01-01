@@ -15,7 +15,7 @@ git merge-base --is-ancestor "$OLD" "$NEW" || { echo "runtime not an ancestor of
 git checkout -q --detach main
 exec 8>&-
 echo "runtime $(git rev-parse --short "$OLD") → $(git rev-parse --short "$NEW")"
-if git diff --name-only "$OLD" "$NEW" | grep -qE '^factory/(server|runner|lib)/' && ! pgrep -f "[r]estart-when-idle" >/dev/null; then
+if git diff --name-only "$OLD" "$NEW" | grep -qE '^factory/(server|runner|lib)/' && ! pgrep -f "^bash $RT/scripts/[r]estart-when-idle" >/dev/null; then
   setsid nohup bash "$RT/scripts/restart-when-idle.sh" "Console restarted after a ship to load factory changes. Continue where you were." >"$RELOAD_LOG" 2>&1 </dev/null &
   echo "restart scheduled when idle"
 fi
