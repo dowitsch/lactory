@@ -33,7 +33,7 @@ const PORT = Number(process.env.AF_HQ_PORT || HQ_PORT);
 const readHqCfg = () => { try { return JSON.parse(fs.readFileSync(path.join(AF_HOME, 'hq.json'), 'utf8')); } catch { return {}; } };
 const hqCfg = readHqCfg();
 const BINDS = [].concat(hqCfg.bind || (process.env.AF_HQ_BIND || '127.0.0.1').split(',')).map((b) => b.trim()).filter(Boolean);
-const HQ_OWN_API = /^\/(api\/(projects|chief|new|setup|factory|host|directives|workers)|worker)(\/|$)/;
+const HQ_OWN_API = /^\/(api\/(projects|chief|new|setup|factory|host|limits|directives|workers)|worker)(\/|$)/;
 // one look for HQ and the factory console: both use the kit's theme and icons
 const V2 = path.join(HERE, '..', 'kit', 'factory', 'server', 'public', 'v2');
 const SHARED = { '/theme.css': path.join(V2, 'css', 'theme.css'), '/icons.js': path.join(V2, 'js', 'icons.js'), ...Object.fromEntries(['plex-sans.woff2', 'plex-mono.woff2'].map((f) => [`/fonts/${f}`, path.join(V2, 'fonts', f)])) };

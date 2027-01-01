@@ -2,9 +2,11 @@
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** Tiny safe markdown: ``` blocks, `code`, **bold**, lists. Everything else is escaped text (newlines kept by CSS). */
-export function md(text) {
+/** What agents and scripts write, without the picture signs: ✅ and ❌ carry meaning and become plain marks, decoration goes. Text in code stays. */
+export const calm = (t) => String(t ?? '').replace(/✅\uFE0F?|✔\uFE0F/g, '✓').replace(/❌|✖\uFE0F?/g, '✗').replace(/⚠\uFE0F? ?/g, '').replace(/[\u{1F000}-\u{1FAFF}\u2600-\u2712\u2728-\u27BF\u2B00-\u2BFF]\uFE0F?(\u200D[\u{1F000}-\u{1FAFF}\u2600-\u27BF]\uFE0F?)* ?/gu, '');
+export function md(text, own = false) {
   const parts = String(text ?? '').split(/```[a-z]*\n?/);
-  return parts.map((p, i) => (i % 2 ? `<pre>${esc(p.replace(/\n$/, ''))}</pre>` : esc(p).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/^( *)[-*] /gm, '$1• '))).join('');
+  return parts.map((p, i) => (i % 2 ? `<pre>${esc(p.replace(/\n$/, ''))}</pre>` : esc(own ? p : calm(p)).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/^( *)[-*] /gm, '$1• '))).join('');
 }
 
 export function ago(ts, now = Date.now()) {
@@ -35,7 +37,7 @@ export function factoryStatus(p) {
 }
 
 /** The last report as one plain line: no markdown, no list marks. Pure. */
-export const plainLine = (t) => String(t ?? '').replace(/\*\*|`/g, '').replace(/\s*(^|\s)- /g, ' · ').replace(/^ · /, '').replace(/\s+/g, ' ').trim();
+export const plainLine = (t) => calm(t).replace(/\*\*|`/g, '').replace(/\s*(^|\s)- /g, ' · ').replace(/^ · /, '').replace(/\s+/g, ' ').trim();
 
 /** '#/f/shop' → { view: 'factory', slug: 'shop' } · '#/d/D-3' → { view: 'chief', slug: null, directive: 'D-3' }. */
 export function route(hash) {

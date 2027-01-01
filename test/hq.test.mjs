@@ -15,7 +15,7 @@ const { consoleSpec, dockerRunArgs, containerName } = await import('../lib/runti
 const { hostPorts } = await import('../lib/net-forward.mjs');
 const { owned } = await import('../lib/sync.mjs');
 const { decide, prodDirs, adoptedTrees } = await import('../hq/chief-guard.mjs');
-const { md, esc, boardChips, route, ago, creationSteps } = await import('../hq/public/hq-logic.js');
+const { md, calm, esc, boardChips, route, ago, creationSteps } = await import('../hq/public/hq-logic.js');
 
 test('ports: one fixed block per slot, no overlap between slots', () => {
   const a = portsFor(1); const b = portsFor(2);
@@ -312,4 +312,8 @@ test('hq-logic: one status word per factory, plain last line, lists', async () =
 test('HQ and the factory console share one theme and one icon set', () => {
   const css = fs.readFileSync(new URL('../kit/factory/server/public/v2/css/theme.css', import.meta.url), 'utf8');
   for (const f of ['../hq/public/hq.css', '../kit/factory/server/public/v2/css/v2.css']) for (const [, v] of fs.readFileSync(new URL(f, import.meta.url), 'utf8').matchAll(/var\((--(?:bg|surface|raised|overlay|line|ink|go|needs|working|ok|info)[a-z0-9-]*)\)/g)) assert.ok(css.includes(`${v}:`), `${f} uses ${v}, theme.css has no such colour`);
+});
+
+test('texts from agents show without picture signs, code and your own words stay', () => {
+  assert.equal(calm('🚀 Shipped ✅, ❌ one, ⚠️ late 👩‍💻 ok ✓ → 3 × 2'), 'Shipped ✓, ✗ one, late ok ✓ → 3 × 2'); assert.ok(md('🧹 a `b`\n```\n🧹\n```').includes('🧹')); assert.ok(md('🎉 hi', true).startsWith('🎉'));
 });

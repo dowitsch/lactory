@@ -11,7 +11,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .brand span { color: var(--ink-3); font-size: 12px; }
 .nav-item, .f-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 10px; border-radius: var(--r-ctl); color: var(--ink); text-decoration: none; }
 .nav-item:hover, .f-item:hover { background: var(--raised); }
-.nav-item[aria-current="page"], .f-item[aria-current="page"] { background: var(--raised); box-shadow: inset 3px 0 0 var(--info); }
+.nav-item[aria-current="page"], .f-item[aria-current="page"] { background: var(--raised); }
 .ic { width: 20px; text-align: center; }
 .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rail-head { margin: 18px 10px 6px; color: var(--ink-3); font-size: var(--t-meta); display: flex; justify-content: space-between; }
@@ -232,7 +232,6 @@ i.wide, .state-word i { font-style: normal; }
 .panel h2, .chip, .chip-btn, .crumb a, .run-head > span:first-child, .w-issue b { display: inline-flex; align-items: center; gap: 7px; }
 .panel h2 .i { color: var(--ink-3); }
 .nav-item, .f-item, .card, .chip-btn, .new-btn { transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease); }
-.nav-item[aria-current="page"], .f-item[aria-current="page"] { background: var(--raised); }
 .chip-btn { min-height: 36px; padding: 4px 14px; } .chip-btn:hover:not(:disabled) { border-color: var(--ink-3); } .chip-btn.on { border-color: var(--go); color: var(--ink); background: color-mix(in srgb, var(--go) 12%, transparent); }
 .new-btn { display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 1px solid var(--line-strong); color: var(--ink); text-align: left; } .new-btn:hover { background: var(--raised); border-color: var(--ink-3); }
 

@@ -1,5 +1,5 @@
 // lactory HQ client — hash routes: #/overview · #/chief · #/workers · #/f/<slug>. No build step, no dependencies.
-import { creationSteps, esc, md, ago, boardChips, route, dur, chatItems, spark, paceLabel, workerState, jobCls, teamName, factoryStatus, plainLine } from './hq-logic.js';
+import { creationSteps, esc, md, ago, boardChips, route, dur, chatItems, spark, paceLabel, workerState, jobCls, teamName, factoryStatus, plainLine, calm } from './hq-logic.js';
 import { icon } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -113,8 +113,8 @@ const STATE = { sent: 'Sent', queued: 'Queued: the Chief is busy, this runs next
 function runHtml(r) {
   const head = `${ic(r.reason === 'human' ? 'message' : r.reason === 'directive' ? 'target' : 'broom')} ${esc(r.label || REASON[r.reason] || 'run')}`;
   const stats = r.end ? `${dur(r.end.ms)} · ${r.end.tools} tools${r.report?.cost ? ` · $${Number(r.report.cost).toFixed(2)}` : ''}${r.end.code ? ` · exit ${r.end.code}` : ''}` : `${r.tools.length} tools so far`;
-  const tools = r.tools.map((t) => `<div class="tool">↳ ${esc(t.name)} ${esc(t.detail || '')}</div>`).join('');
-  const lastTools = r.tools.slice(-3).map((t) => `<div class="tool">↳ ${esc(t.name)} ${esc(t.detail || '')}</div>`).join('');
+  const tools = r.tools.map((t) => `<div class="tool">${esc(t.name)} ${esc(t.detail || '')}</div>`).join('');
+  const lastTools = r.tools.slice(-3).map((t) => `<div class="tool">${esc(t.name)} ${esc(t.detail || '')}</div>`).join('');
   const texts = r.report ? [] : r.texts;
   const body = r.report ? `<div class="msg report"><div class="meta"><span>Chief${r.reason === 'hourly' ? ' · hourly report' : ''}</span><span>${ago(r.report.ts)}</span></div>${md(r.report.text)}</div>`
     : texts.map((t) => `<div class="msg"><div class="meta"><span>Chief</span><span>${ago(t.ts)}</span></div>${md(t.text)}</div>`).join('');
@@ -144,12 +144,12 @@ function renderChief() {
   if (pending && !items.some((i) => i.kind === 'human' && i.text === pending.text && i.ts >= pending.ts - 5000)) items.push({ kind: 'human', ts: pending.ts, text: pending.text, state: 'pending' });
   else pending = null;
   feed.innerHTML = items.map((it) => {
-    if (it.kind === 'human') return `<div class="msg human"><div class="meta"><span>You</span><span>${ago(it.ts)}</span></div>${md(it.text)}<div class="state s-${it.state}">${STATE[it.state] || ''}</div></div>`;
+    if (it.kind === 'human') return `<div class="msg human"><div class="meta"><span>You</span><span>${ago(it.ts)}</span></div>${md(it.text, true)}<div class="state s-${it.state}">${STATE[it.state] || ''}</div></div>`;
     if (it.kind === 'run') return runHtml(it);
-    if (it.kind === 'tool') return `<div class="tool">↳ ${esc(it.name)} ${esc(it.detail || '')}</div>`;
+    if (it.kind === 'tool') return `<div class="tool">${esc(it.name)} ${esc(it.detail || '')}</div>`;
     if (it.kind === 'chief') return `<div class="msg"><div class="meta"><span>Chief</span><span>${ago(it.ts)}</span></div>${md(it.text)}</div>`;
     if (it.kind === 'report') return `<div class="msg report"><div class="meta"><span>Chief report${it.reason === 'hourly' ? ' · hourly' : ''}${it.cost ? ` · $${Number(it.cost).toFixed(2)}` : ''}</span><span>${ago(it.ts)}</span></div>${md(it.text)}</div>`;
-    return `<div class="sys ${esc(it.sub)}">${esc(it.text)} <span class="muted">· ${ago(it.ts)}</span></div>`;
+    return `<div class="sys ${esc(it.sub)}">${esc(calm(it.text))} <span class="muted">· ${ago(it.ts)}</span></div>`;
   }).join('') || '<p class="muted">No runs yet. The Chief checks every factory once an hour — or press “Run check now”.</p>';
   for (const d of feed.querySelectorAll('details[data-k]')) if (open.has(d.dataset.k)) d.open = true;
   feed.scrollTop = stickBottom ? feed.scrollHeight : prevTop; // follow new messages only while you are at the bottom
