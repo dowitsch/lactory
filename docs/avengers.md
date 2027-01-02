@@ -1,5 +1,7 @@
 # 🦸 Avenger mode
 
+> **This page describes the old kit**, the kind of factory `lactory new` installs today. The newer factory works differently: see [Features](features.md) and [The engine](engine.md).
+
 A budget mode for when the week's usage limit is close. One switch in a factory's **Settings** (next to Full send, also in
 the command palette): only the **Avengers** keep working — a small senior team, one expert per role, every one on Opus.
 Everything else pauses.

@@ -1,5 +1,7 @@
 # HTTP API
 
+> The console routes here belong to the old kit. A factory on the newer engine has its own: [The engine](engine.md#http-api).
+
 Both servers speak plain JSON over HTTP. There is no versioning and no authentication of their own; see [security.md](security.md). The routes below are read from `hq/server.mjs` and `kit/factory/server/server.mjs`.
 
 **One rule for both:** every `POST` to `/api/…` needs the header `x-factory-ui: 1`. Without it the answer is 403. This blocks cross-site form posts. It is not authentication. Exceptions: `/api/bob/…` takes a bearer token instead, and the internal `/api/permission` and `/api/permission-withdraw` take the lane's `x-factory-token`.

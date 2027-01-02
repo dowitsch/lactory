@@ -1,187 +1,183 @@
 # Features
 
-What Lactory can do, grouped by where you meet it. Each entry says what it is for, how you use it and which code implements it.
+What Lactory does, page by page. This describes the factory the author runs every day: one **design** you draw, and one **engine** that runs it.
 
-The screenshots show a demo factory with sample data. No agents were running when they were taken.
+> **Which factory do you get?** `lactory new` still installs an older kind, [the old kit](components/kit-features.md), with other pages and fixed teams. The engine described here lives in the repository of the factory that runs on it, not in this one yet. The HQ works with both.
 
-**Status words used here:** *implemented* means the code and tests are in this repository. *Optional* means it is off until you switch it on. *Planned* means only a placeholder exists.
+The screenshots come from that engine, running with a demo app called *Plant Diary*. Cards, chats and figures are sample data; the agents were stand-ins.
 
 ## Contents
 
 - [The HQ](#the-hq)
-- [The factory console](#the-factory-console)
-- [The team and its lanes](#the-team-and-its-lanes)
-- [Quality and safety](#quality-and-safety)
-- [Shipping](#shipping)
+- [Board](#board)
+- [Chat](#chat)
+- [Inbox](#inbox)
+- [Design](#design)
+- [Skills](#skills)
+- [Numbers](#numbers)
+- [The Janitor](#the-janitor)
+- [Limits and safety](#limits-and-safety)
+- [On a phone](#on-a-phone)
 - [Many factories](#many-factories)
 - [More machines](#more-machines)
 - [Not built yet](#not-built-yet)
 
 ## The HQ
 
-One page for every factory on the host, at port 4300.
+One page for every factory on the host, at port 4300. Open a factory and its console appears beside the list.
 
-![The HQ overview with one factory](assets/screenshots/hq-overview.png)
+![The HQ with the Plant Diary factory open on its board](assets/screenshots/hq-with-factory.png)
 
 | Feature | What you can do | Code |
 |---|---|---|
-| **Overview** | See every factory with a traffic light: needs you, working, idle, down. Each tile shows the last event and the board counts. | `hq/public/hq.js`, `lib/summary.mjs` |
-| **Factory switcher** | Open a factory's console inside the HQ. Keys `1` to `9` switch factory. | `hq/server.mjs` (proxy `/p/<slug>/`) |
-| **New factory** | Name, a sentence about the app, a design (Standard, Mini or one you saved). The setup log shows live, with **Try again** after a failure. | `hq/server.mjs` (`/api/new`), `lib/scaffold.mjs` |
-| **Chief Janitor chat** | Ask about any factory or give an order for all of them. Run a check now, stop it, or start a new session. | `hq/chief.mjs` |
-| **Directions** | Set a goal with an optional deadline. See progress, pace and every step the Chief logged. | `hq/directives.mjs` |
-| **This computer** | Load, swap and CPU per container, grouped into factory, production and other. | `lib/host.mjs` |
+| **All factories** | See each factory with a light: needs you, working, idle, down. Each tile shows the last finished card and the board counts. | `hq/public/hq.js`, `lib/summary.mjs` |
+| **Factory switcher** | Keys `1` to `9` switch factory. | `hq/server.mjs` (proxy `/p/<slug>/`) |
+| **New factory** | Name, a sentence about the app, a design. Creates an [old-kit](components/kit-features.md) factory. | `hq/server.mjs` (`/api/new`), `lib/scaffold.mjs` |
+| **Chief Janitor** | Ask about any factory or give an order for all of them. | `hq/chief.mjs` |
+| **Directions** | Set a goal with an optional deadline and see progress, pace and every step the Chief logged. | `hq/directives.mjs` |
+| **This computer** | Load, swap and CPU per container. | `lib/host.mjs` |
 | **Workers** | Pair another machine, watch its jobs, revoke it. | `lib/workers.mjs` |
+
+![All factories, with one that needs you](assets/screenshots/hq-overview.png)
 
 ![A direction with its progress, the Chief's plan and the steps it logged](assets/screenshots/hq-direction.png)
 
-![The New factory dialog with a name, a pitch and the choice of Standard or Mini](assets/screenshots/hq-new-factory.png)
+![The New factory dialog](assets/screenshots/hq-new-factory.png)
 
 ![The Workers page before any worker is paired](assets/screenshots/hq-workers.png)
 
-## The factory console
+## Board
 
-Each factory has its own console. You reach it through the HQ, or directly on its port.
+The stations of your design are stops on one track. A yellow lamp shows where somebody works right now, with what they are doing and for how long.
 
-### Conversations
+![The board: With you, Ideas, Build, Review, Ship, Done](assets/screenshots/board.png)
 
-Every lane has a conversation: Builder (the foreman), Product, Quick dev, UX, Janitor, and Bob when enabled. You write to a lane and read its reports. A session sleeps when idle; your next message wakes it and resumes the same conversation.
+- **The columns come from the design.** Add a station and the board has a new column. No column is built in, except **With you** and **Done**.
+- **With you** appears only when a card needs you.
+- A card that waits for another one shows that card's number. It starts by itself when the other is done.
+- `↵ 1×` means the card was sent back once.
+- **New card** takes a sentence, a size (small, normal, large) and "Do this next". **Find a card** also finds old ones.
+- Work without a card, such as the nightly test run, shows up in its own column while it runs.
+- **Pause** lets running work finish and its cards travel on, but starts no new card and no timer.
 
-![Product chat](assets/screenshots/product-chat.png)
+Open a card to watch the agent live, say something about it, move it, put it first, close it or drop it. What you write reaches a working agent at its next step.
 
-- Attach files (screenshots, PDFs, notes up to 25 MB) and agents can read them. `kit/factory/server/context.mjs`
-- Dictate a message and have replies read aloud. Uses ElevenLabs if you add a key, otherwise the browser's own speech. `kit/factory/server/voice.mjs`
-- Slash commands and a command palette (`⌘K`) that jumps to any page, lane or card.
+![An open card with the agent's steps](assets/screenshots/card.png)
 
-![The command palette over the board](assets/screenshots/command-palette.png)
+Afterwards the card shows its whole way: every station, the result, time, cost and model. **Look inside** opens the log of that step.
 
-### Inbox and gates
+![The way of a finished card, sent back once by Review](assets/screenshots/card-trail.png)
 
-Everything that needs you is in one place: permission requests, questions from agents, and gates. A gate is a decision an agent may not take alone, such as adding a dependency.
+## Chat
 
-![The Inbox with one open gate](assets/screenshots/inbox.png)
+You talk to the agents whose station has **Talks to you** switched on, and always to the Janitor. In this demo that is Product, which turns wishes into cards.
 
-The same gate also shows in the conversation of the lane that asked:
+![Chat with Product, which put two cards on the board](assets/screenshots/chat.png)
 
-![A gate with Approve and Reject](assets/screenshots/approval-gate.png)
+- The steps between your message and the answer are folded: "3 steps, 18 s".
+- Attach or paste pictures, PDFs and text files up to 25 MB.
+- Write to an agent that is working on a card, and it answers in between and goes on.
+- A chat left alone for about an hour starts a fresh session with the last messages as a recap. That keeps it cheap.
+- An agent without the switch has no chat, and the console refuses messages to it.
 
-### The board
+## Inbox
 
-Columns: Backlog, Building, Review, Waiting, Done. **New idea** adds a card. Open a card to see its stages, notes, fix rounds and ship attempts, to pick the model that builds it, and to approve it or send feedback.
+Everything that waits for you, and nothing else.
 
-![The board](assets/screenshots/board.png)
+![Inbox with a question from Build and a suggestion from the Janitor](assets/screenshots/inbox.png)
 
-![A card ready for review](assets/screenshots/card-review.png)
-
-Code: `kit/factory/server/public/v2/js/board.js`, `cardpanel.js`; storage in `kit/factory/lib/store.mjs`.
-
-### The Factory page
-
-A map of your factory: you, the teams, the board, shared files and Live, with arrows for who may do what.
-
-- **Watch** shows the state right now and can replay how a card travels.
-- **Edit** lets you add teams and files, edit agents, add checks and outside tools, save the design and undo changes.
-
-![Watch](assets/screenshots/factory-watch.png)
-
-![Edit](assets/screenshots/factory-edit.png)
-
-Details: [components/factory-designer.md](components/factory-designer.md).
-
-### Pulse
-
-Numbers for the last 6 hours, 24 hours or 7 days:
-
-- how many things went live per day,
-- dollars per shipped card,
-- change failure rate,
-- share of spending that went into features.
-
-Below that: tokens now, CI results, who is working on what, each lane's card and stage, and recent ships.
-
-![Pulse](assets/screenshots/pulse.png)
-
-Code: `kit/factory/server/public/v2/js/pulse.js`, `pulse-logic.js`.
-
-### Janitor page
-
-What the factory's janitor tracks: health probes, incidents, tunings with before and after numbers, cost per agent, and the changes it made.
-
-![The Janitor page with health, incidents and cost per agent](assets/screenshots/janitor.png)
-
-Code: `kit/factory/lib/janitor-stats.mjs`.
-
-### Settings
-
-Full send, Avenger mode, notifications, voice replies, automatic pick-up of cards, usage this session, and the advanced view that shows every lane.
-
-![Settings](assets/screenshots/settings.png)
-
-### On a phone
-
-The console has a phone layout with a tab bar. It can be added to the home screen (it has a web app manifest).
-
-<img src="assets/screenshots/console-phone.png" alt="The console on a phone" width="320">
-
-## The team and its lanes
-
-A **lane** is a long-lived Claude Code session with a role. A lane leads **agents**, which are subagents it dispatches.
-
-| Lane | What it does | Default |
+| Kind | When | What you do |
 |---|---|---|
-| **Builder (foreman)** | Takes the next card, plans it, dispatches builders and reviewers, puts up the preview. | on |
-| **Second builder (lane B)** | A second foreman in its own worktree, for another merge train. Works only under full send. | off |
-| **Product** | Brainstorms with you, has the spec written, adds cards. Never writes code. | on |
-| **Quick dev** | Small direct changes you ask for, shipped without spec or preview. | on |
-| **Janitor** | Keeps this factory healthy and improves it. Woken on trouble and by the Chief. | on |
-| **UX** | Agrees a UX vision with you, then polishes the interface view by view on the branch `ux/main`. | on, its loop starts when you say go |
-| **Bob** | Answers your app's users. Read-only. | off |
-| **Your own teams** | Added in the designer, each with a leader, agents, a model and what wakes it. | none |
+| **Question** | An agent may ask and did | Answer; the card goes back to it with your answer |
+| **Your decision** | The card reached a station where *you* are the worker | Press one of the results you designed, for example *yes* or *change it*; pick a version if there are several |
+| **Stuck** | A station failed, or a card was sent back too often | Try again, send it elsewhere, or drop it |
+| **Suggestion** | The Janitor proposes a change of the design | Yes or no |
+| **Stopped** | A session did not start exactly as designed | Try again, or ask the Janitor |
+| **Design** | The design can't run, or its file was changed outside the page | Open the designer, or accept the change |
 
-The 18 agents and their models are listed in [components/agent-team.md](components/agent-team.md).
+**There is no built-in approval before going live.** With the design above, a card that passes Review ships by itself. Want to say yes first? Put a **You decide** station before Ship, or start from the example *You approve*.
 
-**Self-improvement** is built in:
+## Design
 
-- Any agent can record a rule with `factory.mjs learn`. Every later session reads it.
-- The janitor turns repeated mistakes into mechanical fixes: a test, a make target, a hook.
-- A retro runs after shipped cards.
+The heart of a factory. What you see here is what runs; what is not in the design, the factory can't do.
 
-## Quality and safety
+![The design of the demo factory: three paths with their stations](assets/screenshots/design.png)
 
-| Feature | What it does | Code |
-|---|---|---|
-| **CI gate** | `make ci` runs lint, static analysis, tests, a clock-shifted test run, a real-Redis test run, JS tests, the asset build, a built-page smoke test and the console's own tests. | `kit/Makefile` |
-| **Stop gate** | An agent cannot end its turn while code changed since the last green `make ci`. | `kit/.claude/hooks/stop-gate.mjs` |
-| **Guard** | Denies or asks before risky commands and edits. | `kit/.claude/hooks/guard.mjs` |
-| **Lean pipeline** | Small cards get one builder and one review; medium and large cards a short plan with at most 4 or 8 slices. A plan that is too big is refused and the card is cut. | `kit/factory/foreman.md`, `kit/factory/bin/plan-check.mjs` |
-| **Reviews** | One review per card by `code-reviewer`, security included. `security-auditor` joins for login, permissions, secrets, public access, health data or payments. | `kit/.claude/agents/` |
-| **Usage check** | For a card with a screen, a QA agent uses the result once at phone and tablet size before you see it. | `kit/factory/foreman.md` |
-| **Model wall** | Sessions and their subagents can only run Opus, Sonnet or Haiku. | `kit/factory/lib/models.mjs` |
-| **Usage limits** | Every session reports the account's 5-hour and weekly usage. The levels are *ok*, *slow* (optional work waits), *brake* (only the first builder starts new cards) and *stop* (no lane is nudged until the reset; your chat still works). The HQ shows the current level. | `kit/factory/lib/usage-limit.mjs`, HQ `/api/limits` |
-| **Avenger mode** | A switch in Settings: only the Avengers, a senior team on Opus, work. Every other lane pauses; the Chief pauses only for factories it can check ([details](avengers.md#when-the-chief-pauses)). When you switch back, the janitor debriefs every lane from the avenger report. See [avengers.md](avengers.md). | `kit/factory/server/server.mjs`, `kit/factory/prompts/avengers.md` |
-| **Backup before data loss** | A migration that removes data does not go live without a fresh production backup. | `kit/scripts/backup-before-drop.sh`, `kit/factory/lib/data-loss.mjs` |
-| **Tests may not shrink** | The shipper refuses a merge with fewer tests or assertions than `main`, unless a card note says why. | `kit/scripts/ship.sh` |
-| **Dependency check** | `factory.mjs dep` approves popular, maintained packages by itself; others need a gate. | `kit/factory/bin/factory.mjs` |
-| **Design rules** | After you save a design, who may dispatch whom and who may touch which file is enforced. | `kit/.claude/hooks/design-gate.mjs` |
-| **Your own checks** | Commands you add in the designer run when a team finishes; a red one sends it back to work. | `kit/.claude/hooks/design-checks.mjs` |
-| **Chief guard** | The Chief cannot touch production, secrets, a factory's app code, or push. | `hq/chief-guard.mjs` |
+- **Starts** (round) put work in: a chat with you, a card, a ticket from your app's users, a time of day.
+- **Stations** do the work: an agent, a script, or you.
+- **Arrows** say where a card goes for each result. Dashed arrows send it back, with a limit.
+- The dotted line shows who puts new cards on the board.
 
-What these guards do and do not cover is in [security.md](security.md).
+Press `+` on an arrow to add a station there. Tap a station to change it:
 
-## Shipping
+![The panel of the Build station](assets/screenshots/design-station.png)
+
+You set its job in your own words, the model (and Opus for large cards only), how many work at once, skills, what it may do, what it must hand over, its results, whether it talks to you and its limits.
+
+The page checks the rules on every change and says in plain words what is wrong, often with a **Fix it** button. A design with a red point can't go live.
+
+![A red point: Build must deliver code but may not change code](assets/screenshots/design-check.png)
+
+- **Your changes are a draft** until you press **Make it live**. You see what changed first.
+- Cards at a station you removed: you choose where they go.
+- After going live you can send a **practice card** through every station. It never ships.
+- **History** keeps every version. Look at an old one and make it live again.
+
+Six examples to start from:
+
+![The six example designs](assets/screenshots/design-examples.png)
+
+The rules and the file format are in [The design](designer.md).
+
+## Skills
+
+Pages of know-how that an agent opens only when a card needs them, so they cost nothing otherwise. All your factories share one library.
+
+![The skill library](assets/screenshots/skills.png)
+
+- Every save makes a new version. A station keeps the version it has until you press **Give version 2 to …**, so editing a skill never changes a running factory by itself.
+- **Add from GitHub** shows you first what it is for, how many files it has and signs such as "can use the network". Afterwards the console looks once a day for news and asks you before it takes any.
+- The check for signs knows a few patterns only. Agents follow this text, so take skills only from people you trust.
+- A skill can also be a **way of talking** that every agent follows when it writes to you. Choose it in the designer under **Factory rules**.
+
+## Numbers
+
+![Numbers: cards live, time to live, cost per card, right the first time](assets/screenshots/numbers.png)
+
+Four figures first, then per station: how often, time, cost, waiting time, how often cards came back, failures and the fullest memory. **Before and after a design change** compares the versions of your design. **Skills really used** shows which ones earn their place.
+
+Costs are what the work would cost over the API. On a subscription you don't pay them separately.
+
+## The Janitor
+
+Always there, never part of a path. It sleeps until something is wrong or somebody writes.
+
+- It is woken by trouble: a stuck card, a crashed or silent session, a failed ship, a failed health check. The health check runs every 10 minutes.
+- It can look at the whole factory, send a card on, restart work, add cards and fix the factory's own scripts.
+- It can't change the design. Once a week it looks at the numbers and may **suggest one** change, which lands in your inbox.
+- The same trouble three times in six hours goes to the [Chief Janitor](chief-janitor.md).
+
+## Limits and safety
 
 | Feature | What it does |
 |---|---|
-| **Previews** | `make preview-up ID=T-004` builds the production image for a card's branch and starts it with its own database. Local port, or `https://<card>.<PREVIEW_DOMAIN>` behind your proxy. |
-| **Approve** | Moves the card to *approved*. The console starts the shipper. |
-| **Shipper** | In its own worktree: merge into `main`, run the tests on the result, deploy, move `main`, smoke-test production, remove the preview. One ship at a time. |
-| **Merge trains** | Cards stacked on each other ship together when the last one is approved. |
-| **Production** | Optional. On this host or another server over ssh. Without it, shipping means merging to `main`. |
-| **Hotfix cards** | If the production smoke test fails after a deploy, a HOTFIX card goes to the top of the board. |
-| **Full send** | Finished cards are approved and shipped without a preview or your review. Gates and questions are answered automatically. Hard limits stay: production only through the shipper, no `.env` edits, no `git push`, no piping `curl` into a shell. |
-| **Backups** | `make prod-backup` dumps the production database and archives uploads. |
+| **Handover checks** | A station hands over through one tool. The console checks it: code is committed, on the right branch, without conflicts, `make ci` is green, and there are not fewer tests than before. Refused work goes back to the agent with the reason. |
+| **No shipping without tested code** | Ship needs a commit that passed the tests. This rule can't be switched off. New code cancels every older verdict. |
+| **Rights per station** | No code, read code or change code; only certain folders; a test browser; a look at running services; adding packages. Every tool call is checked against the design. |
+| **A clean start** | Each session gets only its station's tools, skills, model and job. Your personal Claude settings and plugins stay out. The console compares what Claude reports with the design and stops a session that differs. |
+| **Loops have a limit** | Every way back says how often, and where the card goes after that. |
+| **Time limits** | Each station has one. The agent is told to hand over; 25 minutes later the card counts as failed. Unfinished work stays on its branch. |
+| **Usage limits** | The console knows your account's 5-hour and weekly use. Close to the limit, one new card at a time starts. Right before it, nothing new starts. |
+| **Survives a restart** | After a restart of the console, agents continue where they were. |
+| **Only Opus, Sonnet and Haiku** | Any other model does not start. |
 
-Details: [components/ship-pipeline.md](components/ship-pipeline.md) and [production.md](production.md).
+What these guards do not cover is in [Security](security.md#a-factory-on-the-engine).
+
+## On a phone
+
+Every page works on a phone, and you can add the console to the home screen.
+
+<img src="assets/screenshots/phone.png" alt="The inbox on a phone" width="300">
 
 ## Many factories
 
@@ -208,19 +204,9 @@ See [chief-janitor.md](chief-janitor.md) and [upgrading.md](upgrading.md).
 
 See [workers.md](workers.md) and [bob.md](bob.md).
 
-## The framework and the mini factory
-
-Two newer ways to run a factory exist beside the kit:
-
-| | What it is | Status |
-|---|---|---|
-| **The framework** | A factory defined by one design file: stations, handovers, paths, starters and shared notes, with no built-in roles. The console is the only one that moves a card. Spec: [designer.md](designer.md). | Runs one of the author's factories. The engine lives in that factory's repository, not here. The HQ shows such factories, the Chief has rules for them, and `lactory sync` refuses to merge the kit into them. |
-| **The mini factory** | `mini/` turns a copy of an existing factory into a small one: two builders that do a whole card themselves, one QA check, a Product chat, a janitor that wakes only on trouble. It was made to cut the tokens each session loads. | Scripts in `mini/` (`apply.mjs`, `register.mjs`, `cutover.sh`), written for the author's own factory. Not offered by `lactory new`. |
-
 ## Not built yet
 
-- **The framework for new factories.** `lactory new` still installs the kit.
-- **Performance loop.** `factory/config.json` has a `layers.perf` entry marked as planned and switched off.
-- **Agents on workers.** A worker's settings contain `lend.agents`, off by default; workers run CI steps only.
-- **Authentication.** Neither the HQ nor the console has a login. See [security.md](security.md).
+- **New factories on this engine.** `lactory new` installs the old kit.
+- **Agents asking each other.** Stations talk through handovers and card notes only.
+- **Login.** Neither the HQ nor the console has one. See [Security](security.md).
 - **Windows hosts** are not supported.

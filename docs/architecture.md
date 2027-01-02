@@ -1,5 +1,7 @@
 # Architecture
 
+> Layers, containers, networking, the HQ and workers are the same for every factory. Where this page speaks of lanes, the foreman and the shipper, it means factories made by `lactory new` (the old kit). The inside of the newer kind is in [The engine](engine.md).
+
 Lactory has three layers: the **HQ** above everything, one **factory** per app, and the app's own **stacks** (dev, previews, production). A fourth, optional part is **workers** on other machines.
 
 ```mermaid
@@ -103,7 +105,7 @@ The registry (`~/.lactory/projects.json`, `lib/registry.mjs`) holds one entry pe
 | `adopted` | `lactory adopt` | Runs the console container of a factory with its own layout. Synced only if its team and janitor trees are registered. |
 | `linked` | `lactory link` | Only observes it through its API. Never started, stopped or synced. |
 
-Three flags change this. A factory whose state reports `line` runs on [the framework](designer.md): the HQ reads its own summary and the kit is never synced into it. An entry with `mini` or with production directories keeps its app containers to itself: `lactory start` and `stop` touch only the console (`ownsStack` in `lib/runtime.mjs`). An `archived` entry is a saved old factory and is not shown in the HQ.
+Three flags change this. A factory whose state reports `line` runs on [the newer engine](engine.md): the HQ reads its own summary and the kit is never synced into it. An entry with `mini` or with production directories keeps its app containers to itself: `lactory start` and `stop` touch only the console (`ownsStack` in `lib/runtime.mjs`). An `archived` entry is a saved old factory and is not shown in the HQ.
 
 ## A factory on disk
 
@@ -223,4 +225,4 @@ Nothing uses cron. The servers run their own timers:
 - The Chief does not run while no factory exists, nor while it sees a factory in Avenger mode. It does not see factories made with `lactory new` ([why](avengers.md#when-the-chief-pauses)).
 - The lean pipeline limits hand-overs: each one loads the session's context again.
 - Sessions start fresh when idle with a large context, instead of carrying it on.
-- Usage limits are tracked for the whole account; see [features](features.md#quality-and-safety).
+- Usage limits are tracked for the whole account; see [features](features.md#limits-and-safety).

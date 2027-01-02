@@ -73,6 +73,8 @@ Run from the repository inside the HQ.
 
 ## The factory CLI
 
+> **Old kit.** This part describes factories made by `lactory new`. For the newer kind, see [the engine's command line](engine.md#the-command-line).
+
 `node factory/bin/factory.mjs <command>`, run in a factory's tree. Every command writes an event, so the console updates live.
 
 | Command | What it does |

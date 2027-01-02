@@ -1,5 +1,7 @@
 # Factory console
 
+> **This page describes the old kit**, the kind of factory `lactory new` installs today. The newer factory works differently: see [Features](../features.md) and [The engine](../engine.md).
+
 The console is the server that runs one factory. It is a single Node process with no dependencies: `kit/factory/server/server.mjs`. Each factory has its own copy, in its own container `af-<slug>`.
 
 It does four jobs:

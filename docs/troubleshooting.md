@@ -44,6 +44,8 @@ lactory logs <slug>       # a console's log
 
 ## Cards and shipping
 
+> **Old kit.** This part describes factories made by `lactory new`. For the newer kind, see [Inbox](features.md#inbox) and [the Janitor](features.md#the-janitor).
+
 | Symptom | Cause | Fix |
 |---|---|---|
 | A card stays in *building* for a long time | CI waits for the host-wide heavy lock, or the lane is stuck | Look at the lane's conversation. Ask the janitor: `lactory tell <slug> janitor "T-12 seems stuck"` |

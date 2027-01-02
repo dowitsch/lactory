@@ -1,5 +1,7 @@
 # Ship pipeline
 
+> **This page describes the old kit**, the kind of factory `lactory new` installs today. The newer factory works differently: see [Features](../features.md) and [The engine](../engine.md).
+
 How a change gets from a branch to production: the CI gate, previews, merge trains, the shipper and the deploy.
 
 ```mermaid

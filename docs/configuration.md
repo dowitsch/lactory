@@ -120,6 +120,8 @@ Production and previews are explained in [production.md](production.md).
 
 ## `factory/config.json`, one factory's behaviour
 
+> **Old kit.** This part describes factories made by `lactory new`. For the newer kind, see [The design](designer.md#the-file) and [the engine's settings](engine.md#settings).
+
 In the factory's tree. Changes go through the janitor's flow, or `scripts/factory-apply.sh`. The console reads it from its own checkout of `main`.
 
 | Key | Default | Meaning |

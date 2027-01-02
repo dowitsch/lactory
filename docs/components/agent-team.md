@@ -1,5 +1,7 @@
 # Agent team
 
+> **This page describes the old kit**, the kind of factory `lactory new` installs today. The newer factory works differently: see [Features](../features.md) and [The engine](../engine.md).
+
 A factory's work is done by two kinds of Claude Code session:
 
 - **Lanes** are long-lived sessions the console starts. Each has a role, a prompt and its own git worktree.

@@ -1,5 +1,7 @@
 # Bob — optional in-app user support lane
 
+> **This page describes the old kit**, the kind of factory `lactory new` installs today. The newer factory works differently: see [Features](features.md) and [The engine](engine.md).
+
 Bob is a read-only support agent that your **app's users** talk to (not you). It is off by default. How it works:
 
 - Your app posts its users' messages to the factory console.

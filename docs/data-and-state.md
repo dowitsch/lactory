@@ -37,7 +37,7 @@ flowchart LR
 | `logs/new-<slug>.log`, `.json` | text, JSON | The setup log of `lactory new`, and the request for *Try again* |
 | `designs/` | JSON | Factory designs you saved |
 | `usage-limit.jsonl` | JSONL | The account's 5-hour and weekly Claude usage, appended by every session on the host |
-| `library/skills/<name>/<version>/` | folders | The skill library of the framework; a saved version never changes |
+| `library/skills/<name>/<version>/` | folders | The skill library of factories on the newer engine; a saved version never changes |
 | `archive/<slug>-<date>/` | git bundle, files | A factory saved by `mini/cutover.sh` before it was replaced |
 | `chief/session.json` | JSON | The Chief's session id, last run, cost, inbox offset |
 | `chief/events.jsonl` | JSONL | The Chief's chat, tool lines and reports; trimmed to the last 2000 |
@@ -80,6 +80,8 @@ Writes that two processes share go through a temporary file and a rename, or a l
 | `docs/specs/T-x-*.md` | The spec of every card that was built |
 
 ### Runtime state: `app/factory/state/` (not in git)
+
+> **Old kit.** This part describes factories made by `lactory new`. For the newer kind, see [the engine's files](engine.md#files).
 
 | Path | Content |
 |---|---|

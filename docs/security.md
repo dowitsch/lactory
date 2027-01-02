@@ -21,9 +21,24 @@ If the machine holds anything precious, run Lactory under a dedicated Linux user
 | The network | yes | Containers use the host network on Linux |
 | Files outside your home | only the Lactory repository | Mounted too if it lives outside your home |
 
-Lanes run Claude Code with `--permission-mode bypassPermissions` (`runner.permissionMode` in `factory/config.json`). What limits them is the hooks below.
+Lanes run Claude Code with `--permission-mode bypassPermissions` (`runner.permissionMode` in `factory/config.json`). What limits them is the hooks described under [Guards of the old kit](#guards-of-the-old-kit). A factory on the engine uses `default` mode and its own [permission check](#a-factory-on-the-engine).
 
-## Guards
+## A factory on the engine
+
+The newer kind of factory ([The engine](engine.md)) replaces the hooks below with one permission check per tool call, made from the design. It fails closed: if the check can't run, the tool doesn't run.
+
+- **Every session:** no `git push`, no deploy or production commands, no `.env` files or keys by name, no deleting of volumes or databases, no `curl | sh`, no subagents, and only the station's own skills.
+- **Reading stations** may run only a list of read commands.
+- **Writing stations** may run any other shell command, and edit files only in their own workspace and `/tmp`. They can't change the factory's own code, the safety rules or the design. The finished change is checked for that again.
+- **The Janitor** has the widest shell. Its edit tools are limited to the factory's own files (`factory/`, `scripts/`, `docs/`, `Makefile`, `CLAUDE.md`), but a shell command from it can write elsewhere.
+
+The checks look at the text of a command. A writing station or the Janitor can run a script, and what the script does is not checked; `docker` and `sudo` are not blocked for them either. So this is a strong rail against mistakes, not a sandbox.
+
+**Nothing waits for your approval unless the design says so.** In a design without a *You decide* station, work that passes its checks goes live by itself.
+
+The sections on network, secrets, workers and production apply to both kinds.
+
+## Guards of the old kit
 
 ### In every factory: `kit/.claude/hooks/guard.mjs`
 

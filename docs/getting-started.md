@@ -82,6 +82,8 @@ Only one HQ can run per computer. If another checkout already runs one, the inst
 
 ## Create your first factory
 
+> **What you get:** `lactory new` installs [the old kit](components/kit-features.md). The newer factory with the Design page ([Features](features.md)) can't be created with it yet.
+
 In the HQ, click **New factory**. Give it a name, say who uses the app and for what, and pick a factory design:
 
 - **Standard:** the full team.
@@ -113,25 +115,26 @@ Every step can be repeated. If setup stops, run the same command again, or press
 
 1. Open the factory in the HQ and go to the **Product** chat.
 
-   ![Product chat with a request and the card it created](assets/screenshots/product-chat.png)
+   ![Product chat with a request and the card it created](assets/screenshots/old-kit/product-chat.png)
 
 2. Describe what you want. Product asks a few questions, writes the spec and adds cards.
 3. The foreman picks the top card. Planning, building, CI and reviews happen without you. Watch it on the **Factory** page or in **Pulse**.
 4. When the card reaches **Waiting**, it has a preview link. The seed login on every preview is `test@example.com` / `password`.
 5. Open the card. Press **Approve & ship**, or **Send feedback** to send it back.
 
-   ![Card panel with Approve and ship](assets/screenshots/card-review.png)
+   ![Card panel with Approve and ship](assets/screenshots/old-kit/card-review.png)
 
 6. The shipper merges the card, runs the tests on the merged result, deploys if production is configured and smoke-tests it. The card moves to **Done**.
 
 If an agent needs a decision from you, such as a new dependency, it appears in the **Inbox** as a card with Approve and Reject:
 
-![An approval request in the Builder's conversation](assets/screenshots/approval-gate.png)
+![An approval request in the Builder's conversation](assets/screenshots/old-kit/approval-gate.png)
 
 ## Next steps
 
 - Turn on **Full send** in Settings and finished cards ship without waiting for you.
 - Add a production target: [production.md](production.md).
+- See everything this factory can do: [components/kit-features.md](components/kit-features.md).
 - Change the team: [components/factory-designer.md](components/factory-designer.md).
 - Lend a second machine's CPU: [workers.md](workers.md).
 

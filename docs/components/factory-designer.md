@@ -1,16 +1,16 @@
 # Factory designer
 
-> This page describes the designer that is in the kit and that `lactory new` installs. Its successor, with stations and paths instead of built-in teams, is specified in [The framework](../designer.md). It runs one factory today; its engine is not in this repository yet.
+> **This page describes the old kit**, the kind of factory `lactory new` installs today. The newer factory works differently: see [Features](../features.md) and [The engine](../engine.md).
 
 The **Factory** page of the console shows how a factory is organised and lets you change it. The design is data: `factory/design.json` on `main`. The console runs from it and the hooks enforce it, so the picture is what happens.
 
-![The Factory page in Edit mode](../assets/screenshots/factory-edit.png)
+![The Factory page in Edit mode](../assets/screenshots/old-kit/factory-edit.png)
 
 ## Watch and Edit
 
 **Watch** shows the map with live state: what each team does now, the board counts, the last thing that went live. *How a card travels* replays the route of a card. *Allowed* shows the rights; *Last 24 h* shows who really talked to whom.
 
-![The Factory page in Watch mode](../assets/screenshots/factory-watch.png)
+![The Factory page in Watch mode](../assets/screenshots/old-kit/factory-watch.png)
 
 **Edit** has these tools:
 

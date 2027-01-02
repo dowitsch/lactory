@@ -17,7 +17,7 @@ git -C <lactory checkout> diff <from> <to> -- kit/<file>
 |---|---|
 | `--dry-run` | Lists the files that would change |
 | `syncHold: "<why>"` in the factory's registry entry | The sync answers `held`. `--force` overrides it |
-| Factory runs on the framework | Refused: the kit is never merged into it |
+| Factory runs on the newer engine | Refused: the kit is never merged into it |
 | Linked factory | Refused: change it through its janitor |
 
 **Project-owned files, never touched by sync:**
