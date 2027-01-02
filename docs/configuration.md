@@ -17,11 +17,13 @@ Set them in the shell before `./lactory up`. All are optional.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AF_HQ_PORT` | `4300` | The HQ's port |
+| `AF_HQ_PORT` | `4300` | The HQ's port. See the note below before you change it |
 | `AF_HQ_BIND` | `127.0.0.1` | The address the HQ listens on. `0.0.0.0` exposes it; do that only on a trusted network |
 | `AF_HOME` | `~/.lactory` | The state folder. On a machine set up before the rename, `~/.agent-factory` is used while it holds the registry |
 | `AF_FACTORIES` | `~/factories` | Where new factories are created |
 | `AF_IMAGE` | `lactory:latest` | The image tag |
+
+**Another HQ port and workers.** Factory containers are not told about `AF_HQ_PORT`: they look for the HQ at `http://127.0.0.1:4300`. On another port CI steps are not handed to [workers](workers.md) and run locally, and `hq/restart-when-idle.sh` looks at the wrong port unless you set `HQ_URL`. Keep 4300 if you use workers.
 | `AF_USER_HOME` | your home | The home mounted into the containers |
 | `AF_NETWORK` | `host` on Linux, `container:af-net` on macOS | The network mode of the HQ and the consoles |
 | `AF_LOCAL` | empty; `1` on macOS and after `install.sh` | Own-computer mode: `localhost` links, ports closed to the network, a Live version on this machine |
@@ -129,6 +131,7 @@ In the factory's tree. Changes go through the janitor's flow, or `scripts/factor
 | `janitor.enabled`, `janitor.model`, `janitor.everyMinutes` | `true`, `opus`, `0` | `0` means no own schedule: it is woken on trouble and by the Chief |
 | `ux.enabled`, `ux.model`, `ux.autoShip` | `true`, `opus`, `false` | With `autoShip` off, each UX result waits for your Approve |
 | `bob.enabled`, `bob.model` | `false`, `sonnet` | The support lane |
+| `avengers.enabled`, `avengers.model`, `avengers.dir` | `true`, `opus`, `<factory>/lane-avengers` | The Avengers. Not in the file by default; the team's model in the designer wins |
 | `dependencies.composerMonthly`, `dependencies.npmWeekly` | `50000` | Downloads above which `factory dep` clears a package |
 | `voice.ttsModel`, `voice.sttModel`, `voice.dailyChars`, `voice.maxChars`, `voice.lanes` | see file | Voice models, budget and a voice per lane |
 | `verifyBeforeStop` | `true` | The Stop gate |

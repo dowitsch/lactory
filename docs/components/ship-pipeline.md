@@ -6,12 +6,14 @@ How a change gets from a branch to production: the CI gate, previews, merge trai
 flowchart LR
   branch[feat/T-x] --> ci[make ci]
   ci --> rev[Reviews]
-  rev --> pv[Preview]
+  rev --> use[Used once by QA]
+  use --> pv[Preview]
   pv --> ok{Approve}
   ok -->|feedback| branch
   ok --> merge[Merge into main<br/>in the ship worktree]
   merge --> t[Tests on the merged tree]
-  t --> dep[Deploy]
+  t --> bk[Backup check]
+  bk --> dep[Deploy]
   dep --> main[Move main]
   main --> smoke[Production smoke test]
   smoke --> done([Done, preview removed])
@@ -40,6 +42,7 @@ How it stays fast and honest:
 - **Cache.** A step whose inputs did not change since its last green run in this tree is skipped (`scripts/ci-cache-key.sh`). `CI_NOCACHE=1` forces it.
 - **Remote.** Steps listed in `CI_REMOTE` go to a worker when one is free. `AF_REMOTE=0` turns that off. See [workers](../workers.md).
 - **Heavy lock.** PHPStan and Pest run one at a time across all lanes on the host. A waiter gives up after 30 minutes and runs anyway.
+- **Hand-run steps too.** A bare `make types` or `make test` from a builder also tries a worker first, then runs locally (`scripts/remote-first.sh`).
 - **Lane mode.** In a lane worktree there is no dev stack; each step runs in a one-off container of the dev image.
 - **Events.** The result is written as `ci-pass` or `ci-fail`. The Stop hook reads it: an agent cannot finish while code changed since the last green run.
 
@@ -73,10 +76,11 @@ The console starts `scripts/ship.sh T-x` for every approved card. It never touch
 2. **Merge.** The card's branch is merged in. A conflict in a factory file keeps `main`'s version; any other conflict sends the card back (exit 3). A merge that fails for another reason stops everything (exit 8).
 3. **Tests may not shrink.** The number of Pest tests and assertions in `tests/` must not drop, unless a card note contains `tests-removed: <why>`.
 4. **Tests on the merged result**, in the dev image. A failure sends the card back to *changes* with a summary (exit 4).
-5. **Deploy** this exact tree, if `PROD_URL` is set. A failure leaves the card approved (exit 5).
-6. **Move `main`.** If `main` moved meanwhile, the new commits are folded in. A deployed commit is never left outside `main`.
-7. **Production smoke test.** `scripts/prod-smoke.php` requests every page as guest and as user, and checks for pending migrations and header size. A failure does not roll back: the card is done and a HOTFIX card goes to the top of the board.
-8. **Clean up.** The preview is removed. Cards that rode in front are marked done. Notes starting with `SETUP:` are sent to you as a notification.
+5. **Backup check.** If a migration that is new since the old `main` removes data (drop, delete, truncate), production is backed up first. Without a good backup nothing goes live (exit 9). `scripts/backup-before-drop.sh`.
+6. **Deploy** this exact tree, if `PROD_URL` is set. A failure leaves the card approved (exit 5).
+7. **Move `main`.** If `main` moved meanwhile, the new commits are folded in. A deployed commit is never left outside `main`.
+8. **Production smoke test.** `scripts/prod-smoke.php` requests every page as guest and as user, and checks for pending migrations and header size. A failure does not roll back: the card is done and a HOTFIX card goes to the top of the board.
+9. **Clean up.** The preview is removed. Cards that rode in front are marked done. Notes starting with `SETUP:` are sent to you as a notification.
 
 Each ship log ends with step timings.
 

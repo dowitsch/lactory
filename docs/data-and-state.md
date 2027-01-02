@@ -36,6 +36,9 @@ flowchart LR
 | `chief-inbox.jsonl` | JSONL | Messages from factory janitors to the Chief |
 | `logs/new-<slug>.log`, `.json` | text, JSON | The setup log of `lactory new`, and the request for *Try again* |
 | `designs/` | JSON | Factory designs you saved |
+| `usage-limit.jsonl` | JSONL | The account's 5-hour and weekly Claude usage, appended by every session on the host |
+| `library/skills/<name>/<version>/` | folders | The skill library of the framework; a saved version never changes |
+| `archive/<slug>-<date>/` | git bundle, files | A factory saved by `mini/cutover.sh` before it was replaced |
 | `chief/session.json` | JSON | The Chief's session id, last run, cost, inbox offset |
 | `chief/events.jsonl` | JSONL | The Chief's chat, tool lines and reports; trimmed to the last 2000 |
 | `chief/kit-tree/` | git worktree | Where the Chief edits the kit |
@@ -88,7 +91,7 @@ Writes that two processes share go through a temporary file and a rename, or a l
 | `runner*.json` | Each lane's Claude session id and queue |
 | `design-active.json`, `design-move.json` | The design the console runs, and a move in progress |
 | `teams.json` | When your own teams last ran and what they saw |
-| `shared/` | Shared files of the design and handover notes |
+| `shared/` | Shared files of the design, handover notes, `avenger-report.md` and the loop briefs `loop-<lane>.md` |
 | `specs/` | Spec drafts from Product |
 | `context/` | Files you dropped into a chat |
 | `previews/<card>/` | Each preview's source, environment, build log and URL |
@@ -152,7 +155,7 @@ Schema changes are ordinary Laravel migrations in each app, written by the team 
 | 2 | `~/.lactory/projects.json`, `claude-token`, `chief/` | The registry and the Chief's memory |
 | 3 | `app/factory/state/board.json` | Open cards. Everything else in `state/` is history or can be rebuilt |
 
-Nothing in Lactory makes these backups for you, apart from `make prod-backup` when the team or you run it.
+Lactory makes no scheduled backups. The only automatic one is `make prod-backup`, which the shipper runs before it deploys a migration that removes data. For everything else, set up your own.
 
 ## Removing things
 

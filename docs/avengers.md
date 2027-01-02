@@ -8,7 +8,7 @@ Everything else pauses.
 |---|---|---|
 | Builders A/B, UX loop, Product, Quick, Bob, own teams | work | **paused**: a running turn stops now and resumes later; messages wait in their queue |
 | Janitor (factory) | wakes on trouble | **asleep**; debriefs every lane when the mode ends |
-| Chief Janitor (HQ) | hourly + wake-ups | **asleep** while any factory is in Avenger mode (the limit is per account); the human can still write to it |
+| Chief Janitor (HQ) | hourly + wake-ups | **asleep** while it sees a factory in Avenger mode (the limit is per account; see [below](#when-the-chief-pauses)); the human can still write to it |
 | Avengers | work **only when the human writes to them** (senior-only jobs) | take cards from the board like a builder lane (lane `avengers`, own tree), decide alone |
 | Shipping approved cards, previews, workers | as usual | as usual (no tokens) |
 
@@ -18,6 +18,13 @@ ui-designer, laravel-engineer, vue-engineer, test-engineer, code-reviewer (one e
 members, the leader's model or switch the team off. Subagents run on the leader's model too
 (`CLAUDE_CODE_SUBAGENT_MODEL`, and the prompt tells the leader to pass the model on every Agent call).
 `config.json` → `avengers: { enabled, model, dir }` (dir = their worktree; default `PROJECT_HOME/lane-avengers`).
+
+## When the Chief pauses
+The HQ finds the mode by reading `factory/state/avenger.json` in the factory's tree, and it only knows that tree for
+registry entries with a `team` field (`avengerFactories()` in `hq/chief.mjs`). Adopted factories registered with `--root`,
+links made with `--team` and mini factories have one. **Factories made with `lactory new` do not, so the Chief keeps its
+schedule while they are in Avenger mode.** To save its tokens as well, set `"enabled": false` in `~/.lactory/chief.json`
+until the week is over. While the Chief is paused, **Run now** is skipped too; only a message from you reaches it.
 
 ## Taking over paused work
 - **Builder cards**: no free card → the Avengers take over the top in-progress card of a paused builder lane (A/B) and work

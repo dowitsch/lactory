@@ -9,7 +9,7 @@ flowchart TB
   subgraph host[Host: Linux server or Mac]
     subgraph hqc[Container af-hq]
       hq[HQ server<br/>hq/server.mjs]
-      chief[Chief Janitor<br/>claude -p, resumed]
+      chief[Chief Janitor<br/>claude -p]
       hq --- chief
     end
 
@@ -44,7 +44,7 @@ flowchart TB
 | **Host command** | `lactory` (bash), `lib/host-env.sh` | on the host | Building the image, starting the HQ, login. Passes everything else to the CLI inside the HQ. |
 | **CLI** | `bin/lactory` | inside `af-hq` | Creating, starting, stopping, syncing and messaging factories. |
 | **HQ** | `hq/server.mjs`, `hq/public/` | container `af-hq`, port 4300 | The registry, the overview, the proxy to each console, directives, the host monitor, the worker pool. |
-| **Chief Janitor** | `hq/chief.mjs`, `hq/chief.md`, `hq/chief-guard.mjs` | a headless `claude -p` session inside `af-hq`, resumed across runs | The health of all factories and the shared kit. |
+| **Chief Janitor** | `hq/chief.mjs`, `hq/chief.md`, `hq/chief-guard.mjs` | a headless `claude -p` session inside `af-hq`, resumed when the last run is recent | The health of all factories and the shared kit. |
 | **Factory console** | `kit/factory/server/` | container `af-<slug>`, port 4300 + slot | One app's board, lanes, gates, shipper and UI. |
 | **Lanes** | `kit/factory/server/runner.mjs` | one headless `claude -p` session per lane, inside the factory container | Building, product chat, quick fixes, upkeep, UX, support. |
 | **Factory CLI** | `kit/factory/bin/factory.mjs` | called by agents and scripts | The board, gates, stages, learnings. Every command writes an event. |
@@ -102,6 +102,8 @@ The registry (`~/.lactory/projects.json`, `lib/registry.mjs`) holds one entry pe
 | `managed` | `lactory new` | Runs its console container, syncs the kit, proxies it. |
 | `adopted` | `lactory adopt` | Runs the console container of a factory with its own layout. Synced only if its team and janitor trees are registered. |
 | `linked` | `lactory link` | Only observes it through its API. Never started, stopped or synced. |
+
+Three flags change this. A factory whose state reports `line` runs on [the framework](designer.md): the HQ reads its own summary and the kit is never synced into it. An entry with `mini` or with production directories keeps its app containers to itself: `lactory start` and `stop` touch only the console (`ownsStack` in `lib/runtime.mjs`). An `archived` entry is a saved old factory and is not shown in the HQ.
 
 ## A factory on disk
 
@@ -192,9 +194,9 @@ Nothing uses cron. The servers run their own timers:
 
 | Where | Every | What |
 |---|---|---|
-| HQ | 60 s | Chief tick: start the hourly run when due and at least one factory exists |
+| HQ | 60 s | Chief tick: start the scheduled run when due and at least one factory exists; watch for alarms in the Chief's inbox and for mini factories whose console stopped answering |
 | HQ | 60 s | Directive engine: measure progress on the boards, wake the Chief when due or stalled |
-| HQ | 30 s | Host monitor and CPU governor (`lib/host.mjs`) |
+| HQ | 30 s | Host monitor, disk check and CPU governor (`lib/host.mjs`) |
 | HQ | 5 s | Worker pool diagnosis |
 | Console | 300 ms | Read new events, hand out cards, answer gates under full send, wake teams, ship approved cards |
 | Console | 10 min | Health probe; a new ❌ finding wakes the janitor |
@@ -217,4 +219,7 @@ Nothing uses cron. The servers run their own timers:
 - Lane prompts live in `factory/prompts/*.md` and area rules in `factory/rules/*.md`. Rules are read when needed instead of being loaded into every session.
 - A hook refuses a builder dispatch that names no files to work on (`brief-gate.mjs`).
 - `janitor-deep.mjs` finds token leaks in the raw transcripts.
-- The Chief does not run while no factory exists.
+- The Chief does not run while no factory exists, nor while it sees a factory in Avenger mode. It does not see factories made with `lactory new` ([why](avengers.md#when-the-chief-pauses)).
+- The lean pipeline limits hand-overs: each one loads the session's context again.
+- Sessions start fresh when idle with a large context, instead of carrying it on.
+- Usage limits are tracked for the whole account; see [features](features.md#quality-and-safety).

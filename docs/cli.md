@@ -88,6 +88,7 @@ Run from the repository inside the HQ.
 | `learn "<rule>"` | Record a rule for every later session |
 | `dep composer\|npm <package>` | Check whether a package is cleared for installing |
 | `fullsend [on\|off]` | Show or switch full send |
+| `avenger` | Print whether Avenger mode is on. Read-only: only you switch it, in Settings |
 | `tell <lane> "…"` / `say "…"` / `report "…"` | Message a lane, set the janitor's bubble, send a report |
 | `chief "…"` | Write to the Chief Janitor's inbox |
 | `ux run on\|off` / `ux status` / `ux candidate "…" --note "…"` | The UX lane |

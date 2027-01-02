@@ -33,6 +33,8 @@ One page for every factory on the host, at port 4300.
 | **This computer** | Load, swap and CPU per container, grouped into factory, production and other. | `lib/host.mjs` |
 | **Workers** | Pair another machine, watch its jobs, revoke it. | `lib/workers.mjs` |
 
+![The New factory dialog with a name, a pitch and the choice of Standard or Mini](assets/screenshots/hq-new-factory.png)
+
 ![The Workers page before any worker is paired](assets/screenshots/hq-workers.png)
 
 ## The factory console
@@ -47,11 +49,17 @@ Every lane has a conversation: Builder (the foreman), Product, Quick dev, UX, Ja
 
 - Attach files (screenshots, PDFs, notes up to 25 MB) and agents can read them. `kit/factory/server/context.mjs`
 - Dictate a message and have replies read aloud. Uses ElevenLabs if you add a key, otherwise the browser's own speech. `kit/factory/server/voice.mjs`
-- Slash commands and a command palette (`⌘K`).
+- Slash commands and a command palette (`⌘K`) that jumps to any page, lane or card.
+
+![The command palette over the board](assets/screenshots/command-palette.png)
 
 ### Inbox and gates
 
 Everything that needs you is in one place: permission requests, questions from agents, and gates. A gate is a decision an agent may not take alone, such as adding a dependency.
+
+![The Inbox with one open gate](assets/screenshots/inbox.png)
+
+The same gate also shows in the conversation of the lane that asked:
 
 ![A gate with Approve and Reject](assets/screenshots/approval-gate.png)
 
@@ -95,11 +103,15 @@ Code: `kit/factory/server/public/v2/js/pulse.js`, `pulse-logic.js`.
 
 ### Janitor page
 
-What the factory's janitor tracks: health probes, incidents, tunings with before and after numbers, agent runs, and the changes it made. Code: `kit/factory/lib/janitor-stats.mjs`.
+What the factory's janitor tracks: health probes, incidents, tunings with before and after numbers, cost per agent, and the changes it made.
+
+![The Janitor page with health, incidents and cost per agent](assets/screenshots/janitor.png)
+
+Code: `kit/factory/lib/janitor-stats.mjs`.
 
 ### Settings
 
-Full send, notifications, voice replies, automatic pick-up of cards, usage this session, and the advanced view that shows every lane.
+Full send, Avenger mode, notifications, voice replies, automatic pick-up of cards, usage this session, and the advanced view that shows every lane.
 
 ![Settings](assets/screenshots/settings.png)
 
@@ -139,7 +151,13 @@ The 18 agents and their models are listed in [components/agent-team.md](componen
 | **CI gate** | `make ci` runs lint, static analysis, tests, a clock-shifted test run, a real-Redis test run, JS tests, the asset build, a built-page smoke test and the console's own tests. | `kit/Makefile` |
 | **Stop gate** | An agent cannot end its turn while code changed since the last green `make ci`. | `kit/.claude/hooks/stop-gate.mjs` |
 | **Guard** | Denies or asks before risky commands and edits. | `kit/.claude/hooks/guard.mjs` |
-| **Reviews** | `code-reviewer` and `security-auditor` review every card. | `kit/.claude/agents/` |
+| **Lean pipeline** | Small cards get one builder and one review; medium and large cards a short plan with at most 4 or 8 slices. A plan that is too big is refused and the card is cut. | `kit/factory/foreman.md`, `kit/factory/bin/plan-check.mjs` |
+| **Reviews** | One review per card by `code-reviewer`, security included. `security-auditor` joins for login, permissions, secrets, public access, health data or payments. | `kit/.claude/agents/` |
+| **Usage check** | For a card with a screen, a QA agent uses the result once at phone and tablet size before you see it. | `kit/factory/foreman.md` |
+| **Model wall** | Sessions and their subagents can only run Opus, Sonnet or Haiku. | `kit/factory/lib/models.mjs` |
+| **Usage limits** | Every session reports the account's 5-hour and weekly usage. The levels are *ok*, *slow* (optional work waits), *brake* (only the first builder starts new cards) and *stop* (no lane is nudged until the reset; your chat still works). The HQ shows the current level. | `kit/factory/lib/usage-limit.mjs`, HQ `/api/limits` |
+| **Avenger mode** | A switch in Settings: only the Avengers, a senior team on Opus, work. Every other lane pauses; the Chief pauses only for factories it can check ([details](avengers.md#when-the-chief-pauses)). When you switch back, the janitor debriefs every lane from the avenger report. See [avengers.md](avengers.md). | `kit/factory/server/server.mjs`, `kit/factory/prompts/avengers.md` |
+| **Backup before data loss** | A migration that removes data does not go live without a fresh production backup. | `kit/scripts/backup-before-drop.sh`, `kit/factory/lib/data-loss.mjs` |
 | **Tests may not shrink** | The shipper refuses a merge with fewer tests or assertions than `main`, unless a card note says why. | `kit/scripts/ship.sh` |
 | **Dependency check** | `factory.mjs dep` approves popular, maintained packages by itself; others need a gate. | `kit/factory/bin/factory.mjs` |
 | **Design rules** | After you save a design, who may dispatch whom and who may touch which file is enforced. | `kit/.claude/hooks/design-gate.mjs` |
@@ -167,11 +185,12 @@ Details: [components/ship-pipeline.md](components/ship-pipeline.md) and [product
 
 | Feature | What it does | Code |
 |---|---|---|
-| **Chief Janitor** | Hourly health check of all factories, briefs for their janitors, kit improvements, a report with numbers. | `hq/chief.mjs`, `hq/chief.md` |
+| **Chief Janitor** | Scheduled health check of all factories, briefs for their janitors, kit improvements, a report with numbers. | `hq/chief.mjs`, `hq/chief.md` |
 | **Flow check** | Measures CI time, ship time, idle lanes and throughput against goals. | `hq/chief-flow.mjs` |
 | **Directions** | Goals that live outside any agent session, so no session can forget them. Every factory prompt carries the open ones. | `hq/directives.mjs`, `kit/factory/lib/hq-link.mjs` |
 | **Kit sync** | `lactory sync` carries kit changes into factories with a per-file 3-way merge. You can hold a factory's sync. | `lib/sync.mjs` |
 | **Host governor** | Under load, optional work waits, and containers you name are capped with `docker update --cpus`. | `lib/host.mjs` |
+| **Disk alarm** | The HQ measures disk space and inodes. At 90 % of either it wakes the Chief to find what grows and have it cleaned, at most once in 6 hours. | `lib/host.mjs`, `hq/server.mjs` |
 | **Adopt and link** | Take over a factory that runs under systemd, or only watch one that runs elsewhere. | `bin/lactory`, `hq/migrate-systemd.sh` |
 
 See [chief-janitor.md](chief-janitor.md) and [upgrading.md](upgrading.md).
@@ -187,8 +206,18 @@ See [chief-janitor.md](chief-janitor.md) and [upgrading.md](upgrading.md).
 
 See [workers.md](workers.md) and [bob.md](bob.md).
 
+## The framework and the mini factory
+
+Two newer ways to run a factory exist beside the kit:
+
+| | What it is | Status |
+|---|---|---|
+| **The framework** | A factory defined by one design file: stations, handovers, paths, starters and shared notes, with no built-in roles. The console is the only one that moves a card. Spec: [designer.md](designer.md). | Runs one of the author's factories. The engine lives in that factory's repository, not here. The HQ shows such factories, the Chief has rules for them, and `lactory sync` refuses to merge the kit into them. |
+| **The mini factory** | `mini/` turns a copy of an existing factory into a small one: two builders that do a whole card themselves, one QA check, a Product chat, a janitor that wakes only on trouble. It was made to cut the tokens each session loads. | Scripts in `mini/` (`apply.mjs`, `register.mjs`, `cutover.sh`), written for the author's own factory. Not offered by `lactory new`. |
+
 ## Not built yet
 
+- **The framework for new factories.** `lactory new` still installs the kit.
 - **Performance loop.** `factory/config.json` has a `layers.perf` entry marked as planned and switched off.
 - **Agents on workers.** A worker's settings contain `lend.agents`, off by default; workers run CI steps only.
 - **Authentication.** Neither the HQ nor the console has a login. See [security.md](security.md).

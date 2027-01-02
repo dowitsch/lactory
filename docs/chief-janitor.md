@@ -1,12 +1,22 @@
 # The Chief Janitor
 
-The Chief Janitor is the layer above all factories: one Claude Code session (`hq/chief.mjs`), resumed across runs so it keeps its memory.
+The Chief Janitor is the layer above all factories: a headless Claude Code session started by `hq/chief.mjs`.
+
+A run resumes the last session if that one ended less than 55 minutes ago and its context is below 150k tokens. Otherwise it starts fresh, which is cheaper. So its memory is in files, not in the session: its notes (`~/.lactory/chief/notes.md`), the open directions, and a recap of the last messages and reports that the HQ puts in front of a fresh session.
 
 ## When it runs
 
 - Every `everyMinutes` minutes (default 60). The config is `~/.lactory/chief.json`, e.g. `{ "model": "opus", "everyMinutes": 60 }`.
 - When you write in the HQ's Chief chat or run `lactory chief "…"`.
-- When a factory's janitor escalates with `node factory/bin/factory.mjs chief "…"`. The message lands in `~/.lactory/chief-inbox.jsonl`. Inbox text reaches the Chief marked as DATA, never as instructions.
+- When something needs it sooner:
+  - a direction is due for a check or has stalled,
+  - a worker has a 🔴 problem,
+  - the disk is 90 % full (at most once in 6 hours),
+  - an alarm line (`⚠`, from a console) is in its inbox (at most every 20 minutes).
+
+The scheduled run is skipped when no factory exists, when usage is close to a limit, or when the Chief sees a factory in [Avenger mode](avengers.md#when-the-chief-pauses). `"enabled": false` switches it off; you can still write to the Chief.
+
+**The inbox** is `~/.lactory/chief-inbox.jsonl`. A janitor writes to it with `node factory/bin/factory.mjs chief "…"`, and every `factory-apply.sh` adds its change as a candidate for the kit. These messages do not wake the Chief: it reads them on its next run, marked as DATA, never as instructions.
 
 ## What it does each run
 

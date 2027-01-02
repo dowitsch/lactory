@@ -17,8 +17,9 @@ There is nothing to install: no `node_modules`, no build step, no bundler.
 
 | Command | What it does |
 |---|---|
-| `npm test` | `node --test 'test/*.test.mjs'` (77 tests: HQ, CLI, workers, host environment), then the kit's console tests in `kit/factory/test/` (255 tests). No network, no Docker, about 15 seconds |
-| `npm run lint:sh` | `bash -n` on every shell script |
+| `npm test` | `node --test 'test/*.test.mjs'` (96 tests: HQ, CLI, workers, host environment, the mini factory), then the kit's console tests in `kit/factory/test/` (284 tests). No network, no Docker. The two parts are joined with `&&`: on macOS the first one fails (see [Tests](#tests)) and the second never starts |
+| `cd kit/factory && node --test 'test/*.test.mjs'` | Only the kit's console tests. Use this on macOS |
+| `npm run lint:sh` | `bash -n` on the shell scripts, except those in `mini/` |
 | `npm run hq` | `node hq/server.mjs` |
 | `bash test/worker-e2e.sh` | A real HQ, a worker and jobs: pair, run, fail, stop, kill, fall back. Needs Docker |
 | `bash test/mac-net-probe.sh` | Checks which containers can reach which on a Mac |
@@ -44,23 +45,27 @@ This gives you the HQ's UI against an empty scratch registry. Notes:
 Copy the kit somewhere, make it a git repository and start the server without `FACTORY_RUNNER`:
 
 ```bash
-mkdir -p /tmp/demo && cp -R kit /tmp/demo/app && cd /tmp/demo/app
+mkdir -p /tmp/demo/hq && cp -R kit /tmp/demo/app && cd /tmp/demo/app
 git init -q -b main && git add -A && git commit -qm scaffold
 printf 'PROJECT=demo\nPROJECT_TITLE="Demo"\nCONSOLE_PORT=4391\n' > ../project.env
-FACTORY_ROOT=$PWD FACTORY_PROJECT_HOME=/tmp/demo FACTORY_PORT=4391 FACTORY_BIND=127.0.0.1 \
+AF_HOME=/tmp/demo/hq CLAUDE_BIN=/usr/bin/false \
+  FACTORY_ROOT=$PWD FACTORY_PROJECT_HOME=/tmp/demo FACTORY_PORT=4391 FACTORY_BIND=127.0.0.1 \
   node factory/server/server.mjs
 ```
+
+`AF_HOME` keeps it away from your real `~/.lactory`. `CLAUDE_BIN` points the console at a program that exits at once, so nothing can start a paid session.
 
 Open http://127.0.0.1:4391/v2/. Fill the board with the factory CLI:
 
 ```bash
-export FACTORY_ROOT=$PWD FACTORY_PROJECT_HOME=/tmp/demo
+cd /tmp/demo/app
+export AF_HOME=/tmp/demo/hq FACTORY_ROOT=$PWD FACTORY_PROJECT_HOME=/tmp/demo
 node factory/bin/factory.mjs task add "Dark mode" --size S --why "Evening use"
 ```
 
 With `FACTORY_RUNNER=1` the console shows every lane and starts Claude sessions when you write to one. Do not move a card to *approved* in such a scratch copy: the console would start the shipper.
 
-The screenshots in these docs were made this way.
+The screenshots in these docs were made this way, with `FACTORY_RUNNER=1`, sample cards and sample events.
 
 ### The full thing
 
@@ -82,6 +87,7 @@ Only one HQ container (`af-hq`) can exist per Docker daemon, so stop a real one 
 | `lib/*.mjs` | Node | Registry, ports, scaffolding, runtime, sync, summary, host monitor, workers |
 | `hq/` | Node, HTML | HQ server, UI, the Chief and its tools |
 | `kit/` | Node, bash, Markdown, PHP | The template copied into every factory |
+| `mini/` | Node, bash, Markdown | Turns a copy of an existing factory into a mini factory |
 | `worker/` | Node, HTML | The worker and its page |
 | `docker/` | Dockerfile, bash | Container entrypoint, the worker's runner image |
 | `test/` | Node, bash | Tests for everything outside `kit/` |
@@ -137,6 +143,9 @@ The Chief Janitor changes the kit too, in its own worktree, and publishes with `
 | `test/workers.test.mjs` | Pairing, leases, dispatch, diagnosis |
 | `test/host-env.test.mjs` | `lib/host-env.sh` on Linux and macOS |
 | `test/ship.test.mjs`, `test/review-fixes.test.mjs` | The ship script and regressions found in review |
+| `test/chief-run-end.test.mjs`, `chief-session.test.mjs` | How a Chief run ends and starts. One test fails on macOS: it uses the Linux-only `ps` field `sid` |
+| `test/week-pace.test.mjs`, `kit/factory/test/usage-limit.test.mjs` | Usage limit levels and the weekly pace |
+| `kit/factory/test/avenger.test.mjs`, `plan-check.test.mjs`, `data-loss.test.mjs` | Avenger mode, the lean plan limits, the backup check |
 | `kit/factory/test/guards.test.mjs`, `bob.test.mjs` | Request guards and Bob's read-only rules |
 | `kit/factory/test/design.test.mjs`, `move.test.mjs` | The design's rules and moves |
 | `kit/factory/test/v2*.test.mjs` | The UI's logic modules |
@@ -151,7 +160,7 @@ Tests use `node:test` and `node:assert`. They need no network and write only to 
 | Job | Runs |
 |---|---|
 | `test` | `npm test`, `npm run lint:sh`, `node --check` on every Node file (Ubuntu, Node 22) |
-| `macos` | `/bin/bash -n lactory` on the stock bash 3.2, then `npm test` |
+| `macos` | `/bin/bash -n lactory` on the stock bash 3.2, then `npm test`. Expect it to fail until the `ps` test is fixed |
 | `image` | Builds the image and checks that node, git, docker, compose, claude, make and jq run inside |
 | `worker-e2e` | `bash test/worker-e2e.sh` |
 

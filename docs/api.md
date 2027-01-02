@@ -31,7 +31,7 @@ If `~/.lactory/hq.json` names a `defaultFactory`, paths the HQ does not own go t
 |---|---|---|
 | GET | `/api/chief?limit=150` | State (working, queue, live phase, cost, session) and recent events |
 | POST | `/api/chief/prompt` | Send a message. Body: `text` (up to 8000 characters) |
-| POST | `/api/chief/run` | Run the hourly check now |
+| POST | `/api/chief/run` | Run the scheduled check now |
 | POST | `/api/chief/stop` | Stop the running turn and clear the queue |
 | POST | `/api/chief/new-session` | Start fresh at the next run |
 
@@ -44,7 +44,8 @@ If `~/.lactory/hq.json` names a `defaultFactory`, paths the HQ does not own go t
 | POST | `/api/directives/<D-n>/cancel` | Cancel |
 | POST | `/api/directives/<D-n>/note` | Add a note; the Chief is told. Body: `text` |
 | POST | `/api/directives/<D-n>/check` | Check it now |
-| GET | `/api/host` | Load, memory, swap, CPU per container, pressure level, governor actions, 1 hour of history |
+| GET | `/api/limits` | The account's Claude usage plan: 5-hour and weekly share used, and the level (`ok`, `slow`, `brake`, `stop`) |
+| GET | `/api/host` | Load, memory, swap, disk space and inodes, CPU per container, pressure level, governor actions, 1 hour of history |
 
 ### Workers, for the HQ's UI and the factories
 
@@ -104,12 +105,14 @@ Through the HQ, prefix every path with `/p/<slug>`.
 | POST | `/api/task` | Board actions from the UI. Body: `action` (approve, feedback, drop, restore, rank, model, start) and the card `id` |
 | POST | `/api/gate` | Answer a gate. Body: `id`, `verdict`, `note` |
 | POST | `/api/permission/<id>` | Answer a permission request or question |
-| POST | `/api/fullsend` | Switch full send |
+| POST | `/api/fullsend` | Switch full send. Body: `on`. `/api/night` and `/api/autoapprove` are older names for it |
+| POST | `/api/avenger` | Switch Avenger mode. Body: `on`. Only you switch it; agents have no command for it |
 | POST | `/api/janitor` | Wake the janitor |
 | POST | `/api/first-change` | Put the suggested first change of a new local app on the board |
 | POST | `/api/design` | Save the design |
 | POST | `/api/design/undo` \| `save-as` \| `move` \| `move-cancel` \| `move-now` | Undo a change, save a copy, run a move |
-| POST | `/api/context` | Upload a file |
+| POST | `/api/design/library` | Keep an agent for use in other factories (`~/.lactory/library/agents`). Body: `id` |
+| POST | `/api/upload` | Upload a file |
 | POST | `/api/voice/…` | Text to speech and speech to text |
 
 Lane actions answer 409 when the console runs without `FACTORY_RUNNER=1`.

@@ -15,7 +15,9 @@ The [main README](../README.md) introduces Lactory and gets it running. These pa
 |---|---|
 | [Architecture](architecture.md) | Layers, containers, networking, the main data flows |
 | [Factory console](components/factory-console.md) | The per-factory server: lanes, state, the browser UI |
-| [Agent team](components/agent-team.md) | The 18 agents, the lanes that lead them, prompts and rules |
+| [Agent team](components/agent-team.md) | The 18 agents, the lanes that lead them, the lean pipeline, prompts and rules |
+| [The framework](designer.md) | The designer's successor: stations, handovers and paths instead of built-in teams |
+| [Avenger mode](avengers.md) | The budget mode: only a senior team works |
 | [Ship pipeline](components/ship-pipeline.md) | `make ci`, previews, merge trains, the shipper, deploys |
 | [Factory designer](components/factory-designer.md) | Teams, rights, saved designs, moving to a new factory |
 | [Chief Janitor](chief-janitor.md) | The supervisor above all factories, and its directives |

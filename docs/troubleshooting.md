@@ -16,7 +16,7 @@ lactory logs <slug>       # a console's log
 | `cannot talk to Docker` | The daemon is down, or your user is not in the `docker` group | `sudo usermod -aG docker $USER`, then log out and in. On macOS open Docker Desktop |
 | `Docker Compose v2 is missing` | Only the old `docker-compose` is installed | Install `docker-compose-plugin` |
 | `run lactory as a normal user, not root` | Started with sudo | Run it as your own user |
-| `HQ did not come up — logs above` | Usually the port is taken | `AF_HQ_PORT=4310 ./lactory up`; find the other process with `ss -ltnp` (Linux) or `lsof -nP -iTCP:4300` (macOS) |
+| `HQ did not come up — logs above` | Usually the port is taken | `AF_HQ_PORT=4310 ./lactory up` ([not with workers](configuration.md#environment-variables-of-lactory)); find the other process with `ss -ltnp` (Linux) or `lsof -nP -iTCP:4300` (macOS) |
 | `the HQ is not running` on any `lactory` command | The HQ container is stopped | `./lactory up` |
 | The installer says Lactory is already set up elsewhere | One HQ per computer | Use that checkout: `cd <path> && git pull && ./lactory up` |
 | Docker installed as a snap | Works | Keep everything under your home; snap Docker can only mount from there |
@@ -82,6 +82,7 @@ lactory logs <slug>       # a console's log
 | A worker shows offline | The machine sleeps, is unplugged with *only while plugged in* on, or lost the network | Jobs fall back to the server by themselves |
 | Every remote step falls back | No worker is free, or the HQ is unreachable from the worker | HQ → Workers shows the reason per worker |
 | The first job takes minutes | It builds the runner and the app's dev image and installs dependencies | Once per worker and factory |
+| A worker stopped updating its code after the HQ's history was rewritten | A fast-forward is impossible after a rebase | A worker whose checkout holds exactly the code the HQ delivered follows by itself. One with its own commits does not: update that checkout by hand |
 | 401 "unknown or revoked worker token" | The worker was revoked or forgotten | Pair it again |
 | The worker cannot get past your proxy | The HQ sits behind a login | Give the worker a service token or basic auth; see [workers.md](workers.md) |
 

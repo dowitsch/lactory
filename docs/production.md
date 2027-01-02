@@ -8,7 +8,7 @@
 | `PROD_SSH` | `user@host` to deploy to another server over ssh. Empty = this host. |
 | `PROD_DIR` | Where the production checkout lives (default `~/factories/<slug>/prod`). |
 | `PROXY_NETWORK` | The external docker network of your reverse proxy (optional). |
-| `APP_HTTP_PORT` | Host bind of the production app when you don't use a proxy network (default `127.0.0.1:8090`). |
+| `APP_HTTP_PORT` | Host bind of the production app when you don't use a proxy network (`lactory new` writes `127.0.0.1:<8300 + slot>`; without the key the compose file falls back to `127.0.0.1:8090`). |
 
 Only `scripts/ship.sh` runs the deploy target, and only for an approved card. It:
 
@@ -18,7 +18,9 @@ Only `scripts/ship.sh` runs the deploy target, and only for an approved card. It
 4. checks `/up`
 5. runs `scripts/prod-smoke.php`
 
-The first deploy creates the server's environment file from `.env.example` with a fresh `APP_KEY`. Fill in mail and the other settings there yourself: agents never read or write that file. `make prod-backup` dumps the production DB before risky migrations.
+The first deploy creates the server's environment file from `.env.example` with a fresh `APP_KEY`. Fill in mail and the other settings there yourself: agents never read or write that file.
+
+**Backup before data loss.** When a card brings a new migration that drops, deletes or truncates something, `ship.sh` runs `make prod-backup` first. If the backup fails, the card is not deployed. Other deploys make no backup, and nothing makes one on a schedule.
 
 ## Reverse proxy (Caddy example)
 

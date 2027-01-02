@@ -1,5 +1,7 @@
 # Factory designer
 
+> This page describes the designer that is in the kit and that `lactory new` installs. Its successor, with stations and paths instead of built-in teams, is specified in [The framework](../designer.md). It runs one factory today; its engine is not in this repository yet.
+
 The **Factory** page of the console shows how a factory is organised and lets you change it. The design is data: `factory/design.json` on `main`. The console runs from it and the hooks enforce it, so the picture is what happens.
 
 ![The Factory page in Edit mode](../assets/screenshots/factory-edit.png)
@@ -40,7 +42,7 @@ The format is defined in `kit/factory/lib/design.mjs`; `kit/factory/designs/stan
 | `mcp` | Outside tools by name: a command or a web address |
 | `layout` | Positions on the map |
 
-Seven teams are built in: `foreman`, `foreman-b`, `product`, `quick`, `janitor`, `ux`, `bob`. The Builder can be switched off but not removed. The janitor always keeps its board and message rights, because it has to keep the factory running.
+Eight teams are built in: `foreman`, `foreman-b`, `product`, `quick`, `janitor`, `ux`, `bob`, `avengers`. Models a team may use: `inherit`, `haiku`, `sonnet`, `opus`. The Builder can be switched off but not removed. The janitor always keeps its board and message rights, because it has to keep the factory running.
 
 **Triggers** wake a team you added:
 
@@ -54,8 +56,8 @@ Such a team runs as its own Claude session in its own copy of the code, `~/facto
 
 | Design | Teams on | For |
 |---|---|---|
-| **Standard** | Product, Builder, Quick dev, UX, Janitor (Second builder and Bob off) | The full factory |
-| **Mini** | Product, Builder, Quick dev, Janitor | One builder with two engineers and a reviewer; light on your Claude plan |
+| **Standard** | Product, Builder, Quick dev, UX, Janitor, Avengers (Second builder and Bob off) | The full factory |
+| **Mini** | Product, Builder, Quick dev, Janitor, Avengers | One builder with two engineers and a reviewer; light on your Claude plan |
 
 Pick one when you create a factory: `lactory new "My App" --design mini`. Designs you save are stored in `~/.lactory/designs/` and offered for new factories on the same host.
 

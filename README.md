@@ -2,7 +2,9 @@
 
 **Self-hosted AI software teams for Laravel + Vue apps. You describe features and approve previews; a team of Claude Code agents does everything in between, day and night.**
 
-Lactory turns one server (or your own Mac) into a set of **software factories**. Each factory owns one app. You talk to its Product agent about what you want. The team writes the spec, plans it, builds it test-first, runs CI, reviews it for correctness and security, and puts up a **preview**. You try the preview and press **Approve** on a Kanban board. The factory merges, deploys and smoke-tests it, then takes the next card.
+Lactory turns one server (or your own Mac) into a set of **software factories**. Each factory owns one app. You talk to its Product agent about what you want. The team writes the spec, plans it, builds it test-first, runs CI, reviews it and puts up a **preview**. You try the preview and press **Approve** on a Kanban board. The factory merges, deploys and smoke-tests it, then takes the next card.
+
+How a factory is organised is yours to decide. The **factory designer** shows the teams, who may do what and how a card travels, and lets you change it.
 
 Above all factories sits the **HQ** with the **Chief Janitor**: an AI supervisor that checks every factory, unsticks stuck work and carries what one factory learned into all the others.
 
@@ -20,11 +22,15 @@ Then open the HQ, click **New factory**, and give it a name and a sentence about
 
 ## What it looks like
 
-The screenshots show a demo factory called *Plant Diary* with sample cards. No agents were running when they were taken.
+The screenshots show a demo factory called *Plant Diary* with sample cards. No agents were running when they were taken. The HQ and the console share one dark graphite theme and their own bundled font.
 
-**The HQ** lists every factory and opens each one's console in place. A red dot means a factory needs you.
+**The HQ** lists every factory and opens each one's console in place. A red dot means a factory needs you. Here the Builder has finished one card and asks before it adds a dependency for the next.
 
 ![The HQ with the Plant Diary factory open](docs/assets/screenshots/hq-with-factory.png)
+
+**The Product chat** is where a wish becomes a card. You answer a question or two; the agent writes the spec.
+
+![Product chat turning a request into a card](docs/assets/screenshots/product-chat.png)
 
 **The board** is where work moves from idea to live. The **Waiting** column is yours.
 
@@ -34,7 +40,7 @@ The screenshots show a demo factory called *Plant Diary* with sample cards. No a
 
 ![Card panel with Approve and ship, Preview and the card's stages](docs/assets/screenshots/card-review.png)
 
-**The Factory page** shows your teams, the files they share and who may do what. **Watch** shows what happens now; **Edit** lets you change teams, agents, models and rights.
+**The Factory page** is the designer. It shows your teams, the files they share and who may do what. **Watch** shows what happens now; **Edit** lets you change teams, agents, models and rights.
 
 | Watch | Edit |
 |---|---|
@@ -43,6 +49,10 @@ The screenshots show a demo factory called *Plant Diary* with sample cards. No a
 **Pulse** answers four questions with numbers: how fast wishes go live, what a shipped card costs, whether shipped work keeps working, and where the money goes.
 
 ![Pulse page with throughput, cost and crew activity](docs/assets/screenshots/pulse.png)
+
+**Settings** holds the two big switches: **Full send** takes you out of the loop, **Avenger mode** cuts the factory down to a small senior team when your Claude usage limit is close.
+
+![Settings with Full send, Avenger mode, notifications and voice](docs/assets/screenshots/settings.png)
 
 More screens, including the phone layout, are in [docs/features.md](docs/features.md).
 
@@ -54,12 +64,13 @@ More screens, including the phone layout, are in [docs/features.md](docs/feature
 
 - **Product chat.** Describe a feature as you would to a colleague. The Product agent asks what it needs to, writes a spec with acceptance criteria and puts cards on the board.
 - **A full team per app.** 18 agents: product owner, requirements engineer, architect, senior and junior Laravel and Vue engineers, UI designer, test engineer, code reviewer, security auditor, quality auditor, browser QA, UX critic, UX QA, DevOps engineer, release manager and retro coach.
+- **A lean pipeline.** Small cards and bugs go to one builder and one review. Medium and large cards get a short plan first. A plan check enforces the limits (at most 4 slices for a medium card, 8 for a large one); a card that does not fit is cut into a smaller first version.
 - **Test-first builds with a hard gate.** A card cannot leave the team until `make ci` is green: lint, static analysis, Pest tests, a clock-shifted run, a real-Redis run, the asset build and a page smoke test.
+- **Used once before you see it.** For a card with a screen, a QA agent opens the result at phone and tablet size and does what the card is for, start to end.
 - **Previews.** Every finished card gets its own running copy of the app, built from its branch, with a link on the card.
-- **One-click shipping.** Approve merges the card, runs the tests on the merged result, deploys if you configured production and smoke-tests the live site. A failure sends the card back with the log.
+- **One-click shipping.** Approve merges the card, runs the tests on the merged result, deploys if you configured production and smoke-tests the live site. A failure sends the card back with the log. A migration that removes data does not go live without a fresh production backup.
 - **Merge trains.** Cards that build on each other ship together, in order.
 - **Full send.** One switch removes you from the loop: finished cards ship without waiting.
-- **Avenger mode.** Run on a budget: only the senior team works, every other lane, loop and the Chief pause. See [docs/avengers.md](docs/avengers.md).
 - **Quick dev.** A separate lane for small direct changes that skip the ceremony and go straight to the shipper.
 - **UX loop.** An optional lane that keeps simplifying and polishing the interface on its own branch.
 
@@ -68,16 +79,19 @@ More screens, including the phone layout, are in [docs/features.md](docs/feature
 - **Gates.** New dependencies, destructive actions and changes to the agents themselves stop and ask you.
 - **Guard rails in code.** Hooks deny force pushes, production commands and edits to generated code; they ask before deploys, history rewrites and database wipes. An agent cannot finish its turn while code has changed since the last green CI run.
 - **Design your factory.** Add teams, pick models, decide who may message whom and who may read or write which file. From your first save on, those rules are enforced. Every change has an Undo.
+- **Usage limits are anticipated.** Every session reports your account's real 5-hour and weekly Claude usage. Before a limit is reached, optional work waits first, then new cards on the extra lanes, and only right before the limit everything.
+- **Avenger mode.** One switch for a tight budget: only a small senior team (one expert per role, on Opus) keeps working. Every other lane pauses, and is debriefed when you switch back. See [docs/avengers.md](docs/avengers.md).
+- **A model wall.** Factories run on Opus, Sonnet and Haiku only. Whatever a card, a design or a prompt asks for, another model does not start.
 - **Costs in view.** Tokens and dollars per lane, per agent and per shipped card.
 - **Phone-friendly.** The console works on a phone, with browser notifications and optional voice replies.
 
 ### Run many factories
 
 - **One HQ, many apps.** Each factory runs in its own container with its own port block. The HQ shows all of them and proxies their consoles.
-- **Chief Janitor.** Hourly, and whenever you write to it, it checks every factory, briefs their janitors, promotes useful rules into the shared kit and reports with numbers.
+- **Chief Janitor.** On a schedule and whenever you write to it, it checks every factory, briefs their janitors, promotes useful rules into the shared kit and reports with numbers. Cost per shipped card is one of its goals.
 - **Directions.** Give a goal for all factories, such as "ship every open card tonight". The HQ measures progress on the boards every minute and wakes the Chief when it stalls.
 - **Kit sync.** Improvements to the shared kit reach every factory through a 3-way merge that keeps each factory's own edits.
-- **Host governor.** The HQ watches load and swap, and can cap named background containers while factories work.
+- **Host governor.** The HQ watches load, swap, disk space and inodes. It can cap named background containers while factories work, and wakes the Chief when the disk is 90 % full.
 
 ### Use more machines
 
@@ -85,6 +99,19 @@ More screens, including the phone layout, are in [docs/features.md](docs/feature
 - **Support lane (Bob).** Optional and off by default: a read-only agent that answers your app's users and hands real bugs to the team.
 
 Every feature is described in [docs/features.md](docs/features.md).
+
+### Where the designer is going
+
+The designer in this repository arranges built-in teams. Its successor, **the framework**, has no built-in roles at all: you draw stations, handovers and paths, and what is not in the design cannot happen.
+
+| | Designer in the kit (what `lactory new` installs) | The framework |
+|---|---|---|
+| Building blocks | Teams, shared files, connections, board rights | Stations, handovers, paths, starters, shared notes |
+| Roles | Eight built-in teams plus your own | None built in, except the Janitor |
+| Who moves a card | The lanes, by commands the design allows | Only the console, along a path, after the handover checks pass |
+| Status | In this repository, tested | Specified in [docs/designer.md](docs/designer.md) and running one of the author's factories. Its engine is not in this repository yet |
+
+The HQ and the Chief already understand factories that run on the framework: they show on the overview, and `lactory sync` leaves them alone.
 
 ---
 
@@ -98,11 +125,11 @@ flowchart LR
   foreman --> build[Architect and engineers<br/>build test-first]
   build --> ci{make ci green?}
   ci -->|no| build
-  ci -->|yes| review[Code and security review]
+  ci -->|yes| review[Review and a usage check]
   review --> preview[Preview]
   preview --> you2([You: try it])
   you2 -->|feedback| build
-  you2 -->|Approve| ship[Shipper: merge, test,<br/>deploy, smoke test]
+  you2 -->|Approve| ship[Shipper: merge, test,<br/>backup check, deploy, smoke test]
   ship --> live([Live])
 ```
 
@@ -134,8 +161,8 @@ The full picture is in [docs/architecture.md](docs/architecture.md).
 
 | Area | What |
 |---|---|
-| **Lactory itself** | Node.js 22+ with zero npm dependencies, bash, plain HTML/CSS/JS in the browser |
-| **Agents** | Claude Code, run headless (`claude -p`) with hooks and subagents |
+| **Lactory itself** | Node.js 22+ with zero npm dependencies, bash, plain HTML/CSS/JS in the browser, IBM Plex fonts bundled |
+| **Agents** | Claude Code, run headless (`claude -p`) with hooks and subagents; models Opus, Sonnet and Haiku |
 | **Runtime** | Docker Engine and Compose v2; one image based on `node:22-trixie-slim` |
 | **State** | JSON and JSONL files in `~/.lactory` and in each factory's `factory/state/` |
 | **Apps it builds** | Laravel 13, PHP 8.4, Inertia v3, Vue 3 + TypeScript, Tailwind v4, Fortify, Wayfinder, Pest, Laravel Boost |
@@ -201,7 +228,7 @@ Create your first factory in the HQ with **New factory**, or from the shell:
 ./lactory new "Plant Diary" --pitch "Track watering and photos of our house plants, used on phones"
 ```
 
-About 10 minutes later the factory has a fresh Laravel + Vue app, the agent kit on top, a running dev stack and a baseline `make ci` run. Open it, go to the **Product** chat and describe your first feature.
+Setup takes several minutes, longer the first time because Docker downloads images. Then the factory has a fresh Laravel + Vue app, the agent kit on top, a running dev stack and a baseline `make ci` run. Open it, go to the **Product** chat and describe your first feature.
 
 There are no dependencies to install and no migrations to run for Lactory itself. `./lactory up` is idempotent: run it again after a reboot or an update.
 
@@ -247,6 +274,7 @@ Dockerfile, compose.yaml, docker/    the image, the HQ service, the worker's run
 bin/lactory          the CLI (Node)
 lib/                 registry, ports, scaffolding, containers, kit sync, host monitor, workers
 hq/                  HQ server and UI, Chief Janitor runner, playbook, guard, directives
+mini/                turns a copy of an existing factory into a small one: two builders, one QA check
 kit/                 what every factory gets
   .claude/           agents, hooks, commands, settings
   factory/           console server and UI, board CLI, prompts, rules, designs, tests
@@ -280,6 +308,8 @@ Where to look:
 - [Agent team](docs/components/agent-team.md): the agents, lanes and playbooks
 - [Ship pipeline](docs/components/ship-pipeline.md): CI, previews, merge trains, deploys
 - [Factory designer](docs/components/factory-designer.md): teams, rights and moves
+- [The framework](docs/designer.md): the designer's successor, stations and paths instead of fixed roles
+- [Avenger mode](docs/avengers.md): the budget mode
 - [Chief Janitor](docs/chief-janitor.md) · [Workers](docs/workers.md) · [Bob](docs/bob.md)
 - [Data and state](docs/data-and-state.md): every file Lactory keeps
 
@@ -307,15 +337,15 @@ The full index is [docs/README.md](docs/README.md).
 Lactory has no build step and no npm dependencies.
 
 ```bash
-npm test                  # HQ, CLI and worker tests, then the kit's console tests (332 tests, no network, no Docker)
-npm run lint:sh           # bash -n on every shell script
+npm test                  # HQ, CLI and worker tests, then the kit's console tests (380 tests, no network, no Docker)
+npm run lint:sh           # bash -n on the shell scripts (not the ones in mini/)
 bash test/worker-e2e.sh   # a real HQ, worker and job round trip (needs Docker)
 
 # An HQ against scratch state, without Docker:
 AF_HOME=/tmp/af AF_HQ_PORT=4399 node hq/server.mjs
 ```
 
-There is no formatter or linter configuration for JavaScript in this repository; CI runs `node --check` on every file.
+There is no formatter or linter configuration for JavaScript in this repository; CI runs `node --check` on every file. On macOS one test (`test/chief-run-end.test.mjs`) currently fails, because it relies on a Linux-only `ps` field. `npm test` then stops before the kit's tests; run those with `cd kit/factory && node --test 'test/*.test.mjs'`.
 
 Changes to `kit/` reach running factories through `lactory sync`, not through the image. See [docs/development.md](docs/development.md) for conventions and how to add to each part.
 
@@ -323,6 +353,6 @@ Changes to `kit/` reach running factories through `lactory sync`, not through th
 
 ## Status and license
 
-Version 0.1.0. It runs the author's own factories; it was called *agent-factory* before, and the `af` command and `~/.agent-factory` state folder still work. macOS support is recent: see the [open points](docs/troubleshooting.md#macos).
+Version 0.1.0. It runs the author's own factories and changes daily; many rules in it come from measured incidents there. It was called *agent-factory* before, and the `af` command and `~/.agent-factory` state folder still work. macOS support is recent: see the [open points](docs/troubleshooting.md#macos). The framework is the direction for new factories, but `lactory new` still installs the kit.
 
 MIT licensed ([LICENSE](LICENSE)). Not affiliated with Anthropic or Laravel.

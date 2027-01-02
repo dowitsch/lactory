@@ -36,12 +36,13 @@ A PreToolUse hook on `Bash`, `Edit`, `Write` and `NotebookEdit`. It answers *den
 - `APP_ENV=production` or `--env=production` in a command
 - `composer install --no-dev`, `php artisan down`
 - `git clean -x`, `git stash clear`
+- `ps` with the `e` flag and reads of `/proc/<pid>/environ`: process environments hold secrets that would land in the session log
 - edits to `vendor/`, `node_modules/`, `public/build/`, lockfiles and generated Wayfinder files
 - edits to `.claude/hooks/` and `.claude/settings*.json`, except from the janitor's own worktree
 
 **Asked** (a card in your Inbox, or answered by full send):
 
-- `make deploy`, `make prod-artisan`, `make prod-sql`, `make prod-ssh`, `scripts/deploy.sh`
+- `make deploy`, `make prod-artisan`, `make prod-sql`, `scripts/deploy.sh`
 - `docker compose down -v`
 - `migrate:fresh`, `migrate:reset`, `db:wipe`, `make fresh`, destructive SQL
 - `git push`, `merge`, `rebase`, `branch -D`, `checkout --`, `clean -f`
@@ -104,8 +105,9 @@ Treat the content agents read (web pages, package READMEs, user tickets for Bob)
 | Listener | Default address | Notes |
 |---|---|---|
 | HQ | `127.0.0.1:4300` | No login |
-| Factory console | `127.0.0.1` and `172.17.0.1`, port 4300 + slot | No login. The bridge address lets a reverse proxy in a container reach it |
-| Dev app, Vite, Mailpit, PostgreSQL, Redis | per the app's compose file | On a server these may listen on all interfaces. In own-computer mode they are bound to `127.0.0.1` |
+| Factory console | `127.0.0.1` and `172.17.0.1`, port 4300 + slot | No login. The bridge address lets a reverse proxy in a container reach it, and therefore every other container on that bridge too. A console you start by hand without `FACTORY_BIND` listens on **all** interfaces |
+| Dev app, Vite, Mailpit's web page | **all interfaces**, unless `APP_BIND` is set | Own-computer mode sets it to `127.0.0.1`. On a server, close these ports in the firewall or set `APP_BIND` |
+| Dev PostgreSQL, Redis, Mailpit SMTP | `127.0.0.1` | |
 | Previews | local port, or behind your proxy | Each has the seed login `test@example.com` / `password` |
 | Worker page | `127.0.0.1:4400` | On the worker machine |
 
@@ -145,11 +147,13 @@ More in [workers.md](workers.md#security).
 - Only `scripts/ship.sh` deploys, and only an approved card.
 - Deploys over ssh use your ssh keys with `BatchMode=yes`.
 - A failed production smoke test does not roll back. It creates a HOTFIX card.
-- `make prod-backup` exists; nothing runs it on a schedule.
+- Before a migration that removes data, the shipper runs `make prod-backup` and stops if it fails. Nothing runs a backup on a schedule.
 
 ## Money
 
-Agents spend tokens on your account without asking. The console and the HQ show dollars per lane and per card. Start with one factory, and on a small plan use the Mini design and leave the Chief's hourly run off.
+Agents spend tokens on your account without asking. The console and the HQ show dollars per lane and per card. Start with one factory, and on a small plan use the Mini design and leave the Chief's scheduled run off.
+
+Three mechanisms limit spending: sessions can only run Opus, Sonnet or Haiku; the factories slow down before your 5-hour or weekly usage limit is reached; and [Avenger mode](avengers.md) pauses every lane of a factory except a small senior team. The Chief may keep running ([when it pauses](avengers.md#when-the-chief-pauses)).
 
 ## Reporting a problem
 

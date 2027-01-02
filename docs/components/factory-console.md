@@ -23,7 +23,7 @@ node factory/server/server.mjs      # working directory: ~/factories/<slug>/cons
 | `FACTORY_PROJECT_HOME` | `~/factories/<slug>` |
 | `FACTORY_RUNNER=1` | Run lanes. Without it the console only shows state and the Builder is read-only. |
 | `FACTORY_PORT` | Port to listen on (default: `CONSOLE_PORT` from `project.env`) |
-| `FACTORY_BIND` | Addresses to listen on, comma-separated |
+| `FACTORY_BIND` | Addresses to listen on, comma-separated. Unset means all interfaces; `lactory` always sets it |
 | `FACTORY_READONLY=1` | Refuse every write. Used for a read-only copy of a console. |
 | `FACTORY_ACCESS_TOKEN` | If set, open the console once with `?access=<token>`; that sets a cookie, and requests without it get 401. Unset on a normal console. |
 
