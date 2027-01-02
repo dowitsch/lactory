@@ -84,13 +84,14 @@ Run from the repository inside the HQ.
 | `next` | The next thing this lane should do |
 | `board` / `status` / `trains` | Print the board, a one-line status, the merge trains |
 | `stage <name> --task <id>` | Set the stage shown in the console |
-| `gate open <kind> "<question>"` / `gate close <id> approved\|rejected` | Ask the human |
+| `gate open "<question>" --kind <kind> [--task <id>]` / `gate close <id> approved\|rejected` | Ask the human. Kinds that wait: `dependency`, `destructive`, `agentChange`, `question`. Without `--kind`, or with another spelling, the gate is approved automatically while `team.auto` is on |
 | `learn "<rule>"` | Record a rule for every later session |
 | `dep composer\|npm <package>` | Check whether a package is cleared for installing |
 | `fullsend [on\|off]` | Show or switch full send |
 | `avenger` | Print whether Avenger mode is on. Read-only: only you switch it, in Settings |
 | `tell <lane> "…"` / `say "…"` / `report "…"` | Message a lane, set the janitor's bubble, send a report |
 | `chief "…"` | Write to the Chief Janitor's inbox |
+| `ux order` / `ux orders` | Cards the UX team orders from the Builder |
 | `ux run on\|off` / `ux status` / `ux candidate "…" --note "…"` | The UX lane |
 | `bob new\|show\|answer\|handoff\|reply …` | Bob's tickets |
 | `cycle start\|end` / `event <signal> "…"` / `reset` | Improvement cycles, raw events, reset the live state |

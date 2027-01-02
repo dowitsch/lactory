@@ -41,7 +41,7 @@ These are enforced mechanically by `hq/chief-guard.mjs`, whatever the prompt or 
 
 - production directories and deploy commands
 - pushing to a git remote
-- reading or editing environment files (`.env`, `project.env`)
+- editing `.env` and `project.env`, and shell commands that name a `.env` file (the `Read` tool is not blocked)
 - `rm` of a factory or of the HQ data dir
 - `docker volume rm` and `down -v`
 - destructive git in factory app trees

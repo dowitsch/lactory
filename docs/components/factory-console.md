@@ -97,12 +97,14 @@ Three things can stop and wait for you:
 | Kind | Where it comes from | How you answer |
 |---|---|---|
 | **Permission** | The guard hook answers *ask* for a risky command | Allow or deny in the Inbox |
-| **Question** | An agent calls `AskUserQuestion` | Pick an option |
-| **Gate** | An agent runs `factory.mjs gate open <kind> "<question>"` | Approve or reject, with an optional note |
+| **Question** | An agent calls `AskUserQuestion` | Pick an option. The foreman's questions reach you only when `team.auto` is off; Product's always do |
+| **Gate** | An agent runs `factory.mjs gate open "<question>" --kind <kind>` | Approve or reject, with an optional note |
 
 Requests wait as long as needed; the server has no request timeout for this reason. The Stop button and "withdraw" cancel them.
 
-Under **full send** the console answers by itself: the recommended option for questions, *approved* for gates, *allow* for risky commands except the hard limits. See [ship-pipeline.md](ship-pipeline.md#full-send).
+**With `team.auto` on, which is the default,** the console already answers part of this by itself: it picks the recommended option for the foreman's questions, and approves every gate except `dependency`, `destructive`, `agentChange` and `question`. A `deploy` gate is closed, because approving the card is what deploys.
+
+Under **full send** it answers the rest too: the recommended option for questions, *approved* for gates, *allow* for risky commands except the hard limits. See [ship-pipeline.md](ship-pipeline.md#full-send).
 
 ## The browser UI
 

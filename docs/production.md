@@ -8,7 +8,7 @@
 | `PROD_SSH` | `user@host` to deploy to another server over ssh. Empty = this host. |
 | `PROD_DIR` | Where the production checkout lives (default `~/factories/<slug>/prod`). |
 | `PROXY_NETWORK` | The external docker network of your reverse proxy (optional). |
-| `APP_HTTP_PORT` | Host bind of the production app when you don't use a proxy network (`lactory new` writes `127.0.0.1:<8300 + slot>`; without the key the compose file falls back to `127.0.0.1:8090`). |
+| `APP_HTTP_PORT` | Host bind of the production app when you don't use a proxy network (`lactory new` writes `8300 + slot`; without the key the compose file uses `8090`). It listens on `127.0.0.1` unless you set `APP_HTTP_BIND`. |
 
 Only `scripts/ship.sh` runs the deploy target, and only for an approved card. It:
 
@@ -49,4 +49,4 @@ The HQ and the consoles can start Claude sessions and approve deploys, so treat 
 - A reverse proxy with authentication in front of `127.0.0.1:4300`: Caddy `basic_auth`, Authelia, Cloudflare Access or Tailscale serve.
 - On a trusted LAN only: `AF_HQ_BIND=0.0.0.0 ./lactory up`.
 
-Every POST needs the `x-factory-ui` header. That blocks cross-site form posts, but it is CSRF hygiene, not authentication.
+POSTs from the browser need the `x-factory-ui` header. That blocks cross-site form posts, but it is CSRF hygiene, not authentication.

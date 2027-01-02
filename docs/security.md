@@ -19,7 +19,7 @@ If the machine holds anything precious, run Lactory under a dedicated Linux user
 | The Docker daemon | yes | The socket is mounted; needed for dev stacks, previews and deploys |
 | Other containers on the host | yes, through Docker | Follows from the socket |
 | The network | yes | Containers use the host network on Linux |
-| Files outside your home | only the Lactory repository, if it lives outside your home |
+| Files outside your home | only the Lactory repository | Mounted too if it lives outside your home |
 
 Lanes run Claude Code with `--permission-mode bypassPermissions` (`runner.permissionMode` in `factory/config.json`). What limits them is the hooks below.
 
@@ -48,7 +48,7 @@ A PreToolUse hook on `Bash`, `Edit`, `Write` and `NotebookEdit`. It answers *den
 - `git push`, `merge`, `rebase`, `branch -D`, `checkout --`, `clean -f`
 - adding, removing or updating Composer or npm packages
 - piping `curl` into a shell
-- editing a real `.env` file
+- editing a real `.env` file with the edit tools. A shell command that reads or writes it (`cat .env`, `sed -i … .env`) is **not** caught
 
 **Allowed without asking, on purpose:**
 
@@ -60,7 +60,7 @@ A PreToolUse hook on `Bash`, `Edit`, `Write` and `NotebookEdit`. It answers *den
 
 | Hook | Effect |
 |---|---|
-| `stop-gate.mjs` | An agent cannot finish while code changed since the last green `make ci` |
+| `stop-gate.mjs` | The first time a building lane tries to finish while code changed since the last green `make ci`, it is sent back. A second try passes. Product, Quick dev, the janitor and Bob are exempt |
 | `design-gate.mjs` | After you saved a design: who may dispatch whom, who may read and write which shared file |
 | `brief-gate.mjs` | A builder dispatch must name the files to work on |
 | `design-checks.mjs` | Your own checks from the designer |
@@ -79,7 +79,7 @@ A PreToolUse hook passed to the Chief's session. It fails closed on input it can
 - any path inside a factory's production directory on this host,
 - `compose.prod.yaml`, `make deploy`, `make prod-*`, `scripts/deploy.sh`,
 - `git push`,
-- reading or writing `.env` files, editing `project.env`,
+- editing `.env` files, any shell command that names one, and editing `project.env`. The `Read` tool on a `.env` file is **not** blocked,
 - recursive deletes in the factories folder or the state folder,
 - `docker volume rm`, `volume prune`, `system prune`, `compose down -v`,
 - `git branch -D` and `git reset --hard` in a factory's team tree,
@@ -98,6 +98,8 @@ Be clear about what they are:
 - File rights from the designer cover normal reads and writes. A write from a script is noticed and put back; a hidden read cannot be stopped.
 - They protect against mistakes and drift. They are not a defence against a prompt-injected or adversarial agent with a shell.
 
+**A third-party plugin is on in every factory.** `kit/.claude/settings.json` enables `i-have-adhd` from the GitHub repository `ayghri/i-have-adhd`. Claude Code fetches it from there, so its author can change what your agents load. Remove the entry if you don't want that.
+
 Treat the content agents read (web pages, package READMEs, user tickets for Bob) as a possible source of injected instructions.
 
 ## Network exposure
@@ -106,25 +108,25 @@ Treat the content agents read (web pages, package READMEs, user tickets for Bob)
 |---|---|---|
 | HQ | `127.0.0.1:4300` | No login |
 | Factory console | `127.0.0.1` and `172.17.0.1`, port 4300 + slot | No login. The bridge address lets a reverse proxy in a container reach it, and therefore every other container on that bridge too. A console you start by hand without `FACTORY_BIND` listens on **all** interfaces |
-| Dev app, Vite, Mailpit's web page | **all interfaces**, unless `APP_BIND` is set | Own-computer mode sets it to `127.0.0.1`. On a server, close these ports in the firewall or set `APP_BIND` |
+| Dev app, Vite, Mailpit's web page | **all interfaces**, unless `APP_BIND` is set | Own-computer mode sets it to `127.0.0.1`. On a server set `APP_BIND`. Don't rely on `ufw`: ports published by Docker usually bypass its rules |
 | Dev PostgreSQL, Redis, Mailpit SMTP | `127.0.0.1` | |
-| Previews | local port, or behind your proxy | Each has the seed login `test@example.com` / `password` |
+| Previews | **all interfaces**, unless `PREVIEW_BIND` is set | Also when they have a domain behind your proxy. Each runs with `APP_DEBUG=true` and the seed login `test@example.com` / `password`. Own-computer mode sets `127.0.0.1` |
 | Worker page | `127.0.0.1:4400` | On the worker machine |
 
 To reach the HQ from elsewhere, use an ssh tunnel, or a reverse proxy **with authentication** (Caddy `basic_auth`, Authelia, Cloudflare Access, Tailscale). See [production.md](production.md#exposing-the-hq).
 
-The `x-factory-ui` header required on every POST stops cross-site form posts. It is not authentication.
+The `x-factory-ui` header required on POSTs from the browser stops cross-site form posts. It is not authentication.
 
 `FACTORY_ACCESS_TOKEN` adds a token check to a console. It is meant for a read-only copy that has no proxy in front; a normal console does not set it.
 
-Do not put previews on the public internet without thinking about the seed login.
+Do not put previews on the public internet without thinking about the seed login. On a server with a public address, set `PREVIEW_BIND=127.0.0.1` in `project.env` unless you open previews by port from another machine.
 
 ## Secrets
 
 Where each secret lives is listed in [configuration.md](configuration.md#secrets). The rules:
 
 - The Claude token is a file with mode 600, read by the container entrypoint.
-- Each app's `.env` is mode 600. Agents may not edit it and the Chief may not read it.
+- Each app's `.env` is mode 600. The factory guard asks you before an edit tool changes it; the Chief's guard denies that, and denies shell commands that name it. They do not stop every read.
 - Production's environment file is created on the production server at the first deploy and never read or written by agents.
 - The voice key stays in the console process. Tests check that it never appears in a response, header, cache file or log line.
 - MCP keys are refused in a design; they go in `secrets/mcp.env`.

@@ -22,14 +22,15 @@ Set them in the shell before `./lactory up`. All are optional.
 | `AF_HOME` | `~/.lactory` | The state folder. On a machine set up before the rename, `~/.agent-factory` is used while it holds the registry |
 | `AF_FACTORIES` | `~/factories` | Where new factories are created |
 | `AF_IMAGE` | `lactory:latest` | The image tag |
-
-**Another HQ port and workers.** Factory containers are not told about `AF_HQ_PORT`: they look for the HQ at `http://127.0.0.1:4300`. On another port CI steps are not handed to [workers](workers.md) and run locally, and `hq/restart-when-idle.sh` looks at the wrong port unless you set `HQ_URL`. Keep 4300 if you use workers.
 | `AF_USER_HOME` | your home | The home mounted into the containers |
 | `AF_NETWORK` | `host` on Linux, `container:af-net` on macOS | The network mode of the HQ and the consoles |
 | `AF_LOCAL` | empty; `1` on macOS and after `install.sh` | Own-computer mode: `localhost` links, ports closed to the network, a Live version on this machine |
 | `DOCKER_GID` | detected | The group of the Docker socket as containers see it |
 | `TZ` | the host's timezone | Timezone inside the containers |
-| `ANTHROPIC_API_KEY` | none | Counts as a login if you use API credits instead of a subscription |
+
+**Another HQ port and workers.** Factory containers are not told about `AF_HQ_PORT`: they look for the HQ at `http://127.0.0.1:4300`. On another port CI steps are not handed to [workers](workers.md) and run locally, and `hq/restart-when-idle.sh` looks at the wrong port unless you set `HQ_URL`. Keep 4300 if you use workers.
+
+**`ANTHROPIC_API_KEY` is not enough.** `./lactory up` sees it in your shell and skips its "not logged in" hint, but the key is not passed into the containers, so the agents stay logged out. Use `./lactory token` or `./lactory login`.
 
 `install.sh` reads `AF_DIR` (default `~/LactoryHome`), `AF_SOURCE` (the repository to install from) and `AF_HQ_PORT`.
 
@@ -89,7 +90,7 @@ Times are minutes. `load` is per CPU; `swap` is a share.
 
 ## `project.env`, one factory
 
-`~/factories/<slug>/project.env` is written by `lactory new`. It is not secret and not in git. Agents are stopped from editing it.
+`~/factories/<slug>/project.env` is written by `lactory new`. It is not secret and not in git. The Chief is stopped from editing it; a factory's own agents are not.
 
 | Key | Example | Meaning |
 |---|---|---|
@@ -102,6 +103,7 @@ Times are minutes. `load` is per CPU; `swap` is a share.
 | `HOST_NAME` | `server` | The host name used in links |
 | `PREVIEW_PORT_BASE` | `10200` | The first preview port |
 | `APP_HTTP_PORT` | `8301` | The production app's port on this host |
+| `APP_HTTP_BIND` | unset, which means `127.0.0.1` | The address that port listens on. Not written by `lactory new` |
 | `LANGUAGE` | `English` | What your app's users read; Bob answers in it |
 | `TIMEZONE` | unset | Defaults to the host's |
 | `PROD_URL` | empty | The public address. Empty means no production: Approve merges to `main` |
@@ -109,7 +111,7 @@ Times are minutes. `load` is per CPU; `swap` is a share.
 | `PROD_DIR` | `~/factories/<slug>/prod` | The production checkout |
 | `PREVIEW_DOMAIN` | empty | Previews at `https://<card>.<domain>` |
 | `PROXY_NETWORK` | empty | The Docker network of your reverse proxy |
-| `PREVIEW_BIND` | unset; `127.0.0.1` in own-computer mode | The address previews listen on |
+| `PREVIEW_BIND` | unset, which means **all interfaces** (`0.0.0.0`); `127.0.0.1` in own-computer mode | The address preview ports listen on, also when `PREVIEW_DOMAIN` is set |
 | `HQ_URL` | `http://127.0.0.1:4300` | Where the factory finds the HQ |
 
 The app's own settings are in `~/factories/<slug>/app/.env`, as in any Laravel project. `lactory new` fills in ports, PostgreSQL, Redis and Mailpit and generates a database password.
@@ -122,13 +124,15 @@ In the factory's tree. Changes go through the janitor's flow, or `scripts/factor
 
 | Key | Default | Meaning |
 |---|---|---|
-| `autonomy` | `balanced` | `strict`, `balanced` or `autopilot` |
-| `gates.spec` | `large-only` | When you approve specs |
-| `gates.dependency`, `gates.destructive`, `gates.agentChange` | `always` | Gates that ask you |
+| `autonomy` | `balanced` | `strict`, `balanced` or `autopilot`. Guidance for the agents' prompts, not enforced in code |
+| `gates.spec` | `large-only` | When the agents open a spec gate. With `team.auto` on, the console approves it at once ([gates](components/agent-team.md#autonomy-and-gates)) |
+| `gates.dependency`, `gates.destructive`, `gates.agentChange` | `always` | When the agents open these gates. Also guidance for prompts; which kinds wait for you is fixed in the console |
 | `loop.maxFixRounds` | `3` | Maximum fix rounds per card |
-| `team.auto` | `true` | Hand the next card to a free foreman |
+| `team.auto` | `true` | Hand the next card to a free foreman, answer the foreman's questions with the recommended option, and approve gates that are not held for you |
+| `team.freshSessionPerCard` | `true` | Start a fresh session for each new card |
 | `team.lanes` | `1` | `2` adds a second foreman; meant for 8 or more cores |
 | `janitor.enabled`, `janitor.model`, `janitor.everyMinutes` | `true`, `opus`, `0` | `0` means no own schedule: it is woken on trouble and by the Chief |
+| `janitor.freshSession` | `true` | Start the janitor fresh on automatic wake-ups |
 | `ux.enabled`, `ux.model`, `ux.autoShip` | `true`, `opus`, `false` | With `autoShip` off, each UX result waits for your Approve |
 | `bob.enabled`, `bob.model` | `false`, `sonnet` | The support lane |
 | `avengers.enabled`, `avengers.model`, `avengers.dir` | `true`, `opus`, `<factory>/lane-avengers` | The Avengers. Not in the file by default; the team's model in the designer wins |
@@ -137,6 +141,8 @@ In the factory's tree. Changes go through the janitor's flow, or `scripts/factor
 | `verifyBeforeStop` | `true` | The Stop gate |
 | `notify` | `true` | Notifications |
 | `runner.permissionMode` | `bypassPermissions` | Claude Code's permission mode for lanes; the guard hooks still apply |
+| `runner.model`, `runner.productModel`, `runner.quickModel` | unset | Model for the foreman, Product and Quick dev lanes |
+| `limitResumeDelayMin` | none | `{ "<lane>": minutes }`: lets a lane resume later than the others after a usage limit |
 | `hardLimitPaths` | `[]` | Extra paths the janitor may never touch |
 | `roster` | see file | Department, icon and role text per agent, for the UI |
 
@@ -164,7 +170,7 @@ Set by `lib/runtime.mjs` when it creates the console container. You rarely chang
 |---|---|---|
 | Claude Code token | `~/.lactory/claude-token` | Mode 600. Loaded by the container entrypoint as `CLAUDE_CODE_OAUTH_TOKEN` |
 | Claude Code browser login | `~/.claude/` | Shared by every container through the home mount |
-| App secrets | `~/factories/<slug>/app/.env` | Mode 600. Agents may not edit it |
+| App secrets | `~/factories/<slug>/app/.env` | Mode 600. Editing it with the edit tools asks you first; see [the limits](security.md#limits-of-these-guards) |
 | Production secrets | `<PROD_DIR>` on the production server | Created at the first deploy. Never read or written by agents |
 | Voice key | `~/factories/<slug>/secrets/voice.env` | `ELEVENLABS_API_KEY=…`. Template: `kit/factory/runner/voice.env.example` |
 | Bob token | `~/factories/<slug>/secrets/bob-token` | Created by the console when Bob is enabled |

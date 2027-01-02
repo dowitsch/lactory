@@ -208,6 +208,7 @@ Nothing uses cron. The servers run their own timers:
 | Anthropic (through Claude Code) | Every agent session | yes |
 | Docker Hub and Debian mirrors | Building images | yes, at build time |
 | Packagist and npm | The apps' dependencies | yes, inside factories |
+| GitHub (`ayghri/i-have-adhd`) | A Claude Code plugin enabled in `kit/.claude/settings.json` | no, can be removed |
 | ElevenLabs | Voice replies and dictation | no |
 | Your reverse proxy or Cloudflare Access | Reaching the HQ and previews from outside | no |
 | MCP servers you add in the designer | Extra tools for a team | no |

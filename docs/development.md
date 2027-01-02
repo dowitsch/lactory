@@ -63,7 +63,7 @@ export AF_HOME=/tmp/demo/hq FACTORY_ROOT=$PWD FACTORY_PROJECT_HOME=/tmp/demo
 node factory/bin/factory.mjs task add "Dark mode" --size S --why "Evening use"
 ```
 
-With `FACTORY_RUNNER=1` the console shows every lane and starts Claude sessions when you write to one. Do not move a card to *approved* in such a scratch copy: the console would start the shipper.
+With `FACTORY_RUNNER=1` the console shows every lane and starts Claude sessions when you write to one, or by itself when a card or gate is open. Don't combine it with `/usr/bin/false`: the console crashes with `EPIPE` when it writes to a session that has already exited. Point `CLAUDE_BIN` at a script that only reads its input (`#!/bin/sh`, then `exec cat >/dev/null`). Do not move a card to *approved* in such a scratch copy: the console would start the shipper.
 
 The screenshots in these docs were made this way, with `FACTORY_RUNNER=1`, sample cards and sample events.
 

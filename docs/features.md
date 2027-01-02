@@ -33,6 +33,8 @@ One page for every factory on the host, at port 4300.
 | **This computer** | Load, swap and CPU per container, grouped into factory, production and other. | `lib/host.mjs` |
 | **Workers** | Pair another machine, watch its jobs, revoke it. | `lib/workers.mjs` |
 
+![A direction with its progress, the Chief's plan and the steps it logged](assets/screenshots/hq-direction.png)
+
 ![The New factory dialog with a name, a pitch and the choice of Standard or Mini](assets/screenshots/hq-new-factory.png)
 
 ![The Workers page before any worker is paired](assets/screenshots/hq-workers.png)

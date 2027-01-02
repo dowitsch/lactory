@@ -99,12 +99,12 @@ The loop that keeps these useful:
 
 ## Autonomy and gates
 
-`factory/config.json` sets the level (`strict`, `balanced`, `autopilot`) and the gates:
+`factory/config.json` sets the level (`strict`, `balanced`, `autopilot`) and when agents open a gate. Both are instructions in the agents' prompts. What the console enforces is which gates wait: with `team.auto` on (the default) it approves `spec` and `merge` gates at once and holds `dependency`, `destructive`, `agentChange` and `question`.
 
 | Gate | Default | Meaning |
 |---|---|---|
-| `spec` | large cards only | You approve the spec before the build |
-| `merge`, `deploy` | Kanban | Your Approve on the card is the approval |
+| `spec` | large cards only | The spec before the build. Waits for you only when `team.auto` is off |
+| `merge`, `deploy` | Kanban | Not asked separately: your Approve on the card is the approval |
 | `dependency` | always | Any Composer or npm add or remove, unless `factory dep` cleared the package |
 | `destructive` | always | Database wipes, volume deletes, history rewrites |
 | `agentChange` | always | Edits to agents, `CLAUDE.md`, hooks or settings |

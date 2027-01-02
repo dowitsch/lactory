@@ -253,13 +253,13 @@ Lactory needs no configuration to start: `./lactory up` derives everything from 
 | Where | What it holds | Required? |
 |---|---|---|
 | Environment of `./lactory up` | `AF_HQ_PORT` (4300), `AF_HQ_BIND` (127.0.0.1), `AF_HOME`, `AF_FACTORIES`, `AF_IMAGE` | all optional |
-| `~/.lactory/claude-token` | The Claude Code token, written by `./lactory token` | a token **or** a browser login **or** `ANTHROPIC_API_KEY` |
+| `~/.lactory/claude-token` | The Claude Code token, written by `./lactory token` | a token **or** a browser login (`./lactory login`) |
 | `~/.lactory/chief.json` | Chief Janitor: `model`, `everyMinutes`, `enabled` | optional |
 | `~/factories/<slug>/project.env` | One factory: ports, `PROD_URL`, `PROD_SSH`, `PREVIEW_DOMAIN`, `PROXY_NETWORK`, language | written by `lactory new`; production keys optional |
 | `~/factories/<slug>/app/factory/config.json` | One factory's behaviour: gates, lanes, models, voice | optional |
 | `~/factories/<slug>/secrets/` | Voice key, Bob token, MCP keys | optional |
 
-Secrets never go into git: the token file is mode 600, each app's `.env` is written once and agents are stopped from editing it.
+Secrets never go into git: the token file is mode 600, each app's `.env` is written once, and an agent that opens it in an edit tool has to ask you first.
 
 Every key, with defaults: [docs/configuration.md](docs/configuration.md).
 
